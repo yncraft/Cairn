@@ -173,6 +173,16 @@ jobs:
     steps:
       - name: Require all planned quality checks
         run: test "${{ needs.changes.result }}" = success && test "${{ needs.verify.result }}" = success
+      - &elapsed
+        name: Check elapsed time
+        if: ${{ !cancelled() && needs.changes.result == 'success' }}
+        env:
+          STARTED: ${{ needs.changes.outputs.started }}
+          BUDGET: ${{ needs.changes.outputs.budget }}
+        run: |
+          elapsed=$((EPOCHSECONDS - STARTED))
+          echo "CI elapsed time $elapsed/$BUDGET s" | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$elapsed" -le "$BUDGET"
 
   policy:
     name: Dependency Policy
@@ -188,6 +198,7 @@ jobs:
         with:
           tool: cargo-deny
       - run: cargo deny check
+      - *elapsed
 
   tests:
     needs: changes
@@ -223,20 +234,21 @@ jobs:
     permissions: {}
     timeout-minutes: 1
     steps:
-      - name: Require packaging and installation smoke tests
+      - name: Require release builds, benchmarks and installation smoke tests
         env:
           VERIFIED: ${{ needs.binaries.outputs.verified }}
         run: test "${{ needs.binaries.result }}" = success && test "$VERIFIED" = true
+      - *elapsed
 
   system:
     name: Domain & System Test Suite
-    needs: [changes, tests, desktop, bytecode, binaries, verify, policy]
+    needs: [changes, tests, desktop, bytecode]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
     permissions: {}
     timeout-minutes: 1
     steps:
-      - name: Require all planned suites, benchmarks and inventory checks
+      - name: Require all planned suites, bindings and inventory checks
         env:
           DESKTOP: ${{ needs.changes.outputs.desktop != '[]' }}
           RUST: ${{ needs.changes.outputs.rust }}
@@ -248,14 +260,5 @@ jobs:
           if [[ "$RUST" == true ]]; then
             test "${{ needs.tests.result }}" = success
             test "${{ needs.bytecode.result }}" = success
-            test "${{ needs.binaries.result }}" = success
           fi
-      - name: Check elapsed time
-        if: ${{ !cancelled() && needs.changes.result == 'success' }}
-        env:
-          STARTED: ${{ needs.changes.outputs.started }}
-          BUDGET: ${{ needs.changes.outputs.budget }}
-        run: |
-          elapsed=$((EPOCHSECONDS - STARTED))
-          echo "CI elapsed time $elapsed/$BUDGET s" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$elapsed" -le "$BUDGET"
+      - *elapsed
