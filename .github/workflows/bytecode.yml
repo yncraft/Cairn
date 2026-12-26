@@ -58,12 +58,6 @@ jobs:
       - name: Check desktop bindings
         env: *store
         run: ./scripts/xtask.ps1 ci-verify bindings
-      - name: Measure the native description graph in this pull request
-        if: github.event_name == 'pull_request' && github.ref == 'refs/pull/177/merge' && steps.rust.outputs.native != ''
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ${{ fromJSON(steps.rust.outputs.native).paths }}
-          key: ${{ fromJSON(steps.rust.outputs.native).key }}
       - name: Save Forge L1 cache
         if: success() && github.ref == 'refs/heads/main'
         uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
