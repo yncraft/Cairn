@@ -25,7 +25,7 @@ jobs:
   bundles:
     name: Desktop bytecode and bindings
     runs-on: windows-latest
-    environment: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && 'forge-publish' || 'forge-read' }}
+    environment: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && github.event.inputs.read_only != 'true' && 'forge-publish' || 'forge-read' }}
     timeout-minutes: 7
     steps:
       - name: Check out the selected commit
@@ -45,7 +45,7 @@ jobs:
           FORGE_STORE_S3_ACCESS_KEY_ID: ${{ secrets.FORGE_STORE_S3_ACCESS_KEY_ID }}
           FORGE_STORE_S3_SECRET_ACCESS_KEY: ${{ secrets.FORGE_STORE_S3_SECRET_ACCESS_KEY }}
           FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
-          FORGE_STORE_S3_READ_ONLY: ${{ github.ref != 'refs/heads/main' && github.ref_type != 'tag' }}
+          FORGE_STORE_S3_READ_ONLY: ${{ (github.ref != 'refs/heads/main' && github.ref_type != 'tag') || github.event.inputs.read_only == 'true' }}
         run: ./scripts/xtask.ps1 ci-bundles
       - name: Upload NSH bytecode
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
