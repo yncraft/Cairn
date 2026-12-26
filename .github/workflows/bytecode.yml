@@ -63,3 +63,4 @@ jobs:
         uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}
+          native: ${{ steps.rust.outputs.native }}

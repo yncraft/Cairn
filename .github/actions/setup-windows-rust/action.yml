@@ -28,6 +28,9 @@ outputs:
   compiler-key:
     description: Forge toolchain identity missing from this runner image
     value: ${{ steps.compiler.outputs.cache-hit != 'true' && steps.compiler.outputs.cache-primary-key || '' }}
+  native:
+    description: Native programs to publish after a successful build
+    value: ${{ steps.host.outputs.publish }}
   snapshot:
     description: Publication plan for the restored Forge store on main
     value: ${{ steps.snapshot.outputs.plan }}
@@ -49,6 +52,10 @@ runs:
         $process = Start-Process pwsh -ArgumentList '-NoProfile', '-File', "`"$installer`"" -WindowStyle Hidden -PassThru
         "process=$($process.Id)" >> $env:GITHUB_OUTPUT
         "image=$env:ImageVersion" >> $env:GITHUB_OUTPUT
+    - id: host
+      uses: ./.github/actions/restore-nsh-host # zizmor: ignore[self-repository]
+      with:
+        lineage: ${{ inputs.cache-lineage }}
     - name: Restore Forge L1 store and Cargo registry
       id: restore
       if: github.event.inputs.cold != 'true' && inputs.cache-lineage != ''
@@ -58,10 +65,10 @@ runs:
           ${{ runner.temp }}/forge-store
           ${{ runner.temp }}/cargo/registry/cache
           ${{ runner.temp }}/cargo/registry/index
-        key: forge-l1-${{ inputs.cache-lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-main
+        key: forge-l1-${{ steps.host.outputs.lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-main
         restore-keys: |
-          forge-l1-${{ inputs.cache-lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-
-          forge-l1-${{ inputs.cache-lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-
+          forge-l1-${{ steps.host.outputs.lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-
+          forge-l1-${{ steps.host.outputs.lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-
     - name: Activate Windows toolchain
       shell: pwsh
       env:
@@ -79,7 +86,7 @@ runs:
       if: github.ref == 'refs/heads/main' && github.event.inputs.cold != 'true' && inputs.cache-lineage != ''
       shell: pwsh
       env:
-        LINEAGE: ${{ inputs.cache-lineage }}
+        LINEAGE: ${{ steps.host.outputs.lineage }}
         PRIMARY: ${{ steps.restore.outputs.cache-primary-key }}
         MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
       run: |

@@ -66,10 +66,6 @@ $tests = @(
     }
 )
 
-if ($ui -and $env:GITHUB_ACTIONS -and !$PSBoundParameters.ContainsKey('Paths')) {
-    "native=$(& "$PSScriptRoot/native-input.ps1")"
-}
-
 $desktop = @(
     if ($ui) {
         $workloads['nsh-ui']
