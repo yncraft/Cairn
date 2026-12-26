@@ -26,7 +26,7 @@ if ($Plan) {
 $pages = Get-RunData "$RunId/attempts/$($run.run_attempt)/jobs?per_page=100"
 $jobs = @($pages.jobs | Where-Object { $_.conclusion -ne 'skipped' -and $_.started_at -and $_.completed_at })
 $rows = foreach ($job in $jobs) {
-    $setup = $job.steps | Where-Object { $_.name -like '*setup-windows-rust*' -and $_.conclusion -ne 'skipped' }
+    $setup = $job.steps | Where-Object { $_.name -eq 'Run ./.github/actions/setup-windows-rust' -and $_.conclusion -ne 'skipped' }
     [pscustomobject]@{
         Job = $job.name
         Queue = [int]($job.started_at - $job.created_at).TotalSeconds
