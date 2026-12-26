@@ -106,6 +106,18 @@ jobs:
           install-inventory: ${{ matrix.inventory == true }}
           install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'bindings' }}
           cache-lineage: ${{ matrix.lineage }}
+      - name: Prepare UI test coordinator
+        if: github.event_name == 'pull_request' && github.ref == 'refs/pull/177/merge' && matrix.stage == 'ui'
+        run: ./scripts/xtask.ps1 ci-verify ui --help
+      - name: Measure warm reuse within the pull request scope
+        if: success() && github.event_name == 'pull_request' && github.ref == 'refs/pull/177/merge' && matrix.stage == 'ui'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ${{ runner.temp }}/forge-store
+            ${{ runner.temp }}/cargo/registry/cache
+            ${{ runner.temp }}/cargo/registry/index
+          key: forge-l1-dev-ui-tools-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Verify
         env: &verification-env
           CAIRN_BUNDLE_ARTIFACT: ${{ matrix.stage == 'rust-quality' && 'desktop-bytecode' || '' }}
@@ -145,6 +157,21 @@ jobs:
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}
           native: ${{ steps.rust.outputs.native }}
+      - name: Measure warm reuse within the pull request scope
+        if: success() && github.event_name == 'pull_request' && github.ref == 'refs/pull/177/merge' && matrix.stage != 'ui'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ${{ runner.temp }}/forge-store
+            ${{ runner.temp }}/cargo/registry/cache
+            ${{ runner.temp }}/cargo/registry/index
+          key: forge-l1-${{ matrix.lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Measure native program reuse in this pull request
+        if: github.event_name == 'pull_request' && github.ref == 'refs/pull/177/merge' && steps.rust.outputs.native != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ fromJSON(steps.rust.outputs.native).paths }}
+          key: ${{ fromJSON(steps.rust.outputs.native).key }}
 
   quality:
     name: Code Quality & Static Analysis
