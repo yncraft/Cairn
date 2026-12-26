@@ -3,6 +3,9 @@ name: Save Forge L1 Cache
 description: Prune the local Forge store to its lineage budget and save the L1 store and Cargo registry cache on main.
 
 inputs:
+  native:
+    description: Native programs selected by setup-windows-rust
+    default: ""
   snapshot:
     description: Publication plan from setup-windows-rust
     required: true
@@ -10,9 +13,15 @@ inputs:
 runs:
   using: "composite"
   steps:
+    - name: Publish native NSH programs
+      if: github.ref == 'refs/heads/main' && inputs.native != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ fromJSON(inputs.native).paths }}
+        key: ${{ fromJSON(inputs.native).key }}
     - name: Prepare Forge snapshot
       id: prune
-      if: github.ref == 'refs/heads/main'
+      if: github.ref == 'refs/heads/main' && github.event.inputs.cold != 'true'
       shell: pwsh
       env:
         SNAPSHOT: ${{ inputs.snapshot }}

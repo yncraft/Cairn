@@ -52,14 +52,23 @@ fn route(command: &mut Command, role: &std::ffi::OsStr) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn check(workspace: &Path) -> Result<(), String> {
-    let desktop = workspace.join("desktop");
+pub(crate) fn describe_command(workspace: &Path) -> Result<Command, String> {
     prepare(workspace, "rust-describe")?;
+    let mut command = Command::new("nsh");
     let targets = xtask::target_dir(workspace).join("bindings");
-    let mut check = Command::new("nsh");
-    route(&mut check, targets.as_os_str())?;
-    check.current_dir(&desktop).arg("check");
-    crate::run(&mut check)
+    route(&mut command, targets.as_os_str())?;
+    command
+        .env_remove("RUSTC_WRAPPER")
+        .env_remove("RUSTC_WORKSPACE_WRAPPER");
+    Ok(command)
+}
+
+pub(crate) fn check(workspace: &Path) -> Result<(), String> {
+    crate::run(
+        describe_command(workspace)?
+            .current_dir(workspace.join("desktop"))
+            .arg("check"),
+    )
 }
 
 pub(crate) fn run_cargo_request() -> Option<std::process::ExitCode> {

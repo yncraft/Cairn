@@ -1,0 +1,33 @@
+name: Restore NSH host
+description: Select the native programs and Forge graph for this workload.
+
+inputs:
+  lineage:
+    description: Forge graph for a full build
+    required: true
+
+outputs:
+  lineage:
+    description: Forge graph needed after native host restoration
+    value: ${{ steps.restore.outputs.cache-hit == 'true' && inputs.lineage == 'dev-ui' && 'dev-ui-tools' || inputs.lineage }}
+  publish:
+    description: Native programs built by this workload on a cache miss
+    value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.plan.outputs.host || '' }}
+
+runs:
+  using: composite
+  steps:
+    - id: plan
+      if: github.event.inputs.cold != 'true' && (inputs.lineage == 'dev-ui' || inputs.lineage == 'dev-bytecode')
+      shell: pwsh
+      env:
+        LINEAGE: ${{ inputs.lineage }}
+      run: |
+        $hostPlan = & ./xtask/native-input.ps1 -Lineage $env:LINEAGE
+        "host=$hostPlan" >> $env:GITHUB_OUTPUT
+    - id: restore
+      if: steps.plan.outputs.host != ''
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ fromJSON(steps.plan.outputs.host).paths }}
+        key: ${{ fromJSON(steps.plan.outputs.host).key }}

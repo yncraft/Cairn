@@ -209,19 +209,17 @@ mod windows_runner {
             let workers = thread::available_parallelism()
                 .map_err(|err| format!("determine desktop test parallelism: {err}"))?
                 .get()
-                .saturating_mul(2)
-                .min(pending.len() + usize::from(!windows.is_empty()));
+                .min(pending.len());
             let next = AtomicUsize::new(0);
-            let drain = || -> Result<(), String> {
+            let run_headless = || -> Result<(), String> {
                 while let Some(test) = pending.get(next.fetch_add(1, Ordering::Relaxed)) {
                     self.run_test(test)?;
                 }
                 Ok(())
             };
             thread::scope(|scope| {
-                let handles: Vec<_> = (1..workers).map(|_| scope.spawn(drain)).collect();
+                let handles: Vec<_> = (0..workers).map(|_| scope.spawn(run_headless)).collect();
                 self.run_windows(windows)?;
-                drain()?;
                 for handle in handles {
                     handle
                         .join()

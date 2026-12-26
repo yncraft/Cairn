@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-param([string]$AppManifest = (Join-Path $PSScriptRoot '../desktop/nsh.json'))
+param(
+    [string]$AppManifest = (Join-Path $PSScriptRoot '../desktop/nsh.json'),
+    [ValidateSet('dev-ui', 'dev-bytecode')][string]$Lineage
+)
 $root = Split-Path -Parent $PSScriptRoot
 $ErrorActionPreference = 'Stop'
 
@@ -24,7 +27,24 @@ try {
     $manifest.Remove('build')
     $native = ConvertTo-Json $manifest -Depth 100 -Compress
     $hash.AppendData([Text.Encoding]::UTF8.GetBytes($native))
-    [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant()
+    $digest = [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant()
 } finally {
     $hash.Dispose()
 }
+
+if (!$Lineage) { return $digest }
+$paths = switch ($Lineage) {
+    'dev-ui' {
+        $role = 'ui'
+        'desktop/.nsh/rust/.built'
+        'desktop/target/debug/nsh-app-*-describe.exe'
+        'desktop/target/debug/nsh-app-*-test.exe'
+        'desktop/target/debug/nsh-app-*-windows-host.exe'
+    }
+    'dev-bytecode' {
+        $role = 'describe'
+        'desktop/.nsh/rust-describe/.built'
+        'desktop/target/describe/nsh-app-*-describe.exe'
+    }
+}
+@{ key = "nsh-host-$role-$digest"; paths = $paths -join "`n" } | ConvertTo-Json -Compress

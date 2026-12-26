@@ -13,6 +13,12 @@
 
 提交前执行 `check`。失败时按报告中的重跑命令定位，修改后再运行完整检查。门禁范围以[检查定义](../../xtask/src/main.rs)为准。调整协议、版本或忽略用例时，同步核对[错误码](ipc-security.md)、[版本来源](release.md)和本文的真机测试登记。
 
+### CI 耗时验收
+
+CI 的四项必需检查各自验收所负责的作业，共用本次运行的起点与预算，计入排队。手动运行时选择 `cold` 可隔离宿主、Forge 本地与远端存储，并执行完整 PR 测试清单。
+
+运行完成后用 `./scripts/xtask.ps1 ci-timing RUN_ID` 复核含收尾的墙钟，冷测追加 `cold`。按 Finish 定位拖尾作业。Queue 是获得 Runner 前的等待，Setup 已计入 Run，Windows 是对应作业的累计执行时间。
+
 ### Forge 构建与验证
 
 Windows x64 MSVC 环境使用 [forge-toolchain.toml](../../forge-toolchain.toml) 锁定的发行包。
@@ -21,20 +27,22 @@ Windows x64 MSVC 环境使用 [forge-toolchain.toml](../../forge-toolchain.toml)
 $env:FORGE_HOME = ./scripts/install-forge.ps1
 ./scripts/xtask.ps1 forge diagnose
 ./scripts/xtask.ps1 ci-verify dependency-policy
-./scripts/xtask.ps1 ci-verify engine-quality
-./scripts/xtask.ps1 ci-verify desktop-quality
+./scripts/xtask.ps1 ci-verify rust-quality
+./scripts/xtask.ps1 ci-verify bindings
 ./scripts/xtask.ps1 ci-verify engine
 ./scripts/xtask.ps1 ci-verify desktop
-./scripts/xtask.ps1 ci-verify bindings
+./scripts/xtask.ps1 ci-verify wrapper
 ./scripts/xtask.ps1 ci-verify ui
 ./scripts/xtask.ps1 ci-release --smoke
 ```
 
 [CI](../../.github/workflows/ci.yml) 与本地共享以上命令。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。
 
-本地全量 UI 联合构建描述程序和两个宿主。CI 并行构建各自的宿主，精确命中 Headless 宿主时按实测文件耗时分片。每片先用模型测试启动宿主，再并行执行其余文件。集成测试按文件隔离 IPC，Win32 用例依次独占桌面焦点。
+UI 测试联合构建调试用描述程序和两个宿主。字节码与绑定检查共用独立的描述程序。CI 按原生输入分别恢复这两组程序及 NSH 构建记录。
 
-查询基准复用优化构建。桌面原生测试包含安装预览，正式安装器单独构建。[清单对拍](../../scripts/forge-validation.ps1) 由 Nextest 独立枚举同一批链接产物，按二进制标识与用例名逐项核对 Forge JUnit。
+模型测试启动共享宿主后，Win32 独立串行执行，Headless 按可用处理器数并发，优先调度历史耗时较长的文件。集成测试按文件隔离 IPC，Win32 独占桌面焦点。
+
+Clippy、Rustdoc 覆盖整个工作区，与 NSH 字节码和绑定检查并行。查询基准复用优化构建。桌面原生测试包含安装预览，正式安装器单独构建。[清单对拍](../../scripts/forge-validation.ps1) 由 Nextest 独立枚举同一批链接产物，按二进制标识与用例名逐项核对 Forge JUnit。
 
 ## 2. 测试分层与规则
 
