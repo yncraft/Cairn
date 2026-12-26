@@ -46,14 +46,19 @@ jobs:
       started: ${{ steps.plan.outputs.started }}
       budget: ${{ steps.plan.outputs.budget }}
     steps:
-      - name: Check out the workflow commit and its parents
-        run: git clone --quiet --depth=2 --revision="$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+      - name: Fetch the workflow revision and run metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet --depth=2 --revision="$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" . &
+          checkout=$!
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"
+          wait "$checkout"
       - id: plan
         env:
           CAIRN_COLD_RUN: ${{ inputs.cold }}
-          GH_TOKEN: ${{ github.token }}
         shell: pwsh
-        run: ./scripts/xtask.ps1 classify-changes >> $env:GITHUB_OUTPUT
+        run: ./scripts/xtask.ps1 classify-changes "$env:RUNNER_TEMP/run.json" >> $env:GITHUB_OUTPUT
 
   bytecode:
     needs: changes

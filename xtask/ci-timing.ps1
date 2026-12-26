@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 param(
-    [Parameter(Mandatory)][long]$RunId,
-    [ValidateSet('warm','cold')][string]$Cache = 'warm',
-    [switch]$Plan
+    [Parameter(Mandatory, ParameterSetName='Report', Position=0)][long]$RunId,
+    [Parameter(Position=1)][ValidateSet('warm','cold')][string]$Cache = 'warm',
+    [Parameter(Mandatory, ParameterSetName='Plan')][string]$Plan
 )
 $ErrorActionPreference = 'Stop'
 
@@ -12,7 +12,7 @@ function Get-RunData([string]$path) {
     $json | ConvertFrom-Json
 }
 
-$run = Get-RunData $RunId
+$run = if ($Plan) { Get-Content -Raw -LiteralPath $Plan | ConvertFrom-Json } else { Get-RunData $RunId }
 if ($run.path -ne '.github/workflows/ci.yml' -or (!$Plan -and $run.status -ne 'completed')) {
     throw 'Select a completed CI run.'
 }

@@ -8,9 +8,9 @@ if ($args[0] -eq 'ci-timing') {
 }
 if ($args[0] -eq 'classify-changes') {
     & (Join-Path $root 'xtask/changes.ps1')
-    if ($env:GITHUB_RUN_ID) {
+    if ($args[1]) {
         $cache = if ($env:CAIRN_COLD_RUN -eq 'true') { 'cold' } else { 'warm' }
-        & (Join-Path $root 'xtask/ci-timing.ps1') -RunId $env:GITHUB_RUN_ID -Cache $cache -Plan
+        & (Join-Path $root 'xtask/ci-timing.ps1') -Plan $args[1] -Cache $cache
     }
     exit 0
 }
