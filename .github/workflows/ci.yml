@@ -71,24 +71,12 @@ jobs:
     uses: ./.github/workflows/bytecode.yml # zizmor: ignore[self-repository]
     with:
       revision: ${{ github.sha }}
-    secrets: &store-secrets
+    secrets:
       FORGE_STORE_S3_BUCKET: ${{ secrets.FORGE_STORE_S3_BUCKET }}
       FORGE_STORE_S3_ENDPOINT: ${{ secrets.FORGE_STORE_S3_ENDPOINT }}
       FORGE_STORE_S3_ACCESS_KEY_ID: ${{ secrets.FORGE_STORE_S3_ACCESS_KEY_ID }}
       FORGE_STORE_S3_SECRET_ACCESS_KEY: ${{ secrets.FORGE_STORE_S3_SECRET_ACCESS_KEY }}
       FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
-
-  binaries:
-    permissions:
-      contents: read
-      actions: read
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    uses: ./.github/workflows/binaries.yml # zizmor: ignore[self-repository]
-    with:
-      revision: ${{ github.sha }}
-      smoke: true
-    secrets: *store-secrets
 
   verify:
     permissions:
@@ -155,16 +143,24 @@ jobs:
 
   quality:
     name: Code Quality & Static Analysis
-    needs: [changes, verify]
+    needs: [changes, verify, engine]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
     permissions: {}
     timeout-minutes: 1
     steps:
       - name: Require all planned quality checks
-        run: test "${{ needs.changes.result }}" = success && test "${{ needs.verify.result }}" = success
+        env:
+          RUST: ${{ needs.changes.outputs.rust }}
+        run: |
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.verify.result }}" = success
+          if [[ "$RUST" == true ]]; then
+            test "${{ needs.engine.result }}" = success
+          fi
       - &elapsed
         name: Check elapsed time
+        shell: bash
         if: ${{ !cancelled() && needs.changes.result == 'success' }}
         env:
           STARTED: ${{ needs.changes.outputs.started }}
@@ -216,18 +212,75 @@ jobs:
     timeout-minutes: 7
     steps: *verify-steps
 
-  release:
-    name: Installer Package
-    needs: [changes, binaries]
-    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
-    runs-on: ubuntu-slim
-    permissions: {}
-    timeout-minutes: 1
+  engine:
+    name: Release / Engine
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    environment: ${{ needs.changes.outputs.store }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 7
+    env:
+      PROGRAMS: engine
     steps:
-      - name: Require release builds, benchmarks and installation smoke tests
+      - &checkout-release
+        name: Check out the selected commit
         env:
-          VERIFIED: ${{ needs.binaries.outputs.verified }}
-        run: test "${{ needs.binaries.result }}" = success && test "$VERIFIED" = true
+          REVISION: ${{ github.sha }}
+        run: git clone --quiet --depth=1 --revision="$env:REVISION" "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git" .
+      - &release-setup
+        id: rust
+        uses: ./.github/actions/setup-windows-rust # zizmor: ignore[self-repository]
+        with:
+          cache-lineage: release-${{ env.PROGRAMS }}
+      - &programs
+        id: programs
+        uses: ./.github/actions/release-programs # zizmor: ignore[self-repository]
+        with:
+          group: ${{ env.PROGRAMS }}
+          installer: true
+          read-only: ${{ needs.changes.outputs.store == 'forge-read' }}
+          FORGE_STORE_S3_BUCKET: ${{ !inputs.cold && secrets.FORGE_STORE_S3_BUCKET || '' }}
+          FORGE_STORE_S3_ENDPOINT: ${{ secrets.FORGE_STORE_S3_ENDPOINT }}
+          FORGE_STORE_S3_ACCESS_KEY_ID: ${{ secrets.FORGE_STORE_S3_ACCESS_KEY_ID }}
+          FORGE_STORE_S3_SECRET_ACCESS_KEY: ${{ secrets.FORGE_STORE_S3_SECRET_ACCESS_KEY }}
+          FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
+      - &release-cache
+        name: Save Forge L1 cache
+        if: success() && github.ref == 'refs/heads/main' && !inputs.cold
+        uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
+        with:
+          snapshot: ${{ steps.rust.outputs.snapshot }}
+      - *elapsed
+
+  installer:
+    name: Installer Package
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    environment: ${{ needs.changes.outputs.store }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 7
+    env:
+      PROGRAMS: desktop
+    steps:
+      - *checkout-release
+      - *release-setup
+      - *programs
+      - name: Package and verify the release
+        timeout-minutes: 2
+        shell: pwsh
+        env:
+          CAIRN_MSI_COMPRESSION: none
+          BIN_DIR: ${{ steps.programs.outputs.package-input }}
+          CAIRN_WIX: ${{ steps.programs.outputs.wix }}
+        run: |
+          & "$env:BIN_DIR/CairnXtask.exe" ci-release --smoke --bin-dir $env:BIN_DIR
+      - *release-cache
       - *elapsed
 
   system:

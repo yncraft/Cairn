@@ -5,7 +5,7 @@
 | 命令 | 用途 |
 | --- | --- |
 | `./scripts/xtask.ps1 verify` | 检查格式、仓库门禁和 Clippy。全量验证与 CI 共用引擎和桌面测试、查询基准及绑定检查。 |
-| `./scripts/xtask.ps1 test-desktop` | [桌面测试分层与命令](frontend.md)。 |
+| `./scripts/xtask.ps1 test-desktop --all` | 运行完整桌面套件。单独验证可选 `--headless`、`--integration` 或 `--windows-smoke`。 |
 | `./scripts/xtask.ps1 check` | 运行仓库门禁。`--fail-fast` 首错即停，`--docs-only` 用于纯文档变更。 |
 | `forge doc --locked --no-llvm-fallback --workspace --all-features --no-deps` | `RUSTDOCFLAGS=-D warnings` 零警告。 |
 | `cargo deny check` | 按 `x86_64-pc-windows-msvc` 校验许可证与漏洞（例外见 [deny.toml](../../deny.toml)）。 |
@@ -26,17 +26,11 @@ Windows x64 MSVC 环境使用 [forge-toolchain.toml](../../forge-toolchain.toml)
 ```powershell
 $env:FORGE_HOME = ./scripts/install-forge.ps1
 ./scripts/xtask.ps1 forge diagnose
-./scripts/xtask.ps1 ci-verify dependency-policy
-./scripts/xtask.ps1 ci-verify rust-quality
-./scripts/xtask.ps1 ci-verify bindings
-./scripts/xtask.ps1 ci-verify engine
-./scripts/xtask.ps1 ci-verify desktop
-./scripts/xtask.ps1 ci-verify wrapper
-./scripts/xtask.ps1 ci-verify ui
+./scripts/xtask.ps1 ci-verify --help
 ./scripts/xtask.ps1 ci-release --smoke
 ```
 
-[CI](../../.github/workflows/ci.yml) 与本地共享以上命令。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。
+[CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。
 
 UI 测试联合构建调试用描述程序和两个宿主。字节码与绑定检查共用独立的描述程序。CI 按原生输入分别恢复这两组程序及 NSH 构建记录。恢复 UI 宿主后，工具快照只保存启动工具，宿主重建使用独立的临时存储。
 
