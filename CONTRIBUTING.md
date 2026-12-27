@@ -6,21 +6,16 @@ Cairn is a local file search and indexing workbench for Windows built with Rust 
 
 - Windows 10 / 11 (x64) and PowerShell 7+
 - Rust stable pinned in [rust-toolchain.toml](rust-toolchain.toml)
-- NSH CLI on `PATH` (pinned version in [Frontend and NSH](docs/engineering/frontend.md))
-- WiX 7 (`dotnet tool install --global wix --version 7.0.1`; `wix extension add -g WixToolset.Util.wixext/7.0.1 -acceptEula wix7`) for installer packaging
+- NSH CLI matching `./scripts/nsh-version.ps1` on `PATH`
+- [WiX and its Util extension](scripts/install-wix.ps1) for installer packaging
 
 ## Local Checks
 
 Before submitting, run `./scripts/xtask.ps1 verify` and `./scripts/xtask.ps1 test-desktop --all`. See the [testing guide](docs/engineering/testing.md) for Forge setup and tests that require elevation.
 
-## Engineering Standards
-
-1. **High cohesion, low coupling**: Keep responsibilities inside their owning crates and collaborate via typed interfaces or IPC contracts.
-2. **Root-cause fixes**: Converge directly to the active implementation without compatibility shims, removing obsolete code and tests together.
-3. **Boundary validation**: Validate inputs and errors at Win32, MFT parsing, named pipe IPC, and user-input boundaries.
-4. **Conventional Commits**: Use `<type>[optional scope]: <description>` for commits and PR titles.
-
 ## Pull Requests and Changelog
+
+Use Conventional Commits for commits and pull request titles. Validate data at the Win32, MFT, IPC and user input boundaries.
 
 1. Branch from `main` with a descriptive name (`feature/...`, `fix/...`).
 2. Write PR titles, descriptions (following [.github/pull_request_template.md](.github/pull_request_template.md)), and [CHANGELOG.md](CHANGELOG.md) in English.

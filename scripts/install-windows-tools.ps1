@@ -10,9 +10,10 @@ $ErrorActionPreference = 'Stop'
 
 $assets = @(
     if ($Nsh) {
+        $runtime = & (Join-Path $PSScriptRoot 'nsh-version.ps1')
         @{
             Name = 'nsh'
-            Url = 'https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-windows-x86_64.zip'
+            Url = "https://github.com/longbridge/nsh/releases/download/v$runtime/nsh-windows-x86_64.zip"
             Digest = '85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896'
         }
     }
