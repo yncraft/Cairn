@@ -5,6 +5,7 @@ import { Setup, type SetupAction, type SetupProgress, type SetupState } from "ca
 import { Icon } from "nsh-icon";
 import { CircleAlert, CircleCheck, X } from "../lib/icons";
 import { Button, IconButton } from "../components/ui/button";
+import { DisabledHint } from "../components/ui/disabled-hint";
 import { Panel } from "../components/panel";
 import { Scrollbar } from "../components/ui/scrollbar";
 import { TitleBar } from "../components/title-bar";
@@ -125,8 +126,15 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
   const busy = () => flow().kind !== "ready" || !!progress();
   const heading = computed(() => progress() ? label(uninstall ? "uninstall_progress_title" : "progress_title") : state().heading);
   const action = () => state().action;
+  const closeLabel = () => label(state().page === "uninstalled" ? "action_finish" : state().page === "uninstall" ? "action_cancel" : "action_close");
   const folder = signal(initial.folder);
-  const error = signal("");
+  const error = signal<{ kind: "path" | "action"; message: string } | null>(null);
+  const pathError = () => error()?.kind === "path" ? error()?.message : undefined;
+  function validatePath(value: string) {
+    const message = client.pathError(value);
+    error.set(message ? { kind: "path", message } : null);
+    return !message;
+  }
   const log = signal<string[] | null>(null);
   const location = () => state().page === "location";
   let input: InputRef | undefined;
@@ -145,14 +153,14 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
     if (busy()) return;
     const previous = flow();
     flow.set({ kind: task, state: previous.state });
-    error.set("");
+    error.set(null);
     try {
       if (task === "browse") {
         const path = await props.openFolder({ title: label("location_title") });
         if (path != null) folder.set(path);
       } else log.set(await client.log());
     } catch {
-      error.set(label(task === "log" ? "error_open_log" : "error_browse"));
+      error.set({ kind: "action", message: label(task === "log" ? "error_open_log" : "error_browse") });
     } finally {
       flow.set(previous);
       if (task === "browse") input?.focus();
@@ -162,19 +170,15 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
   async function submit() {
     const next = action();
     if (busy() || !next) return;
-    error.set("");
+    error.set(null);
     if (next === "open") {
       try { client.openInstalled(); close(); }
-      catch { error.set(label("error_launch")); }
+      catch { error.set({ kind: "action", message: label("error_launch") }); }
       return;
     }
-    if (location()) {
-      const invalid = client.pathError(folder());
-      if (invalid) {
-        error.set(invalid);
-        input?.focus();
-        return;
-      }
+    if (location() && !validatePath(folder())) {
+      input?.focus();
+      return;
     }
     const previous = flow();
     function publish(update: SetupProgress) {
@@ -192,7 +196,7 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
       flow.set({ kind: "ready", state: result });
     } catch {
       flow.set(previous);
-      error.set(label("error_maintenance"));
+      error.set({ kind: "action", message: label("error_maintenance") });
     }
   }
 
@@ -223,15 +227,18 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
           <If when={progress()} else={<View class="gap-2">
             <If when={location()}>
               <View class="flex-row items-center gap-2">
-                <View class="flex-1 min-w-0 flex-row items-center border rounded px-2" style={{ borderColor: error() ? colors.destructive : colors.input }}>
+                <View class="flex-1 min-w-0 flex-row items-center border rounded px-2" style={{ borderColor: pathError() ? colors.destructive : colors.input }}>
                   <ToolbarInput testID="setup-path" ref={node => { input = node; }} value={folder()} disabled={busy()}
                     style={{ fontFamily: font.sans, fontSize: copy.fontSize }}
-                    accessibilityLabel={error() ? heading() + " " + error() : heading()} onSubmit={() => void submit()}
-                    onChange={event => { folder.set(event.value); if (error()) error.set(client.pathError(event.value) ?? ""); }} />
+                    accessibilityLabel={heading()} accessibilityDescription={pathError()}
+                    accessibilityState={{ invalid: !!pathError() }} onSubmit={() => void submit()}
+                    onChange={event => { folder.set(event.value); if (pathError()) validatePath(event.value); }} />
                 </View>
-                <Button {...actionSize} testID="setup-browse" variant="outline" disabled={busy()} onPress={() => void auxiliary("browse")}>
-                  {label("action_browse")}
-                </Button>
+                <DisabledHint label={label("action_browse")} disabled={busy()} reason={label("setup_busy")}>
+                  <Button {...actionSize} testID="setup-browse" variant="outline" disabled={busy()} onPress={() => void auxiliary("browse")}>
+                    {label("action_browse")}
+                  </Button>
+                </DisabledHint>
               </View>
             </If>
             <If when={!location() || !error()}>
@@ -240,7 +247,11 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
             <Each of={state().notices}>{notice =>
               <Text class="text-muted-foreground" style={copy}>{notice()}</Text>
             }</Each>
-            <If when={error()}><Text testID="setup-error" role="alert" class="text-destructive" style={copy}>{error()}</Text></If>
+            <If when={error()}>{failure =>
+              <Text testID="setup-error" role="alert" class={failure().kind === "path" ? "text-destructive" : "text-foreground"} style={copy}>
+                {failure().message}
+              </Text>
+            }</If>
           </View>}>{value => <TransactionProgress client={client} progress={value()} />}</If>
         </View>
       </View>
@@ -248,22 +259,28 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
         <If when={progress()} else={<>
           <View>
             <If when={state().hasLog}>
-              <Button {...actionSize} testID="setup-view-log" ref={node => { logButton = node; }} variant="ghost" disabled={busy()} onPress={() => void auxiliary("log")}>
-                {label("action_view_log")}
-              </Button>
+              <DisabledHint label={label("action_view_log")} disabled={busy()} reason={label("setup_busy")}>
+                <Button {...actionSize} testID="setup-view-log" ref={node => { logButton = node; }} variant="ghost" disabled={busy()} onPress={() => void auxiliary("log")}>
+                  {label("action_view_log")}
+                </Button>
+              </DisabledHint>
             </If>
           </View>
           <View class="flex-row items-center gap-2">
             <If when={!location()}>
-              <Button {...actionSize} testID="setup-close" variant={action() ? "ghost" : "default"} disabled={busy()} onPress={close}>
-                {label(state().page === "uninstalled" ? "action_finish" : state().page === "uninstall" ? "action_cancel" : "action_close")}
-              </Button>
+              <DisabledHint label={closeLabel()} disabled={busy()} reason={label("setup_busy")}>
+                <Button {...actionSize} testID="setup-close" variant={action() ? "ghost" : "default"} disabled={busy()} onPress={close}>
+                  {closeLabel()}
+                </Button>
+              </DisabledHint>
             </If>
             <If when={action()}>{next =>
-              <Button {...actionSize} testID={"setup-" + next()} disabled={busy()} onPress={() => void submit()}
-                variant={next() === "uninstall" || next() === "removeFiles" ? "destructive" : "default"}>
-                {label(actionKey[next()])}
-              </Button>
+              <DisabledHint label={label(actionKey[next()])} disabled={busy()} reason={label("setup_busy")}>
+                <Button {...actionSize} testID={"setup-" + next()} disabled={busy()} onPress={() => void submit()}
+                  variant={next() === "uninstall" || next() === "removeFiles" ? "destructive" : "default"}>
+                  {label(actionKey[next()])}
+                </Button>
+              </DisabledHint>
             }</If>
           </View>
         </>}>

@@ -5,6 +5,7 @@ window_close = Close
 location_title = Installation folder
 install_summary = Cairn installs for everyone on this PC and needs 100 MB of free space.
 action_browse = Browse
+setup_busy = Wait for the current action to finish
 error_browse = Couldn't open the folder picker. Enter the path directly.
 error_maintenance = Couldn't complete the operation. Close the window and try again.
 
