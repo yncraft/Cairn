@@ -511,7 +511,7 @@ test("only truncated confirmation titles show their full text without moving the
   await short.waitFor("id:confirmation", { state: "gone" });
   expect(short.shows("applied=0")).toBe(true);
 
-  for (const filename of ["engineering-April.docx", "A".repeat(120) + "Lake" + "D".repeat(120) + ".pdf"]) {
+  for (const filename of ["engineering-April-quarterly.docx", "A".repeat(120) + "Lake" + "D".repeat(120) + ".pdf"]) {
     const app = await openTitle(filename);
     expect(positions(app)).toEqual(baseline);
     const title = app.accessibility("id:confirm-title")!;
