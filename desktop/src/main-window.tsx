@@ -1,5 +1,5 @@
 import { space } from "../lib/ui/spacing";
-import { appInfo, batch, cleanup, computed, effect, keymap, signal, untracked, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
+import { appInfo, batch, cleanup, computed, effect, keymap, linkedSignal, signal, untracked, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
 import { currentWindow, Window } from "nsh/desktop";
 import type { FileCommands } from "./file-actions";
 import { TrayWindow } from "./tray-menu";
@@ -165,7 +165,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
     searchInput?.focus();
     const length = active().location().text.length;
     searchInput?.setSelection(0, length);
-    selectedText = length > 0;
+    selectedText.set(length > 0);
   }
   function showSettings() {
     active().clearSelection();
@@ -178,10 +178,9 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   }
   const inBin = () => active().location().category === "bin";
   const editMenu = createCommandMenu(() => [active(), inBin(), locale(), visible()]);
+  let editMenuRequest = 0;
   const focusField = () => searchInput?.focus();
-  let selectedText = false;
-  const queryText = computed(() => active().location().text);
-  effect(() => { queryText(); selectedText = false; });
+  const selectedText = linkedSignal(() => { active().location().text; return false; });
   const searchBlocked = () => dialog() != null || desktop.tray() != null || brandMenu() || sourceMenu() || editMenu() != null || input.composing();
   const suspended = () => searchBlocked() || tableModes.busy();
   const shortcuts: [string, () => void][] = [
@@ -307,16 +306,23 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
             style={{ height: metrics().row - 2, fontSize: metrics().input }}
             onFocus={input.focus} onBlur={input.blur}
             onCompositionChange={({ composing }) => input.composition(composing)}
-            onSelectionChange={({ start, end }) => { selectedText = start !== end; }}
-            onContextMenu={event => {
+            onSelectionChange={({ start, end }) => { selectedText.set(start !== end); }}
+            onContextMenu={async event => {
               if (input.composing()) return;
-              const paste = signal(false);
-              void desktop.canPaste().then(paste.set, error => console.warn("Clipboard text availability", error));
-              const items = searchInputMenu(active(), preferences, {
-                canPaste: paste,
+              const request = ++editMenuRequest;
+              const tab = active();
+              const point = event.pagePosition;
+              const canPaste = await desktop.canPaste().catch(error => {
+                console.warn("Clipboard text availability", error);
+                return false;
+              });
+              if (!mounted || request !== editMenuRequest || !visible() || active() !== tab
+                || dialog() != null || desktop.tray() != null || brandMenu() || sourceMenu() || input.composing()) return;
+              const items = searchInputMenu(tab, preferences, {
+                canPaste: () => canPaste,
                 selected: selectedText, focus: focusField, perform: desktop.performEdit,
               });
-              editMenu.set({ items, width: shellLayout.menuWidth.search, point: event.pagePosition, origin: { x: 0, y: 0 }, outer: null });
+              editMenu.set({ items, width: shellLayout.menuWidth.search, point, origin: { x: 0, y: 0 }, outer: null });
             }}
             placeholder={label(inBin() ? "recycle_bin_filter_placeholder" : "search_placeholder")}
             accessibilityLabel={label(inBin() ? "recycle_bin_filter_label" : "search_box_label")} value={active().location().text}
