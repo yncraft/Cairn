@@ -1,6 +1,7 @@
 import { cleanup, effect, signal, untracked } from "nsh";
-import { Application, currentWindow, Menu } from "nsh/desktop";
-import { DesktopShell, type DesktopCommand, type Launch } from "cairn-native";
+import { Application, currentWindow, displays, Menu, type Display } from "nsh/desktop";
+import { DesktopShell, type HotkeyEvent, type Launch, type TrayAnchor, type TrayIcon } from "cairn-native";
+import type { TrayCommand } from "./tray-menu";
 import type { EditRole } from "./search-input-menu";
 import type { WindowPreferences } from "./preferences";
 
@@ -15,10 +16,13 @@ type WindowActions = {
   hotkeyUnavailable: () => void;
 };
 
-type Request = DesktopCommand | Launch;
+type Request = TrayCommand | HotkeyEvent | Launch;
 
-export type DesktopIntegration = Pick<typeof DesktopShell, "launch" | "registerHotkey" | "installTray"> & {
+export type DesktopIntegration = {
+  launch: typeof DesktopShell.launch;
+  registerHotkey(dispatch: (event: Request) => void): void;
   performEdit(role: EditRole): void;
+  installTray(listener: (anchor: TrayAnchor | null) => void): Promise<Pick<TrayIcon, "dispose">>;
 };
 
 export const nativeDesktop: DesktopIntegration = {
@@ -32,10 +36,14 @@ export function createDesktop(settings: WindowPreferences, integration: DesktopI
   const startup = integration.launch();
   const opening = signal<Launch | null>(startup.hidden ? null : startup);
   const pending: Request[] = [];
-  let deliver: ((request: Request) => void) | undefined;
+  const tray = signal<{ anchor: TrayAnchor; display: Display } | null>(null);
+  const closeTray = () => tray.set(null);
+  let target: { deliver: (request: Request) => void; updateLabel: () => string } | undefined;
+  const updateLabel = () => target?.updateLabel() ?? "tray_check_updates";
   function dispatch(request: Request) {
+    closeTray();
     if (request === "exit") { Application.quit(); return; }
-    if (deliver) { deliver(request); return; }
+    if (target) { target.deliver(request); return; }
     if (!opening() && typeof request === "object") {
       opening.set(request);
       return;
@@ -48,20 +56,26 @@ export function createDesktop(settings: WindowPreferences, integration: DesktopI
     if (!plan.hidden) dispatch(plan);
   }));
   integration.registerHotkey(dispatch);
+  const icon = integration.installTray(anchor => {
+    if (!anchor) return dispatch("show");
+    const display = displays().find(item => item.id === anchor.display);
+    if (display) tray.set({ anchor, display });
+    else closeTray();
+  }).catch(reason => {
+    settings.error.set(String(reason));
+    if (!opening()) opening.set(startup);
+  });
+  cleanup(() => { void icon.then(handle => handle?.dispose()); });
+
   function attach(actions: WindowActions) {
     const handle = bindWindow(settings, actions);
     effect(() => {
-      if (!settings.ready()) return;
-      void integration.installTray(settings.locale(), actions.updateLabel(), dispatch)
-        .catch(reason => { settings.error.set(String(reason)); if (!opening()) opening.set(startup); });
-    });
-    effect(() => {
-      deliver = handle;
+      target = { deliver: handle, updateLabel: actions.updateLabel };
       untracked(() => pending.splice(0).forEach(handle));
-      cleanup(() => { deliver = undefined; });
+      cleanup(() => { target = undefined; });
     });
   }
-  return { opening, attach, performEdit: integration.performEdit };
+  return { opening, attach, tray, closeTray, dispatch, updateLabel, performEdit: integration.performEdit };
 }
 
 function bindWindow(settings: WindowPreferences, actions: WindowActions) {

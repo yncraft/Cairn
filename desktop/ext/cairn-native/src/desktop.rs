@@ -2,9 +2,8 @@
 // Copyright (c) 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::locale::Locale;
 use cairn_protocol::product::AUTOSTART_FLAG;
-use nsh_core::element::desktop::{MenuItem, register_global_shortcut, set_tray, tray};
+use nsh_core::element::desktop::register_global_shortcut;
 use nsh_core::prelude::*;
 
 #[derive(Debug, Default, JsObject)]
@@ -40,19 +39,28 @@ pub enum ShortcutState {
 }
 
 #[derive(Clone, Copy, PropEnum)]
-pub enum DesktopCommand {
-    Show,
+pub enum HotkeyEvent {
     Toggle,
-    Search,
-    Settings,
-    Journal,
-    Update,
-    Theme,
-    Language,
-    CloseAction,
-    Exit,
     HotkeyUnavailable,
 }
+
+/// Physical pixels relative to the tray icon's display.
+#[derive(JsObject)]
+pub struct TrayAnchor {
+    pub display: nsh_core::desktop::DisplayId,
+    pub x: i32,
+    pub y: i32,
+}
+
+/// Retains the Windows notification icon for the lifetime of the application.
+#[class]
+pub struct TrayIcon {
+    #[cfg(windows)]
+    _tray: Option<cairn_desktop::tray::Tray>,
+}
+
+#[class]
+impl TrayIcon {}
 
 /// Windows application commands owned by the current NSH window.
 #[module]
@@ -107,58 +115,60 @@ impl DesktopShell {
     }
 
     /// Registers Ctrl+Alt+Space for interactive sessions outside the synthetic desktop.
-    pub fn register_hotkey(
-        #[args(command)] listener: Callback<DesktopCommand>,
-        _cx: &mut ModuleCx,
-    ) {
+    pub fn register_hotkey(#[args(command)] listener: Callback<HotkeyEvent>, _cx: &mut ModuleCx) {
         #[cfg(not(feature = "application"))]
         if crate::synthetic_pipe().is_some() {
             return;
         }
         let toggle = listener.clone();
         let registered = register_global_shortcut("ctrl+alt+space", move || {
-            toggle.post(DesktopCommand::Toggle);
+            toggle.post(HotkeyEvent::Toggle);
         });
         spawn(async move {
             if !registered.await {
-                listener.post(DesktopCommand::HotkeyUnavailable);
+                listener.post(HotkeyEvent::HotkeyUnavailable);
             }
         });
     }
 
-    /// Replaces the localized notification-area menu without re-registering the hotkey.
-    pub fn install_tray(
-        language: String,
-        update_label: String,
-        #[args(command)] listener: Callback<DesktopCommand>,
-        _cx: &mut ModuleCx,
-    ) -> Result<(), String> {
-        use DesktopCommand::*;
-        let item = |key: &str, command| {
-            let handler = listener.clone();
-            Locale::text(language.clone(), key.into())
-                .map(|label| MenuItem::new(label).on_select(move || handler.post(command)))
-        };
-        let menu = [
-            item("tray_show", Show)?,
-            item("tray_search", Search)?,
-            item("tray_settings", Settings)?,
-            item("menu_index_journal_open", Journal)?,
-            MenuItem::separator(),
-            item("tray_theme_cycle", Theme)?,
-            item("tray_language_cycle", Language)?,
-            item("tray_close_cycle", CloseAction)?,
-            MenuItem::separator(),
-            item(&update_label, Update)?,
-            item("tray_exit", Exit)?,
-        ];
-        set_tray(
-            tray()
-                .tooltip("Cairn")
-                .menu(menu)
-                .on_click(move |_| listener.post(Show)),
-        );
-        Ok(())
+    /// A primary click shows the app. A secondary click positions its menu.
+    pub async fn install_tray(
+        #[args(anchor)] listener: Callback<Option<TrayAnchor>>,
+    ) -> Result<TrayIcon, String> {
+        #[cfg(not(windows))]
+        {
+            let _ = listener;
+            Err("The notification icon requires Windows".into())
+        }
+        #[cfg(windows)]
+        {
+            use cairn_desktop::tray::{Action, Tray};
+            #[cfg(not(feature = "application"))]
+            if crate::synthetic_pipe().is_some() {
+                return Ok(TrayIcon { _tray: None });
+            }
+            let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
+            let tray = nsh_core::element::run_on_main_thread(move || {
+                Tray::install(move |action| {
+                    let _ = sender.send(action);
+                })
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            spawn(async move {
+                while let Some(action) = events.recv().await {
+                    listener.post(match action {
+                        Action::Show => None,
+                        Action::Menu { display, x, y } => Some(TrayAnchor {
+                            display: nsh_core::desktop::DisplayId::from_name(display.as_bytes()),
+                            x,
+                            y,
+                        }),
+                    });
+                }
+            });
+            Ok(TrayIcon { _tray: Some(tray) })
+        }
     }
 }
 

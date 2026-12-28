@@ -1,6 +1,7 @@
 import { host, mount, Storage } from "nsh";
+import { displays } from "nsh/desktop";
 import { recordFileCommands } from "./file-commands";
-import type { DesktopCommand } from "cairn-native";
+import type { TrayCommand } from "../src/tray-menu";
 import { nativeDesktop } from "../src/desktop";
 import { mainWindow } from "../src/main-window";
 
@@ -22,11 +23,18 @@ mount(() => {
     return mainWindow({ ...nativeDesktop, performEdit: role => { void Storage.setItem("edit", role); } }, files);
   }
   if (!host.params.tray) return mainWindow(nativeDesktop, files);
-  let dispatch: (command: DesktopCommand) => void;
-  host.on<DesktopCommand>("tray", command => dispatch(command));
   return mainWindow({
     ...nativeDesktop,
-    registerHotkey() {},
-    async installTray(_language, _update, listener) { dispatch = listener; },
+    launch: () => nativeDesktop.launch(host.params.hidden ? ["--autostart"] : []),
+    registerHotkey(dispatch) { host.on<TrayCommand>("tray", dispatch); },
+    async installTray(listener) {
+      host.on("trayMenu", () => {
+        const screen = displays().find(display => display.primary)!;
+        const size = screen.bounds.size;
+        listener({ display: screen.id, x: Math.round(size.width * screen.scaleFactor) - 30,
+          y: Math.round(size.height * screen.scaleFactor) - 30 });
+      });
+      return { dispose() {} };
+    },
   }, files);
 });

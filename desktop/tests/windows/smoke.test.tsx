@@ -59,6 +59,62 @@ test("the first tray command opens its destination while the main window is hidd
   }
 });
 
+test("a tray-only startup opens search on the first menu selection", async () => {
+  const app = await open("../search-window.tsx", {
+    ...windowsOptions, host: { params: { tray: true, hidden: true } },
+  });
+  const main = app.window("main");
+  expect(main.state()).toBeNull();
+  await app.host.send("trayMenu", null);
+  await app.waitFor("id:tray-search");
+  expect(main.state()).toBeNull();
+  await app.press("id:tray-search");
+  await app.waitFor("id:search-input");
+  expect(main.state()?.visible).toBe(true);
+  expect(app.window("tray").state()).toBeNull();
+});
+
+test("the tray menu can be dismissed or used without showing the hidden search window first", async () => {
+  const app = await open("../search-window.tsx", {
+    ...windowsOptions, host: { params: { tray: true } }, storage: { preferences: JSON.stringify({ language: "en-US" }) },
+  });
+  const main = app.window("main");
+  const tray = app.window("tray");
+  await app.waitFor("id:result-row-0");
+  await main.pressClose();
+  await app.waitUntil(() => main.state()?.visible === false);
+  const openTray = async () => {
+    await app.host.send("trayMenu", null);
+    await app.waitFor("id:tray-search");
+    expect(tray.state()?.focused).toBe(true);
+    expect(main.state()?.visible).toBe(false);
+    expect(app.menu()).toBeNull();
+    for (const id of ["show", "search", "settings", "journal", "theme", "language", "closeAction", "update", "exit"]) {
+      expect(app.accessibility("id:tray-" + id)?.role).toBe("menuitem");
+    }
+  };
+  await openTray();
+  await app.keyboard.press("Escape");
+  await app.waitUntil(() => tray.state() === null);
+  expect(main.state()?.visible).toBe(false);
+  await openTray();
+  await app.press("id:tray-settings");
+  await app.waitFor("id:brand-index");
+  expect(tray.state()).toBeNull();
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:brand-index", { state: "gone" });
+  await main.pressClose();
+  await app.waitUntil(() => main.state()?.visible === false);
+  await openTray();
+  await app.keyboard.press("Home");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("ArrowDown");
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:journal-filter");
+  expect(tray.state()).toBeNull();
+});
+
 test("a result count change preserves a partially scrolled row on Windows", async () => {
   const app = await open("../result-name-hints.tsx", { ...windowsOptions, host: { params: { many: true } } });
   const anchor = "id:result-row-7";

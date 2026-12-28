@@ -14,6 +14,8 @@ pub mod rename;
 pub mod results;
 pub mod service;
 pub mod shortcut;
+#[cfg(windows)]
+pub mod tray;
 pub mod update;
 pub mod volume_alerts;
 pub mod win32;

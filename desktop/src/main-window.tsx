@@ -1,6 +1,7 @@
 import { appInfo, batch, cleanup, computed, effect, keymap, signal, untracked, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
 import { Application, currentWindow, Window } from "nsh/desktop";
 import type { FileCommands } from "./file-actions";
+import { TrayWindow } from "./tray-menu";
 import { MatchToggle } from "./match-toggle";
 import { IndexClient, Locale, UpdateClient, type Source } from "cairn-native";
 import { AppWindow, FileArchive, FileAudio, FileImage, FileText, FileVideo, Folder, LayoutGrid, Recycle, RefreshCw, X } from "../lib/icons";
@@ -177,7 +178,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   const editMenu = createCommandMenu(() => [active(), inBin(), locale(), visible()]);
   const focusField = () => searchInput?.focus();
   let selectedText = false;
-  const searchBlocked = () => dialog() != null || brandMenu() || sourceMenu() || editMenu() != null || input.composing();
+  const searchBlocked = () => dialog() != null || desktop.tray() != null || brandMenu() || sourceMenu() || editMenu() != null || input.composing();
   const suspended = () => searchBlocked() || tableModes.busy();
   const shortcuts: [string, () => void][] = [
     ["ctrl+t", () => add()], ["ctrl+w", () => close(active().id)], ["ctrl+tab", () => cycle(1)], ["ctrl+\\", toggleSidebar],
@@ -354,9 +355,13 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
 export function mainWindow(integration: DesktopIntegration, files: FileCommands) {
   const preferences = windowPreferences();
   const desktop = createDesktop(preferences, integration);
-  return <Window id="main" title="Cairn" defaultPosition="center" open={desktop.opening() !== null} closeOnPress={false}
-    defaultSize={shellLayout.windowSize} minSize={shellLayout.windowSize}
-    titleBar={{ style: "hidden", height: shellLayout.titleHeight, controlsOffset: { x: 0, y: 0 } }}>
-    {() => <If when={preferences.ready()}>{() => SearchWindow(preferences, desktop, files)}</If>}
-  </Window>;
+  return <>
+    <Window id="main" title="Cairn" defaultPosition="center" open={desktop.opening() !== null} closeOnPress={false}
+      defaultSize={shellLayout.windowSize} minSize={shellLayout.windowSize}
+      titleBar={{ style: "hidden", height: shellLayout.titleHeight, controlsOffset: { x: 0, y: 0 } }}>
+      {() => <If when={preferences.ready()}>{() => SearchWindow(preferences, desktop, files)}</If>}
+    </Window>
+    <If when={desktop.tray()}>{menu => <TrayWindow anchor={menu().anchor} display={menu().display} label={preferences.label}
+      updateLabel={desktop.updateLabel()} choose={desktop.dispatch} close={desktop.closeTray} />}</If>
+  </>;
 }

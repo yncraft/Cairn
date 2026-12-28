@@ -32,6 +32,7 @@ fn native(registry: &mut Registry) {
     registry
         .module::<Brand>()
         .module::<desktop::DesktopShell>()
+        .class::<desktop::TrayIcon>()
         .module::<locale::Locale>()
         .module::<shell::Shell>()
         .class::<index::IndexClient>()

@@ -4,7 +4,6 @@ const defaultModules = {
   "cairn-native": {
     "Locale.system": "zh-CN",
     "DesktopShell.registerHotkey": () => {},
-    "DesktopShell.installTray": () => {},
     "Shell.open": async () => {},
     "Shell.reveal": async () => {},
     "Shell.properties": async () => {},
