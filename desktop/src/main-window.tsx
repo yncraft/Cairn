@@ -323,7 +323,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
         <Each of={tables()} key={table => table.key}>{table =>
           <ResultsTable files={files} tab={table().tab} toasts={toasts} label={label} language={table().language} layout={table().layout}
             viewportWidth={panelWidth()} confirm={showDialog} blocked={!visible() || searchBlocked()}
-            modes={tableModes} metrics={metrics()} queryFocused={input.query()} blurQuery={() => searchInput?.blur()} />}</Each>
+            modes={tableModes} metrics={metrics()} queryFocused={input.query()} />}</Each>
       </View>
     </View>
     <View testID="status-bar" class="flex-row items-center gap-1 px-2" style={{ height: metrics().row }}>

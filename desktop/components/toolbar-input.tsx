@@ -7,7 +7,7 @@ export const toolbarSecondaryInk = () => alpha(colors.foreground, 0.64);
 export function ToolbarInput(props: InputProps) {
   const [own, input] = split(props, ["style", "class", "ref", "onFocus"]);
   let field: InputRef;
-  return <Input {...input} class="flex-1 min-w-0 bg-transparent text-foreground"
+  return <Input {...input} autoCorrect={false} class="flex-1 min-w-0 bg-transparent text-foreground"
     ref={node => {
       field = node;
       if (typeof own.ref === "function") own.ref(node);

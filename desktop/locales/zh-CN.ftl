@@ -80,7 +80,6 @@ scope_all = 所有位置
 ctx_restore = 还原
 ctx_delete_permanently = 永久删除
 ctx_properties = 属性
-rename_failed_title = 重命名失败
 file_action_failed_title = 无法完成文件操作
 file_open_invalid = 此路径无效，无法打开。
 file_open_missing = 找不到该项目，它可能已被移动或删除。

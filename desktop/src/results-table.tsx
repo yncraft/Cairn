@@ -1,5 +1,5 @@
 import { AnimatedValue, cleanup, computed, effect, keymap, linkedSignal, PanResponder, pixelRatio, reduceMotion, signal, Text, untracked, View, windowSize, type ViewRef } from "nsh";
-import { ContextMenu } from "nsh/base";
+import { ContextMenu, type DataTableCell } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { Locale, Shell, type SearchRow } from "cairn-native";
 import { Icon } from "nsh-icon";
@@ -9,7 +9,7 @@ import { MenuCheckboxItem, MenuItem as MenuRow, menuPopup, MenuSeparator } from 
 import { ToolbarInput } from "../components/toolbar-input";
 import type { SearchTab } from "./search-tab";
 import { baseColumns, propertyColumns, type Column } from "./preferences";
-import { feedback, shape } from "../lib/ui/theme";
+import { colors, feedback, shape } from "../lib/ui/theme";
 import { ResultStatus } from "./result-status";
 import { shellLayout, searchMetrics, type SearchMetrics } from "../lib/shell-layout";
 import { fadeTiming } from "../lib/shell-motion";
@@ -20,7 +20,8 @@ import { openResult, resultCommandBindings, resultCommands, resultMenu, type Res
 import { ContentPreview, createPreview } from "./content-preview";
 import { resultIcons } from "./result-icon";
 import { highlightSegments } from "./highlights";
-import { createScrollHints } from "../components/ui/tooltip";
+import { createScrollHints, TooltipContent } from "../components/ui/tooltip";
+import { createRejectShake } from "../lib/ui/motion";
 
 import { minimumWidths, type ResultColumns } from "./result-columns";
 
@@ -77,7 +78,7 @@ export function createTableModes(reset: () => unknown) {
 export type TableModes = ReturnType<typeof createTableModes>;
 
 export function ResultsTable(props: { tab: SearchTab; label: Labels; language: string; layout: ResultColumns; viewportWidth: number;
-  files: ResultActions["files"]; toasts: ToastSink; confirm: (request: Confirmation) => void; blocked: boolean; metrics?: SearchMetrics; modes: TableModes; queryFocused?: boolean; blurQuery?: () => void;
+  files: ResultActions["files"]; toasts: ToastSink; confirm: (request: Confirmation) => void; blocked: boolean; metrics?: SearchMetrics; modes: TableModes; queryFocused?: boolean;
 }) {
   const tab = untracked(() => props.tab);
   const metrics = () => props.metrics ?? standardMetrics;
@@ -100,7 +101,6 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       degradedShown = false;
       toasts.dismiss("property-index");
     }
-    toasts.dismiss("rename-" + tab.id);
   });
   const range = signal({ start: tab.firstVisibleRow, end: tab.firstVisibleRow + 40 });
   const { editing, contextMenu } = props.modes;
@@ -141,11 +141,9 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
   const source = () => props.tab.rows()?.current();
   effect(() => {
     if (!props.queryFocused || props.blocked || contextMenu()) return;
-    table?.blur();
     const enterTable = () => {
       if (!source()?.length) return;
       const row = Math.max(0, props.tab.selected());
-      props.blurQuery?.();
       props.tab.plainSelect(row);
       table?.select({ row });
       table?.focus();
@@ -161,7 +159,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
         key, title: title(key), hidden: props.layout.hidden().includes(key),
         width: widths[key], minWidth: minimumWidths[key],
         maxWidth: next && widths[key] + widths[next] - minimumWidths[next],
-        cellClass: key === "name" ? "ps-3" : undefined,
+        ...(key === "name" ? { cellClass: "ps-3", renderCell: nameCell } : {}),
       };
     });
   });
@@ -184,7 +182,9 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     if (!row) return;
     void openResult(row, props)?.catch(error => fileActionFailed(toasts, props.label, error));
   };
-  const clearRenameError = () => toasts.dismiss("rename-" + tab.id);
+  const renameError = signal("");
+  const renameShake = createRejectShake();
+  const clearRenameError = () => renameError.set("");
   const beginName = (row: SearchRow) => {
     clearRenameError();
     editing.set({ row, stage: "editing" });
@@ -209,10 +209,65 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       table?.focus();
     } catch (error) {
       editing.set(draft);
-      toasts.show({ id: "rename-" + tab.id, kind: "error", escape: "passThrough", title: props.label("rename_failed_title"),
-        description: error instanceof Error ? error.message : String(error) });
+      renameError.set(error instanceof Error ? error.message : String(error));
+      renameShake.play();
     }
   };
+  function cellLabel(cell: DataTableCell) {
+    const searchable = cell.key === "name" || cell.key === "path";
+    const text = () => {
+      if (!searchable) return cell.text;
+      const row = visible()[cell.row - range().start];
+      const ranges = cell.key === "name" ? row?.nameHighlights : row?.pathHighlights;
+      if (!ranges?.length) return cell.text;
+      return highlightSegments(cell.text, ranges).map(segment => segment.match
+        ? <Text class="text-foreground" style={{ fontWeight: "600" }}>{segment.text}</Text> : segment.text);
+    };
+    return <Text testID={searchable && cell.text ? "result-" + cell.key + "-" + cell.row : undefined}
+      tooltip={searchable && cell.text && !preview.active() ? <Hint>{cell.text}</Hint> : undefined}
+      class={cell.selected ? "flex-1 min-w-0 text-foreground" : "flex-1 min-w-0 text-muted-foreground"}
+      style={{ fontSize: metrics().label, numberOfLines: 1, textOverflow: "ellipsis",
+        ...(tabularColumns.has(cell.key) ? { fontVariant: ["tabular-nums"] } : {}) }}>{text()}</Text>;
+  }
+
+  function nameCell(cell: DataTableCell) {
+    const result = () => visible()[cell.row - range().start];
+    const renaming = () => {
+      const draft = editing()?.row;
+      return draft != null && draft.name === cell.text && draft.path === result()?.path;
+    };
+    return <View class="flex-1 min-w-0 flex-row items-center"
+      style={{ height: metrics().row, gap: metrics().gap - (renaming() ? shellLayout.panelInset : 0) }}
+      testID={cell.text && !renaming() ? "result-row-" + cell.row : undefined}>
+      <If when={result()?.icon}>{icon =>
+        <Icon icon={resultIcons[icon()]} size={metrics().icon} class="shrink-0 text-muted-foreground" />}
+      </If>
+      <If when={renaming()} else={cellLabel(cell)}>
+        <View class="flex-1 min-w-0" style={renameShake.style}
+          tooltip={<TooltipContent open={!!renameError()} side="bottom" align="start" style={{ maxWidth: 360 }}>
+            <Text role="alert" testID="rename-error" accessibilityLabel={renameError()}
+              style={{ fontSize: 13, color: colors.foreground }}>{renameError()}</Text>
+          </TooltipContent>}>
+          <ToolbarInput testID="rename-result" focusStyle={feedback.focusRing({ ink: colors.mutedForeground })} autoFocus defaultValue={cell.text} submitBehavior="submit"
+            readonly={editing()?.stage === "saving"} style={{ fontFamily: "system-ui", fontSize: metrics().label,
+              paddingHorizontal: shellLayout.panelInset, borderRadius: shape.control, height: metrics().row - 2 }}
+            accessibilityLabel={props.label("ctx_rename")} accessibilityDescription={renameError() || undefined} accessibilityState={{ invalid: !!renameError() }}
+            ref={node => {
+              const dot = cell.text.lastIndexOf(".");
+              node.setSelection(0, dot > 0 && dot + 1 < cell.text.length ? dot : cell.text.length);
+            }}
+            onKeyPress={({ key }) => { if (key === "Escape") cancelName(); }}
+            onChange={clearRenameError}
+            onBlur={() => { if (editing()?.stage === "editing") { editing.set(null); clearRenameError(); } }}
+            onSubmit={({ text }) => void commitName(text)} />
+        </View>
+      </If>
+      <If when={!renaming() && (result()?.snippetCount ?? 0) > 0}>
+        <ContentPreview preview={preview} row={cell.row} count={result()!.snippetCount!} label={props.label("result_content_match")} />
+      </If>
+    </View>;
+  }
+
   const actions: ResultActions = {
     files: props.files, rename: beginName, confirm: props.confirm, language: props.language, toasts, blocked: () => props.blocked,
     revealLimit: (count, limit) => Locale.revealLimit(props.language, count, limit),
@@ -318,45 +373,9 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       if (activate) open(row);
     }}
     onRowActivate={({ row }) => open(row)}
-    renderCell={cell => {
-      const result = () => visible()[cell.row - range().start];
-      const cellText = () => {
-        const ranges = cell.key === "name" ? result()?.nameHighlights : cell.key === "path" ? result()?.pathHighlights : undefined;
-        if (!ranges?.length) return cell.text;
-        return highlightSegments(cell.text, ranges).map(segment => segment.match
-          ? <Text class="text-foreground" style={{ fontWeight: "600" }}>{segment.text}</Text> : segment.text);
-      };
-      const isEditingName = () => {
-        const draft = editing()?.row;
-        return cell.key === "name" && draft != null && draft.name === cell.text && draft.path === result()?.path;
-      };
-      return <View class="flex-1 min-w-0 flex-row items-center gap-2" style={{ height: metrics().row, gap: metrics().gap }}
-        testID={cell.key === "name" && cell.text && !isEditingName() ? "result-row-" + cell.row : undefined}>
-        <If when={cell.key === "name" ? result()?.icon : undefined}>{icon =>
-          <Icon icon={resultIcons[icon()]} size={metrics().icon} class="shrink-0 text-muted-foreground" />}
-        </If>
-        <If when={isEditingName()}
-          else={<Text testID={cell.key === "name" && cell.text ? "result-name-" + cell.row : undefined}
-            tooltip={cell.text && (cell.key === "name" || cell.key === "path") && !preview.active() ? <Hint>{cell.text}</Hint> : undefined}
-            class={cell.selected ? "flex-1 min-w-0 text-foreground" : "flex-1 min-w-0 text-muted-foreground"}
-            style={{ fontSize: metrics().label, numberOfLines: 1, textOverflow: "ellipsis", ...(tabularColumns.has(cell.key) ? { fontVariant: ["tabular-nums"] } : {}) }}>{cellText()}</Text>}>
-          <ToolbarInput testID="rename-result" focusStyle={feedback.focusRing()} autoFocus defaultValue={cell.text} submitBehavior="submit"
-            readonly={editing()?.stage === "saving"} style={{ fontFamily: "system-ui", fontSize: metrics().label, height: metrics().row - 2 }}
-            accessibilityLabel={props.label("ctx_rename")}
-            ref={node => {
-              const dot = cell.text.lastIndexOf(".");
-              node.setSelection(0, dot > 0 && dot + 1 < cell.text.length ? dot : cell.text.length);
-            }}
-            onKeyPress={({ key }) => { if (key === "Escape") cancelName(); }}
-            onChange={clearRenameError}
-            onBlur={() => { if (editing()?.stage === "editing") { editing.set(null); clearRenameError(); } }}
-            onSubmit={({ text }) => void commitName(text)} />
-        </If>
-        <If when={cell.key === "name" && !isEditingName() && (result()?.snippetCount ?? 0) > 0}>
-          <ContentPreview preview={preview} row={cell.row} count={result()!.snippetCount!} label={props.label("result_content_match")} />
-        </If>
-      </View>;
-    }}
+    renderCell={cell => <View class="flex-1 min-w-0 flex-row items-center" style={{ height: metrics().row }}>
+      {cellLabel(cell)}
+    </View>}
     onScroll={({ offset }) => {
       if (!tab.rows()) return;
       if (offset.x !== tab.scrollOffset.x || offset.y !== tab.scrollOffset.y) onScroll();

@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { shellLayout } from "../lib/shell-layout";
 
 test("scrolling results dismisses visible and pending path hints until a new hover", async () => {
   const app = await open("./result-name-hints.tsx", {
@@ -165,21 +166,28 @@ test("only a double press on the same result opens it", async () => {
 
 test("F2 selects the stem and a rejected name stays editable", async () => {
   const app = await results("all", "𐐀.归档.txt");
+  const name = app.layout("id:result-name-0")!;
+  const path = app.layout("id:result-path-0")!;
+  expect(path.y + path.height / 2).toBe(name.y + name.height / 2);
+  const start = name.x;
   await app.press("id:result-row-0");
   await app.keyboard.press("F2");
   await app.waitFor("id:rename-result");
+  expect(app.layout("id:rename-result")!.x + shellLayout.panelInset).toBe(start);
   await app.type("id:rename-result", "CON");
   expect(app.value("id:rename-result")).toBe("CON.txt");
   await app.keyboard.press("Enter");
   await app.waitFor("Windows reserves this name. Choose a different name.");
-  expect(app.shows("id:toast-rename-1")).toBe(true);
-  expect(app.accessibility("id:toast-rename-1")?.role).toBe("alert");
+  expect(app.shows("id:toast-rename-1")).toBe(false);
+  expect(app.accessibility("id:rename-error")).toMatchObject({
+    role: "alert", name: "Windows reserves this name. Choose a different name.",
+  });
   expect(app.shows("id:toast-action-rename-1")).toBe(false);
   expect(app.enabled("id:rename-result")).toBe(true);
   expect(app.value("id:rename-result")).toBe("CON.txt");
   await app.keyboard.press("Escape");
   await app.waitFor("id:rename-result", { state: "gone" });
-  await app.waitFor("id:toast-rename-1", { state: "gone" });
+  await app.waitFor("id:rename-error", { state: "gone" });
 });
 
 test("whole bin commands ask about all items and allow cancellation", async () => {

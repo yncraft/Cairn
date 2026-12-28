@@ -85,7 +85,6 @@ scope_all = All locations
 ctx_restore = Restore
 ctx_delete_permanently = Delete permanently
 ctx_properties = Properties
-rename_failed_title = Rename failed
 file_action_failed_title = Could not complete the file operation
 file_open_invalid = This location is invalid and could not be opened.
 file_open_missing = This item could not be found. It may have been moved or deleted.

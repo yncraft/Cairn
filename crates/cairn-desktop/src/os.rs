@@ -21,10 +21,10 @@ use windows::Win32::System::SystemServices::{SFGAO_FLAGS, SFGAO_FOLDER};
 use windows::Win32::UI::Shell::PropertiesSystem::PSGetPropertyKeyFromName;
 #[cfg(windows)]
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_WANTNUKEWARNING, FOFX_RECYCLEONDELETE,
-    FOLDERID_RecycleBinFolder, FileOperation, IEnumShellItems, IFileOperation, IShellItem,
-    IShellItem2, SHCreateItemFromIDList, SHEmptyRecycleBinW, SHGetKnownFolderIDList,
-    SHParseDisplayName, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY,
+    BHID_EnumItems, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING,
+    FOFX_RECYCLEONDELETE, FOLDERID_RecycleBinFolder, FileOperation, IEnumShellItems,
+    IFileOperation, IShellItem, IShellItem2, SHCreateItemFromIDList, SHEmptyRecycleBinW,
+    SHGetKnownFolderIDList, SHParseDisplayName, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY,
 };
 #[cfg(windows)]
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
@@ -861,11 +861,10 @@ pub fn rename_path(path: &std::path::Path, new_name: &str) -> Result<(), RenameE
             message: format!("CoCreateInstance(FileOperation): {err}"),
         })?;
         // SAFETY: plain flags assignment on the freshly created handler.
-        unsafe { operation.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION) }.map_err(
-            |err| RenameError::Shell {
+        unsafe { operation.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT) }
+            .map_err(|err| RenameError::Shell {
                 message: format!("SetOperationFlags: {err}"),
-            },
-        )?;
+            })?;
 
         let wide_name = crate::win32::to_wide_literal(new_name);
         // SAFETY: both the source item and the null-terminated target name outlive the call; the
