@@ -348,6 +348,9 @@ test("closing the move notice preserves the remaining undo time and submits once
   await app.press("id:toast-close-trash");
   await app.waitFor("id:toast-trash", { state: "gone" });
   expect(app.accessibility("id:outcome")?.name).toBe("Rows 1");
+  await app.rightClick("id:result-row-0");
+  expect(app.accessibility("role:menuitem[Delete]")?.description).toBe("Wait for the previous move to the Recycle Bin to finish.");
+  await app.keyboard.press("Escape");
   await app.clock!.runFor(2000);
   expect(app.shows("applied=0")).toBe(true);
   await app.clock!.runFor(1800);

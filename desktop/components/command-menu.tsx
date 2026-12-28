@@ -3,11 +3,14 @@ import { computed, linkedSignal, pixelRatio, View, windowSize } from "nsh";
 import { ContextMenu } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { MenuCheckboxItem, MenuItem as MenuRow, menuPopup, MenuSeparator } from "./ui/menu";
+import { tooltipBubble } from "./ui/tooltip";
+
+export type CommandMenuItem = MenuItem & { readonly disabledReason?: string };
 
 const menuClientInset = space.related;
 type Point = { x: number; y: number };
 type MenuPlacement = {
-  items: MenuItem[];
+  items: CommandMenuItem[];
   width: number;
   point: Point;
   origin: Point;
@@ -62,6 +65,8 @@ export function CommandMenu(props: {
     {menuItems()?.map((item, index) => "type" in item ? <MenuSeparator /> :
       item.checked != null ? <MenuCheckboxItem testID={"context-menu-item-" + index} accessibilityLabel={item.label} checked={item.checked} disabled={item.disabled} shortcut={item.shortcut}
         onSelect={() => item.onSelect?.()}>{item.label}</MenuCheckboxItem> :
-      <MenuRow testID={"context-menu-item-" + index} accessibilityLabel={item.label} disabled={item.disabled} destructive={item.destructive} shortcut={item.shortcut} onSelect={() => item.onSelect?.()}>{item.label}</MenuRow>)}
+      <MenuRow testID={"context-menu-item-" + index} accessibilityLabel={item.label} accessibilityDescription={item.disabledReason}
+        tooltip={item.disabledReason ? tooltipBubble(item.disabledReason) : undefined}
+        disabled={item.disabled} destructive={item.destructive} shortcut={item.shortcut} onSelect={() => item.onSelect?.()}>{item.label}</MenuRow>)}
   </ContextMenu>;
 }

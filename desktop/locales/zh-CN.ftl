@@ -99,6 +99,7 @@ rename_error_path_too_long = 路径过长。缩短路径后重试。
 rename_error_shell = Windows 无法重命名此项目，请重试。
 trash_pending = 即将移入回收站
 trash_pending_many = 即将把 { $count } 项移入回收站
+trash_busy = 请等待上一次移入回收站的操作完成。
 trash_changed = 所选项目已变化，请重新选择。
 folder_wait_removal = 请先撤销移除或等待移除完成。
 folder_remove_pending = 即将停止索引此文件夹

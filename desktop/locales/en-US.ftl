@@ -104,6 +104,7 @@ rename_error_path_too_long = The path is too long. Shorten it and try again.
 rename_error_shell = Windows couldn't rename this item. Try again.
 trash_pending = Moving to the Recycle Bin
 trash_pending_many = Moving { $count } items to the Recycle Bin
+trash_busy = Wait for the previous move to the Recycle Bin to finish.
 trash_changed = The selection changed. Select the items again.
 folder_wait_removal = Undo the pending removal or wait for it to finish.
 folder_remove_pending = Indexing will stop for this folder

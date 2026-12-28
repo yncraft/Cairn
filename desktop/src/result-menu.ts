@@ -1,6 +1,6 @@
 import type { Confirmation } from "../components/panel";
 import type { ToastSink } from "../components/ui/toast";
-import type { MenuItem } from "nsh/desktop";
+import type { CommandMenuItem as MenuItem } from "../components/command-menu";
 import { Locale, type SearchRow } from "cairn-native";
 import type { ResultTargets, SearchTab } from "./search-tab";
 import type { Label } from "./window-chrome";
@@ -117,7 +117,7 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
     properties: command(bin ? undefined : () => actions.files.properties(path)),
     copyPath: command(() => copy(bin ? item => item.path : resultPath)),
     copyName: command(() => copy(item => item.name)),
-    remove: command(targets.indices.length && (bin || !actions.trash.busy()) ? remove : undefined),
+    get remove() { return command(targets.indices.length && (bin || !actions.trash.busy()) ? remove : undefined); },
     restore: command(bin ? () => binOperation("restore") : undefined),
     restoreAll: command(bin ? () => all("restoreAll") : undefined),
     empty: command(bin ? () => all("empty") : undefined),
@@ -154,22 +154,28 @@ export function openResult(row: SearchRow, { files, language }: Pick<ResultActio
 export function resultMenu(targets: ResultTargets, tab: SearchTab, label: Label, actions: ResultActions): MenuItem[] {
   const commands = resultCommands(targets, tab, label, actions);
   const bin = targets.target.binKey != null;
-  const item = (key: string, command: ResultCommand, onSelect?: () => void): MenuItem => {
+  const item = (key: string, command: ResultCommand): MenuItem => {
     const binding = resultCommandBindings[command];
     const shortcut = binding.hint ?? binding.keys[0];
-    return { label: label(key), disabled: !onSelect, onSelect, destructive: command === "remove" || command === "empty",
-      ...(shortcut !== undefined ? { shortcut } : {}) };
+    return {
+      label: label(key),
+      get disabled() { return !commands[command]; },
+      get disabledReason() { return command === "remove" && !bin && actions.trash.busy() ? label("trash_busy") : undefined; },
+      get onSelect() { return commands[command]; },
+      destructive: command === "remove" || command === "empty",
+      shortcut,
+    };
   };
-  const items = [item("ctx_open", "open", commands.open)];
+  const items = [item("ctx_open", "open")];
   if (bin) {
-    items.push(item("ctx_restore", "restore", commands.restore), item("ctx_restore_all", "restoreAll", commands.restoreAll));
+    items.push(item("ctx_restore", "restore"), item("ctx_restore_all", "restoreAll"));
   } else {
-    items.push(item("ctx_rename", "rename", commands.rename), item("ctx_open_path", "reveal", commands.reveal),
-      item("ctx_search_in_dir", "searchHere", commands.searchHere));
+    items.push(item("ctx_rename", "rename"), item("ctx_open_path", "reveal"),
+      item("ctx_search_in_dir", "searchHere"));
   }
-  items.push(item(bin ? "ctx_copy_original_location" : "ctx_copy_path", "copyPath", commands.copyPath),
-    item("ctx_copy_name", "copyName", commands.copyName), { type: "separator" },
-    item(bin ? "ctx_delete_permanently" : "ctx_delete", "remove", commands.remove), { type: "separator" },
-    bin ? item("ctx_empty_recycle_bin", "empty", commands.empty) : item("ctx_properties", "properties", commands.properties));
+  items.push(item(bin ? "ctx_copy_original_location" : "ctx_copy_path", "copyPath"),
+    item("ctx_copy_name", "copyName"), { type: "separator" },
+    item(bin ? "ctx_delete_permanently" : "ctx_delete", "remove"), { type: "separator" },
+    bin ? item("ctx_empty_recycle_bin", "empty") : item("ctx_properties", "properties"));
   return items;
 }
