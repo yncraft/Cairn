@@ -84,6 +84,13 @@ test("column resize boundaries and drag-reorder persist across tab switches", as
   await app.keyboard.press("ctrl+t");
   await app.keyboard.press("ctrl+w");
   expect(position("modified").x).toBeLessThan(position("size").x);
+  await app.rightClick("id:column-name");
+  await app.press("id:context-menu-item-1");
+  await app.waitFor("id:column-path");
+  expect(x("path")).toBeGreaterThan(x("name"));
+  expect(x("modified")).toBeLessThan(x("size"));
+  await app.press("id:column-modified");
+  await app.waitFor("id:sort-modified-asc");
 });
 
 test("header hover aligns with the first location and clears over the resize handle", async () => {

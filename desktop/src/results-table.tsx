@@ -152,11 +152,10 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     };
     cleanup(keymap.bind({ up: enterTable, down: enterTable, enter: () => open(0) }, { when: "always" }));
   });
-  const definitions = untracked(() => props.layout.order());
   const fitted = computed(() => props.layout.fit(props.viewportWidth).widths);
   const columns = computed(() => {
     const widths = fitted();
-    return definitions.map((key): DataTableColumn => {
+    return props.layout.order().map((key): DataTableColumn => {
       const next = props.layout.neighbor(key);
       return {
         key, title: title(key), hidden: props.layout.hidden().includes(key),
@@ -249,16 +248,12 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     rowHeight={metrics().row} headerHeight={metrics().header} rowSelectable columnSelectable={false}
     cellSelectable={false} selectOnModifierPress={false} stripe={false} resizableColumns={false} scrollbar
     movableColumns sort={{ key: props.tab.sort()[0].column, direction: props.tab.sort()[0].descending ? "descending" : "ascending" }}
-    onColumnPress={({ column, shift }) => props.tab.order(definitions[column], shift)}
+    onColumnPress={({ column, shift }) => props.tab.order(props.layout.order()[column], shift)}
     onColumnResize={({ key, width }) => {
       props.layout.resize(key as Column, width, props.viewportWidth);
       props.layout.commitWidths();
     }}
-    onColumnMove={({ order }) => {
-      const hidden = props.layout.hidden();
-      let shown = 0;
-      props.layout.order.set(props.layout.order().map(key => hidden.includes(key) ? key : order[shown++] as Column));
-    }}
+    onColumnMove={({ order }) => props.layout.order.set(order as Column[])}
     onContextMenu={async event => {
       if (props.blocked || tab.awaitingViewport()) return;
       let items: MenuItem[] | undefined;

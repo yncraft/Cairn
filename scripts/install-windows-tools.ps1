@@ -12,8 +12,8 @@ $assets = @(
     if ($Nsh) {
         @{
             Name = 'nsh'
-            Url = 'https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-windows-x86_64.zip'
-            Digest = '85f8fd4be215834b92863a0fe882bab6fd4a35873017730331e6d3f253d0b896'
+            Url = 'https://github.com/longbridge/nsh/releases/download/v0.11.1/nsh-windows-x86_64.zip'
+            Digest = '1fd76c6694523373cdcc0e7fdc9c9c18d3e8d4e8bd88e7c925d0a51134435be6'
         }
     }
     if ($Inventory) {
