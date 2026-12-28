@@ -177,6 +177,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     return page;
   });
   const preview = createPreview(() => props.tab, range, () => props.blocked || !!contextMenu() || !!editing());
+  let pressedPath: string | undefined;
   const open = (index: number) => {
     if (props.blocked) return;
     const row = source()?.at(index).result;
@@ -308,7 +309,14 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       else if (selection.range) props.tab.selectRangeRows(selection.range.start.row, selection.range.end.row, selection.row ?? selection.range.end.row);
       else if (selection.row != null) props.tab.plainSelect(selection.row);
     }}
-    onRowPress={({ row, control, shift }) => props.tab.pressRow(row, control, shift)}
+    onRowPress={({ row, control, shift, clicks }) => {
+      const result = source()?.at(row).result;
+      const path = result ? result.binKey ?? resultPath(result) : undefined;
+      const activate = clicks === 2 && path != null && path === pressedPath && props.tab.hasSelected(row);
+      pressedPath = clicks === 1 ? path : undefined;
+      props.tab.pressRow(row, control, shift);
+      if (activate) open(row);
+    }}
     onRowActivate={({ row }) => open(row)}
     renderCell={cell => {
       const result = () => visible()[cell.row - range().start];
@@ -349,7 +357,6 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
         </If>
       </View>;
     }}
-    onDoublePress={({ target }) => { if (target.row != null) open(target.row); }}
     onScroll={({ offset }) => {
       if (!tab.rows()) return;
       if (offset.x !== tab.scrollOffset.x || offset.y !== tab.scrollOffset.y) onScroll();

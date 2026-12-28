@@ -152,6 +152,17 @@ const results = (category: "all" | "bin", filename = "fictional-report.txt") => 
   platform: "windows", width: 1280, height: 800, host: { params: { category, filename } },
 });
 
+test("only a double press on the same result opens it", async () => {
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 1280, height: 800, clock: {},
+  });
+  await app.press("id:result-row-0");
+  expect(app.storage().fileCommands).toBeUndefined();
+  await app.press("id:result-row-0");
+  await app.waitUntil(() => !!app.storage().fileCommands);
+  expect(JSON.parse(app.storage().fileCommands)).toEqual([{ name: "open", data: { path: "C:\\fictional\\draft\\fictional-report.txt", language: "en-US" } }]);
+});
+
 test("F2 selects the stem and a rejected name stays editable", async () => {
   const app = await results("all", "𐐀.归档.txt");
   await app.press("id:result-row-0");
