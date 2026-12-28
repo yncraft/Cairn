@@ -31,7 +31,7 @@ use windows::Win32::UI::Shell::{
     SHGetKnownFolderIDList, SHParseDisplayName, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY,
 };
 #[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 #[cfg(windows)]
 use windows::core::{Interface as _, PCWSTR, PWSTR, StaApartment, init_sta};
 
@@ -40,8 +40,22 @@ use crate::rename::RenameError;
 pub fn active_window_handle() -> isize {
     #[cfg(windows)]
     {
-        // SAFETY: `GetForegroundWindow` reads the current desktop foreground HWND (or null if none).
-        unsafe { GetForegroundWindow().0 as isize }
+        // SAFETY: `GetForegroundWindow` returns the current foreground HWND (or null).
+        // Restricting to the current process prevents delayed shell dialogs from attaching
+        // to another application's window.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.0.is_null() {
+                return 0;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == std::process::id() {
+                hwnd.0 as isize
+            } else {
+                0
+            }
+        }
     }
     #[cfg(not(windows))]
     {
