@@ -68,7 +68,7 @@ $stages = @(
     }
 )
 
-$reference = $env:GITHUB_EVENT_NAME -eq 'pull_request' -or $env:CAIRN_COLD_RUN -eq 'true'
+$reference = $env:GITHUB_EVENT_NAME -eq 'pull_request' -or $env:CAIRN_COLD_RUN -eq 'true' -or $env:CAIRN_REFERENCE_RUN -eq 'true'
 $tests = @(
     if ($rust) {
         $workloads['engine-tests'] + @{ inventory = $reference }
@@ -82,32 +82,30 @@ $desktop = @(
         if (!$rust) { $workloads['nsh-bindings'] }
     }
 )
+$splitUi = $ui -and !$cold -and $env:GITHUB_REF -notlike 'refs/heads/main'
 $desktopJobs = @(
-    if ($ui) {
-        if ($cold) {
-            $workloads['nsh-ui']
-        } else {
-            foreach ($part in 1, 2) {
-                $headless = $workloads['nsh-ui'].Clone()
-                $headless.stage = 'headless'
-                $headless.name = "Desktop UI / Headless ($part/2)"
-                $headless.shard = "$part/2"
-                $headless.publish = 'false'
-                $headless
-            }
-            $windows = $workloads['nsh-ui'].Clone()
-            $windows.stage = 'windows'
-            $windows.name = 'Desktop UI / Win32'
-            $windows.publish = 'false'
-            $windows
+    if ($splitUi) {
+        foreach ($part in 1, 2) {
+            $headless = $workloads['nsh-ui'].Clone()
+            $headless.stage = 'headless'
+            $headless.name = "Desktop UI / Headless ($part/2)"
+            $headless.shard = "$part/2"
+            $headless.publish = 'false'
+            $headless
         }
-        if (!$rust) { $workloads['nsh-bindings'] }
+        $windows = $workloads['nsh-ui'].Clone()
+        $windows.stage = 'windows'
+        $windows.name = 'Desktop UI / Win32'
+        $windows.publish = 'false'
+        $windows
+    } elseif ($ui) {
+        $workloads['nsh-ui']
     }
+    if ($ui -and !$rust) { $workloads['nsh-bindings'] }
 )
 "rust=$($rust.ToString().ToLowerInvariant())"
 "verify=$(ConvertTo-Json -InputObject $stages -Compress)"
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
 "desktop=$(ConvertTo-Json -InputObject $desktop -Compress)"
 "desktop_jobs=$(ConvertTo-Json -InputObject $desktopJobs -Compress)"
-"wrapper=$(if ($reference -and $rust) { 'true' } else { 'false' })"
 "cache=$(if ($cold) { 'cold' } else { 'warm' })"

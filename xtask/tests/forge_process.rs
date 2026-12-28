@@ -49,6 +49,7 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $ErrorActionPreference = 'Stop'
             $env:CAIRN_COLD_RUN = 'false'
             $env:GITHUB_EVENT_NAME = 'pull_request'
+            $env:GITHUB_REF = 'refs/pull/1/merge'
             function Get-Plan([string[]]$files) {
                 $entries = @{}
                 foreach ($line in & ./changes.ps1 -Paths $files) {
@@ -62,7 +63,6 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             }
             $warm = Get-Plan @('desktop/src/results-table.tsx')
             if ($warm.cache -cne 'warm') { throw 'Source changes must keep the warm budget' }
-            if ($warm.wrapper -cne 'true') { throw 'Pull requests must run the wrapper check' }
             $workloads = @($warm.desktop | ConvertFrom-Json)
             if ($workloads.Count -ne 1 -or $workloads[0].stage -cne 'ui') { throw 'Desktop workloads must stay one UI suite' }
             $jobs = Get-Jobs $warm
@@ -82,6 +82,17 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             if (($uiJobs | Where-Object stage -eq 'bindings').lineage -cne 'dev-bytecode') { throw 'Bindings lineage mismatch' }
             if ((& ./changes.ps1 -Warmup 'nsh-ui') -cnotcontains 'lineage=dev-ui') { throw 'UI warmup lineage mismatch' }
             if ((& ./changes.ps1 -Warmup 'nsh-bytecode') -cnotcontains 'lineage=dev-bytecode') { throw 'Bytecode warmup lineage mismatch' }
+            $env:GITHUB_REF = 'refs/heads/main'
+            $env:GITHUB_EVENT_NAME = 'workflow_dispatch'
+            $env:CAIRN_REFERENCE_RUN = 'true'
+            $main = Get-Plan @('desktop/src/results-table.tsx')
+            $mainJobs = Get-Jobs $main
+            if ($mainJobs.Count -ne 1 -or $mainJobs[0].stage -cne 'ui' -or $mainJobs[0].publish -eq 'false') { throw 'Main UI must publish as one suite' }
+            $mainTests = @($main.tests | ConvertFrom-Json)
+            if (@($mainTests | Where-Object { $_.inventory -or $_.wrapper }).Count -ne 2) { throw 'Main must run reference checks' }
+            $env:GITHUB_REF = 'refs/pull/1/merge'
+            $env:GITHUB_EVENT_NAME = 'pull_request'
+            $env:CAIRN_REFERENCE_RUN = 'false'
             foreach ($path in 'Cargo.toml', 'crates/cairn-core/Cargo.toml', 'Cargo.lock', 'xtask/nsh.lock', 'desktop/nsh.lock', 'desktop/nsh.json', 'rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') {
                 if ((Get-Plan @('README.md', $path)).cache -cne 'cold') { throw "$path must use the cold budget" }
             }
