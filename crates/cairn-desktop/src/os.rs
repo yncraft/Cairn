@@ -4,6 +4,8 @@
 
 //! Windows Shell file operations and Recycle Bin access.
 
+mod recycle_identity;
+pub use recycle_identity::{RecycleIdentity, recycle_identity};
 mod explorer;
 pub use explorer::{
     OpenFileError, open_file, open_folder_and_select, open_url, show_properties_dialog,
@@ -721,7 +723,7 @@ pub fn empty_recycle_bin(owner: isize) -> Result<(), BinOperationError> {
     }
 }
 
-/// The caller must confirm moving these paths to the Recycle Bin.
+/// The caller must authorize moving these paths to the Recycle Bin.
 pub fn delete_to_recycle_bin(paths: &[String], owner: isize) -> Result<(), BinOperationError> {
     #[cfg(windows)]
     {
@@ -1071,6 +1073,23 @@ mod tests {
             recycle_bin_extension_lower("report.pdf", r"C:\$Recycle.Bin\S-1\$R7", false),
             "pdf"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn recycle_identity_tracks_the_file_across_a_rename_and_detects_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("selected");
+        let moved = temp.path().join("moved");
+        std::fs::write(&file, b"same contents").unwrap();
+        let id = recycle_identity(file.to_str().unwrap()).unwrap();
+        std::fs::rename(&file, &moved).unwrap();
+        assert_eq!(id, recycle_identity(moved.to_str().unwrap()).unwrap());
+        let missing = recycle_identity(file.to_str().unwrap()).expect_err("old name is gone");
+        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+        std::fs::write(&file, b"same contents").unwrap();
+        assert_ne!(id, recycle_identity(file.to_str().unwrap()).unwrap());
+        assert_ne!(id, recycle_identity(temp.path().to_str().unwrap()).unwrap());
     }
 
     #[cfg(windows)]

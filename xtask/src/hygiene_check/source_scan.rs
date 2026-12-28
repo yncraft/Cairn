@@ -372,6 +372,10 @@ pub(crate) const INCLUDE_SITES: &[(&str, &str)] = &[
         "../../cairn-shared/format_count.rs",
     ),
     (
+        "crates/cairn-desktop/src/os/recycle_identity.rs",
+        "../../../cairn-shared/file_entry.rs",
+    ),
+    (
         "crates/cairn-host/build.rs",
         "../../crates/cairn-shared/identity.rs",
     ),
