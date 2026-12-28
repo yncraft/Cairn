@@ -111,9 +111,20 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
   let table: DataTableRef | undefined;
   const { sync: syncColumns, ColumnScrollbar } = createColumnScrollbar(() => table);
   let surface: ViewRef | undefined;
+  let liveOffset = { x: 0, y: 0 };
+  let pendingRestore: { target: { x: number; y: number }; attempts: number } | null =
+    tab.scrollOffset.x || tab.scrollOffset.y ? { target: { ...tab.scrollOffset }, attempts: 0 } : null;
+  const restoreScroll = (node: DataTableRef) => {
+    const target = tab.scrollOffset;
+    const needsRestore = (target.x !== 0 || target.y !== 0)
+      && (Math.abs(liveOffset.x - target.x) > 1 || Math.abs(liveOffset.y - target.y) > 1);
+    pendingRestore = needsRestore ? { target: { ...target }, attempts: 0 } : null;
+    node.scrollToOffset(target);
+  };
+  const cancelRestore = () => { pendingRestore = null; };
   effect(() => {
     const rows = tab.rows();
-    if (table && rows && untracked(() => rows.current().length)) table.scrollToOffset(tab.scrollOffset);
+    if (table && rows && untracked(() => rows.current().length)) restoreScroll(table);
   });
   keymap.bind("ctrl+a", () => {
     if (props.blocked || contextMenu() || editing()) return;
@@ -123,7 +134,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     else toasts.dismiss("selection-limit");
   });
   const source = () => props.tab.rows()?.current();
-  const rowMotion = createRowMotion("table", () => tab.rows(), (prior, rows) => {
+  const rowMotion = createRowMotion(() => tab.rows(), (prior, rows) => {
     if (rows instanceof RemainingRows && rows.source === prior) return { index: rows.firstRemoved, direction: "remove" };
     if (prior instanceof RemainingRows && prior.source === rows) return { index: prior.firstRemoved, direction: "restore" };
     return null;
@@ -293,7 +304,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     }}>
     <DataTable ref={node => {
       table = node;
-      if (tab.scrollOffset.x || tab.scrollOffset.y) node.scrollToOffset(tab.scrollOffset);
+      if (tab.scrollOffset.x || tab.scrollOffset.y) restoreScroll(node);
     }} class="flex-1" testID="results-table" accessibilityLabel={props.label("result_list_label")}
     columns={columns()} classes={{ root: "bg-card border-0 rounded-none", row: "border-t-0 border-transparent",
       header: "bg-card border-b border-line", headerContent: "",
@@ -380,13 +391,32 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       {cellLabel(cell)}
     </View>}
     onScroll={event => {
+      const { offset, contentSize, size } = event;
+      liveOffset = offset;
+      if (!tab.rows()) {
+        syncColumns(event);
+        return;
+      }
+      if (pendingRestore) {
+        if (size.height <= 0 || contentSize.height <= 0) return;
+        const target = {
+          x: Math.min(pendingRestore.target.x, Math.max(0, contentSize.width - size.width)),
+          y: Math.min(pendingRestore.target.y, Math.max(0, contentSize.height - size.height)),
+        };
+        const atTarget = Math.abs(offset.x - target.x) <= 1 && Math.abs(offset.y - target.y) <= 1;
+        if (!atTarget && offset.x === 0 && offset.y === 0 && pendingRestore.attempts < 8) {
+          pendingRestore.attempts++;
+          table?.scrollToOffset(target);
+          return;
+        }
+        pendingRestore = null;
+      }
       syncColumns(event);
-      if (!tab.rows()) return;
-      const { offset } = event;
       if (offset.x !== tab.scrollOffset.x || offset.y !== tab.scrollOffset.y) onScroll();
       tab.scrollOffset = offset;
     }}
     onVisibleRowsChange={({ range: next }) => {
+      if (!tab.rows() || pendingRestore) return;
       if (next.end > next.start) {
         tab.firstVisibleRow = next.start;
         tab.visibleRowCount = next.end - next.start;
@@ -400,8 +430,8 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     <If when={props.tab.reveal() != null}><ResultsReveal tab={props.tab} top={metrics().header} /></If>
     <CommandMenu menu={contextMenu} onClose={() => table?.clearMenuTarget()} />
   </View>;
-  return <View class="flex-1 min-h-0" onTouchStart={event => event.stopPropagation()}
-    onWheel={onScroll} onMouseMove={onMouseMove}>
+  return <View class="flex-1 min-h-0" onTouchStart={event => { cancelRestore(); event.stopPropagation(); }}
+    onWheel={() => { cancelRestore(); onScroll(); }} onMouseMove={onMouseMove}>
     {body}
     <ColumnScrollbar />
   </View>;
