@@ -5,12 +5,7 @@ test("brand menu layout, dialogs, index switches, about, and language switching"
   const app = await openApp();
   await app.press("id:brand-menu");
   await app.waitFor("id:open-folders");
-  const brandRowWidth = app.layout("id:open-folders")?.width ?? 0;
-  expect(brandRowWidth).toBeGreaterThanOrEqual(116);
-  expect(brandRowWidth).toBeLessThanOrEqual(119);
-  const brandRowHeight = app.layout("id:open-folders")?.height ?? 0;
-  expect(brandRowHeight).toBeGreaterThanOrEqual(24);
-  expect(brandRowHeight).toBeLessThanOrEqual(25);
+  expect(app.layout("id:open-folders")!.height).toBeGreaterThanOrEqual(24);
   const labelX = app.layout("text:文件夹源")!.x;
   for (const label of ["界面主题", "排除与忽略", "索引设置", "关于与更新"]) {
     expect(Math.abs(app.layout("text:" + label)!.x - labelX)).toBeLessThan(1);
@@ -74,11 +69,44 @@ test("brand menu layout, dialogs, index switches, about, and language switching"
   await app.press("id:brand-language");
   await app.waitFor("id:brand-language-en-US");
   expect(app.accessibility("id:brand-language-en-US")?.checked).toBe("true");
-  expect((app.layout("id:open-folders")?.width ?? 0) > 118).toBe(true);
   await app.keyboard.press("Escape");
   await app.waitFor("id:brand-language-en-US", { state: "gone" });
   await app.keyboard.press("Escape");
   await app.waitFor("id:open-folders", { state: "gone" });
+});
+
+test("each settings menu fits both languages without inheriting its parent width", async () => {
+  async function menuWidths(language: string) {
+    const app = await openApp({
+      storage: { preferences: JSON.stringify({ language }) },
+      modules: { "cairn-native": { "DesktopShell.autostart": true } },
+    });
+    await app.press("id:brand-menu");
+    await app.waitFor("id:brand-autostart");
+    const parent = app.layout("role:menu")!;
+    async function submenu(trigger: string) {
+      await app.press(trigger);
+      await app.waitFor("role:menu >> nth=1");
+      const panel = app.layout("role:menu >> nth=1")!;
+      expect(panel.clipped).toBe(false);
+      await app.keyboard.press("Escape");
+      await app.waitFor("role:menu >> nth=1", { state: "gone" });
+      return panel.width;
+    }
+    return {
+      menu: parent.width,
+      theme: await submenu(language === "zh-CN" ? "text:界面主题" : "text:Theme"),
+      zoom: await submenu("id:brand-zoom"),
+      language: await submenu("id:brand-language"),
+      close: await submenu("id:brand-close"),
+      exclusions: await submenu("id:brand-exclude-ignore"),
+      index: await submenu("id:brand-index"),
+    };
+  }
+  const widths = await menuWidths("zh-CN");
+  expect(await menuWidths("en-US")).toEqual(widths);
+  expect(widths.zoom).toBeLessThan(widths.menu);
+  expect(widths.exclusions).toBeGreaterThan(widths.menu);
 });
 
 test("preferences, close action, language, and columns survive a new window", async () => {
@@ -200,7 +228,8 @@ test("context menus follow pointer and stay within client margins", async () => 
   await app.waitFor("id:context-menu-item-0");
   const enPanel = app.layout("role:menu")!;
   expect(Math.round((client.x + client.width - enPanel.x - enPanel.width) * scale)).toBeGreaterThanOrEqual(Math.ceil(8 * scale));
-  expect(enPanel.width).toBeGreaterThan(zhPanel.width);
+  expect(zhPanel.width).toBeLessThan(rowPanel.width);
+  expect(enPanel.width).toBe(zhPanel.width);
   await app.keyboard.press("Escape");
   await app.waitFor("id:context-menu-item-0", { state: "gone" });
 });

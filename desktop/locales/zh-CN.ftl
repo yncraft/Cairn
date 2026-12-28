@@ -231,7 +231,6 @@ query_degraded_property_index = 开启属性索引后才能按属性搜索
 result_content_match = 内容
 tray_show = 显示 Cairn
 tray_search = 搜索
-tray_settings = 设置
 tray_check_updates = 检查更新
 tray_exit = 退出
 
@@ -258,9 +257,6 @@ toggle_exclude_hidden_label = 排除隐藏文件
 
 toggle_exclude_system_label = 排除系统文件
 
-tray_theme_cycle = 切换主题
-tray_language_cycle = 切换语言
-tray_close_cycle = 切换窗口关闭方式
 tray_about = 关于 Cairn
 
 journal_dialog_record_toggle = 记录索引变更

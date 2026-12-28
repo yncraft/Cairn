@@ -1,6 +1,6 @@
 import { space } from "../lib/ui/spacing";
 import { appInfo, batch, cleanup, computed, effect, keymap, signal, untracked, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
-import { Application, currentWindow, Window } from "nsh/desktop";
+import { currentWindow, Window } from "nsh/desktop";
 import type { FileCommands } from "./file-actions";
 import { TrayWindow } from "./tray-menu";
 import { MatchToggle } from "./match-toggle";
@@ -219,7 +219,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   });
   const updateClient = new UpdateClient();
   const updates = createUpdates(nshUpdater(updateClient), {
-    quit: () => Application.quit(),
+    quit: desktop.quit,
     error: message => preferences.error.set(message),
     finished: status => {
       if (!mounted || dialog() === "about") return;
@@ -373,7 +373,7 @@ export function mainWindow(integration: DesktopIntegration, files: FileCommands)
         <If when={preferences.ready()}>{() => SearchWindow(preferences, desktop, files)}</If>
       </ShortcutKeys.Provider>}
     </Window>
-    <If when={desktop.tray()}>{menu => <TrayWindow anchor={menu().anchor} display={menu().display} label={preferences.label}
-      updateLabel={desktop.updateLabel()} choose={desktop.dispatch} close={desktop.closeTray} />}</If>
+    <If when={desktop.tray()}>{menu => <TrayWindow anchor={menu().anchor} display={menu().display} settings={preferences}
+      updateLabel={desktop.trayUpdateLabel} choose={desktop.dispatch} close={desktop.closeTray} />}</If>
   </>;
 }

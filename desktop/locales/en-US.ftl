@@ -130,9 +130,9 @@ service_retry_button = Reconnect
 service_start_failed = Couldn’t start the background service
 service_start_button = Start service
 
-settings_section_about = About and updates
+settings_section_about = About & updates
 journal_dialog_title = Index journal
-settings_theme_label = Interface theme
+settings_theme_label = Theme
 settings_theme_system = Follow system
 settings_theme_light = Light
 settings_theme_dark = Dark
@@ -140,19 +140,19 @@ settings_zoom_label = Zoom
 settings_zoom_compact = Compact
 settings_zoom_standard = Standard
 settings_zoom_relaxed = Relaxed
-settings_language_label = Display language
+settings_language_label = Language
 settings_language_system = Follow system
-settings_language_zh_cn = Chinese (Simplified)
+settings_language_zh_cn = 简体中文
 settings_language_en_us = English
-settings_close_tray = Hide in system tray
+settings_close_tray = Keep in tray
 settings_close_exit = Exit Cairn
-settings_exclude_ignore = Exclude & ignore
+settings_exclude_ignore = Search options
 settings_ignore_punctuation = Ignore punctuation
 settings_ignore_whitespace = Ignore whitespace
 settings_ignore_diacritics = Ignore diacritics
 settings_add_folder_source = Add folder source
 settings_folder_picker_title = Choose a folder to index
-settings_source_kind_folder = Folder source
+settings_source_kind_folder = Folder sources
 settings_index = Indexing
 index_read_failed = Couldn’t load index settings
 index_retry_settings = Reload settings
@@ -193,7 +193,7 @@ update_interrupted_title = Update interrupted
 update_interrupted_body = Check for updates and try again.
 tab_new = New tab
 scope_select = Choose search scope
-scope_manage = Manage folder sources
+scope_manage = Manage sources
 sidebar_toggle = Show or hide sidebar
 nav_back = Back
 nav_forward = Forward
@@ -240,7 +240,6 @@ query_degraded_property_index = Property searches require indexing
 result_content_match = Content
 tray_show = Show Cairn
 tray_search = Search
-tray_settings = Settings
 tray_check_updates = Check for updates
 tray_exit = Exit
 
@@ -255,7 +254,7 @@ index_clear_description = This turns off content search. Turn it back on to rebu
 
 menu_index_journal_open = Index journal
 
-settings_autostart = Start with Windows
+settings_autostart = Run at sign-in
 
 settings_close_action = On close
 
@@ -267,9 +266,6 @@ toggle_exclude_hidden_label = Exclude hidden files
 
 toggle_exclude_system_label = Exclude system files
 
-tray_theme_cycle = Switch theme
-tray_language_cycle = Switch language
-tray_close_cycle = Switch close behavior
 tray_about = About Cairn
 
 journal_dialog_record_toggle = Record index changes

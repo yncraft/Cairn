@@ -1,10 +1,12 @@
-import { createShortcutKeys } from "../components/shortcut-hint";
 import { Clipboard, cleanup, effect, signal, untracked } from "nsh";
 import { Application, currentWindow, displays, Menu, type Display } from "nsh/desktop";
 import { DesktopShell, type HotkeyEvent, type Launch, type TrayAnchor, type TrayIcon } from "cairn-native";
 import type { TrayCommand } from "./tray-menu";
 import type { EditRole } from "./search-input-menu";
 import type { WindowPreferences } from "./preferences";
+import { createShortcutKeys } from "../components/shortcut-hint";
+
+type DesktopPreferences = Pick<WindowPreferences, "closeAction" | "error">;
 
 type WindowActions = {
   modal: () => boolean;
@@ -37,17 +39,29 @@ export const nativeDesktop: DesktopIntegration = {
   performEdit: role => Menu.perform(role),
 };
 
-export function createDesktop(settings: WindowPreferences, integration: DesktopIntegration) {
+export function createDesktop(settings: DesktopPreferences, integration: DesktopIntegration) {
+  Application.setQuitMode("explicit");
   const startup = integration.launch();
   const opening = signal<Launch | null>(startup.hidden ? null : startup);
   const pending: Request[] = [];
   const tray = signal<{ anchor: TrayAnchor; display: Display } | null>(null);
   const closeTray = () => tray.set(null);
   let target: { deliver: (request: Request) => void; updateLabel: () => string } | undefined;
-  const updateLabel = () => target?.updateLabel() ?? "tray_check_updates";
+  type TrayState = { kind: "installing" } | { kind: "ready"; handle: Pick<TrayIcon, "dispose"> } | { kind: "disposed" };
+  let icon: TrayState = { kind: "installing" };
+  const disposeTray = () => {
+    const active = icon;
+    icon = { kind: "disposed" };
+    if (active.kind === "ready") active.handle.dispose();
+  };
+  const quit = () => {
+    disposeTray();
+    Application.quit();
+  };
+  const trayUpdateLabel = () => target?.updateLabel() ?? "tray_check_updates";
   function dispatch(request: Request) {
     closeTray();
-    if (request === "exit") { Application.quit(); return; }
+    if (request === "exit") { quit(); return; }
     if (target) { target.deliver(request); return; }
     if (!opening() && typeof request === "object") {
       opening.set(request);
@@ -61,19 +75,27 @@ export function createDesktop(settings: WindowPreferences, integration: DesktopI
     if (!plan.hidden) dispatch(plan);
   }));
   integration.registerHotkey(dispatch);
-  const icon = integration.installTray(anchor => {
+  void integration.installTray(anchor => {
     if (!anchor) return dispatch("show");
-    const display = displays().find(item => item.id === anchor.display);
+    const available = displays();
+    const display = available.find(item => item.id === anchor.display)
+      ?? available.find(item => item.primary)
+      ?? available[0];
     if (display) tray.set({ anchor, display });
     else closeTray();
+  }).then(handle => {
+    if (icon.kind === "disposed") handle.dispose();
+    else icon = { kind: "ready", handle };
   }).catch(reason => {
+    if (icon.kind === "disposed") return;
+    icon = { kind: "disposed" };
     settings.error.set(String(reason));
     if (!opening()) opening.set(startup);
   });
-  cleanup(() => { void icon.then(handle => handle?.dispose()); });
+  cleanup(disposeTray);
 
   function attach(actions: WindowActions) {
-    const handle = bindWindow(settings, actions);
+    const handle = bindWindow(settings, actions, quit);
     effect(() => {
       target = { deliver: handle, updateLabel: actions.updateLabel };
       untracked(() => pending.splice(0).forEach(handle));
@@ -81,14 +103,14 @@ export function createDesktop(settings: WindowPreferences, integration: DesktopI
     });
   }
   const shortcuts = createShortcutKeys(integration.pressedShortcutKeys);
-  return { opening, attach, tray, closeTray, dispatch, updateLabel, shortcuts, canPaste: integration.canPaste, performEdit: integration.performEdit };
+  return { opening, attach, tray, closeTray, dispatch, quit, trayUpdateLabel, shortcuts, canPaste: integration.canPaste, performEdit: integration.performEdit };
 }
 
-function bindWindow(settings: WindowPreferences, actions: WindowActions) {
+function bindWindow(settings: DesktopPreferences, actions: WindowActions, quit: () => void) {
   const win = currentWindow();
   cleanup(win.on("closePress", () => {
     if (settings.closeAction() === "tray") win.hide();
-    else Application.quit();
+    else quit();
   }));
   const launches = signal<Launch[]>([]);
   effect(() => {
@@ -114,17 +136,6 @@ function bindWindow(settings: WindowPreferences, actions: WindowActions) {
       case "settings": actions.settings(); break;
       case "journal": actions.journal(); break;
       case "update": actions.update(); break;
-      case "theme": {
-        const scheme = settings.scheme();
-        void settings.setScheme(scheme === "system" ? "light" : scheme === "light" ? "dark" : "system");
-        break;
-      }
-      case "language": {
-        const language = settings.language();
-        void settings.setLanguage(language === "system" ? "zh-CN" : language === "zh-CN" ? "en-US" : "system");
-        break;
-      }
-      case "closeAction": void settings.setCloseAction(settings.closeAction() === "tray" ? "exit" : "tray"); break;
     }
   };
 }
