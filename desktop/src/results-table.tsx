@@ -127,8 +127,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
   let surface: ViewRef | undefined;
   effect(() => {
     const rows = tab.rows();
-    if (!table || !rows || untracked(range).start === tab.firstVisibleRow) return;
-    if (untracked(() => rows.current().length)) table.scrollToRow(tab.firstVisibleRow);
+    if (table && rows && untracked(() => rows.current().length)) table.scrollToOffset(tab.scrollOffset);
   });
   const closeContextMenu = () => { contextMenu.set(null); table?.clearMenuTarget(); };
   keymap.bind("ctrl+a", () => {
@@ -236,7 +235,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     }}>
     <DataTable ref={node => {
       table = node;
-      if (tab.firstVisibleRow) node.scrollToRow(tab.firstVisibleRow);
+      if (tab.scrollOffset.x || tab.scrollOffset.y) node.scrollToOffset(tab.scrollOffset);
     }} class="flex-1" testID="results-table" accessibilityLabel={props.label("result_list_label")}
     columns={columns()} classes={{ root: "bg-card border-0 rounded-none", row: "border-t-0 border-transparent",
       header: "bg-card border-b border-line", headerContent: "",
@@ -350,8 +349,12 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       </View>;
     }}
     onDoublePress={({ target }) => { if (target.row != null) open(target.row); }}
+    onScroll={({ offset }) => {
+      if (!tab.rows()) return;
+      if (offset.x !== tab.scrollOffset.x || offset.y !== tab.scrollOffset.y) onScroll();
+      tab.scrollOffset = offset;
+    }}
     onVisibleRowsChange={({ range: next }) => {
-      if (range().start !== next.start) onScroll();
       if (next.end > next.start) {
         tab.firstVisibleRow = next.start;
         tab.visibleRowCount = next.end - next.start;

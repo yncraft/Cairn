@@ -36,7 +36,13 @@ test("tray restore hides and restores the exact vertical position after paging a
   await restoreAt(paged);
   await app.scroll("id:results-table", 11);
   await app.waitUntil(() => app.layout(anchor)!.y < paged);
-  await restoreAt(app.layout(anchor)!.y);
+  const partial = app.layout(anchor)!.y;
+  await restoreAt(partial);
+  await app.keyboard.press("ctrl+t");
+  await app.waitFor("id:search-tab-2");
+  await app.keyboard.press("ctrl+w");
+  await app.waitFor(anchor);
+  expect(app.layout(anchor)!.y).toBe(partial);
 });
 
 test("a result count change preserves a partially scrolled row on Windows", async () => {

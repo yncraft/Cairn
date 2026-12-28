@@ -118,6 +118,7 @@ export class SearchTab {
     return typeof result === "string" ? result : undefined;
   }
   canRetry() { return !!this.notice() && this.state().kind === "ready"; }
+  scrollOffset = { x: 0, y: 0 };
   firstVisibleRow = 0;
   visibleRowCount = 0;
   readonly reveal = signal<number | null>(null);
@@ -235,6 +236,7 @@ export class SearchTab {
     const previous = this.rows();
     batch(() => {
       this.historyIndex.set(index);
+      this.scrollOffset = { x: 0, y: 0 };
       this.firstVisibleRow = 0;
       this.location.set(next);
       this.clearSelection();
@@ -442,6 +444,7 @@ export class SearchTab {
       this.selectedCount() === 1 && this.hasSelected(focus) && !previous?.peek(focus);
     batch(() => {
       if (!pendingFocus) this.clearSelection();
+      if (change !== "renew" || !count) this.scrollOffset = { x: 0, y: 0 };
       this.firstVisibleRow = change === "renew" ? Math.min(this.firstVisibleRow, Math.max(0, count - 1)) : 0;
       this.result.set(result);
       this.error.set("");
