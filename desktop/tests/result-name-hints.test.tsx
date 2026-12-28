@@ -336,11 +336,30 @@ test("whole bin commands ask about all items and allow cancellation", async () =
   }
 });
 
+test("menu shortcuts sharing Enter cannot press each other", async () => {
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 1280, height: 800, clock: {}, host: { params: { category: "all" } },
+    modules: { "cairn-native": { "DesktopShell.pressedShortcutKeys": ["Alt", "Enter"] } },
+  });
+  await app.rightClick("id:result-row-0");
+  await app.waitFor("label:Alt+Enter");
+  const fill = (chord: string) => app.viewStyle("id:key-fill-" + chord + "-Enter")!.opacity;
+  await app.waitUntil(() => fill("Alt+Enter") === 1);
+  expect(fill("Enter")).toBe(0);
+  expect(fill("Ctrl+Enter")).toBe(0);
+});
+
 test("row context menu shows the shortcut beside each bound command", async () => {
   const app = await results("all");
   await app.rightClick("id:result-row-0");
   await app.waitFor("text:F2");
-  for (const label of ["Enter", "Del", "Ctrl+Enter", "Alt+Enter", "Ctrl+C", "Ctrl+Shift+N"]) {
-    expect(app.shows("text:" + label)).toBe(true);
+  const end = app.layout("label:F2")!;
+  for (const label of ["F2", "Enter", "Del", "Ctrl+Enter", "Alt+Enter", "Ctrl+C", "Ctrl+Shift+N"]) {
+    const hint = "label:" + label;
+    expect(app.shows(hint)).toBe(true);
+    const bounds = app.layout(hint)!;
+    expect(bounds.clipped).toBe(false);
+    expect(Math.abs(bounds.x + bounds.width - end.x - end.width)).toBeLessThan(1);
+    for (const glyph of label.split("+")) expect(app.shows(hint + " >> text:" + glyph)).toBe(true);
   }
 });

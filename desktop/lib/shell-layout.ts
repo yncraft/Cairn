@@ -46,5 +46,13 @@ export const shellLayout = {
   panelInset,
   tabMinWidth: 124,
   tabMaxWidth: 180,
-  scopeMenu: { minWidth: 112, maxWidth: 437.5 },
+  hintWidth: 360,
+  menuWidth: {
+    shortChoice: 112,
+    navigation: 136,
+    command: 152,
+    search: 160,
+    results: 256,
+    scopeLimit: 440,
+  },
 } as const;

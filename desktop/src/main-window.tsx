@@ -312,7 +312,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
             accessibilityLabel={label(inBin() ? "recycle_bin_filter_label" : "search_box_label")} value={active().location().text}
             onChange={event => active().edit(event.value)} />
           <If when={!active().location().text && input.blurred() && !suspended()}>
-            <View class="shrink-0 px-1"><ShortcutHint testID="search-shortcut" chord="Ctrl+F" visible ink={colors.foreground} /></View>
+            <View class="shrink-0 px-1"><ShortcutHint testID="search-shortcut" chord="Ctrl+F" enabled ink={colors.foreground} /></View>
           </If>
           <If when={active().location().text}>
             <IconButton {...shellLayout.queryIconButton} icon={X} size="sm" accessibilityLabel={label("query_clear")} onPress={() => active().edit("")} />

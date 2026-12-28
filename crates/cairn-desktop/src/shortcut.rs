@@ -2,61 +2,77 @@
 // Copyright (c) 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Foreground shortcut-chord pressed state polling for keycap hints.
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ShortcutState {
-    Idle,
-    Modifier,
-    Key,
-    Both,
-}
+//! Physical key feedback for visible shortcut hints.
 
 #[cfg(windows)]
-fn chord_virtual_keys(chord: &str) -> Option<(u16, u16)> {
+fn virtual_key(label: &str) -> Option<u16> {
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        VK_CONTROL, VK_LEFT, VK_MENU, VK_OEM_5, VK_RIGHT,
+        VK_CONTROL, VK_DELETE, VK_F2, VK_LEFT, VK_MENU, VK_OEM_5, VK_RETURN, VK_RIGHT, VK_SHIFT,
     };
-
-    match chord {
-        "Alt+←" => Some((VK_MENU.0, VK_LEFT.0)),
-        "Alt+→" => Some((VK_MENU.0, VK_RIGHT.0)),
-        "Ctrl+\\" => Some((VK_CONTROL.0, VK_OEM_5.0)),
-        "Ctrl+F" | "Ctrl+T" | "Ctrl+W" | "Ctrl+I" | "Ctrl+B" | "Ctrl+U" | "Ctrl+R" => {
-            Some((VK_CONTROL.0, u16::from(chord.as_bytes()[5])))
+    let key = match label {
+        "Ctrl" => VK_CONTROL,
+        "Shift" => VK_SHIFT,
+        "Alt" => VK_MENU,
+        "←" => VK_LEFT,
+        "→" => VK_RIGHT,
+        "\\" => VK_OEM_5,
+        "Enter" => VK_RETURN,
+        "Del" => VK_DELETE,
+        "F2" => VK_F2,
+        _ => {
+            return match label.as_bytes() {
+                [letter @ b'A'..=b'Z'] => Some(u16::from(*letter)),
+                _ => None,
+            };
         }
-        _ => None,
-    }
+    };
+    Some(key.0)
 }
 
-/// Reads only the displayed chord while the current process owns the foreground window.
+/// Samples the visible keycaps only while Cairn owns the foreground window.
 #[cfg(windows)]
-pub fn shortcut_state(chord: &str) -> ShortcutState {
+pub fn pressed_shortcut_keys(mut labels: Vec<String>) -> Vec<String> {
     use windows::Win32::UI::{
         Input::KeyboardAndMouse::GetAsyncKeyState,
         WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
     };
 
-    let Some((modifier, key)) = chord_virtual_keys(chord) else {
-        return ShortcutState::Idle;
-    };
-    let mut owner = 0u32;
-    // SAFETY: `GetForegroundWindow` returns the current foreground HWND (or null) and `owner` is a live writable `u32`.
+    let mut owner = 0;
+    // SAFETY: the foreground HWND may be null and owner is writable for the call.
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut owner)) };
     if owner != std::process::id() {
-        return ShortcutState::Idle;
+        return Vec::new();
     }
-    // SAFETY: Both arguments are valid Win32 virtual-key codes.
-    let down = |vk: u16| unsafe { GetAsyncKeyState(i32::from(vk)) } < 0;
-    match (down(modifier), down(key)) {
-        (false, false) => ShortcutState::Idle,
-        (true, false) => ShortcutState::Modifier,
-        (false, true) => ShortcutState::Key,
-        (true, true) => ShortcutState::Both,
-    }
+    labels.retain(|label| {
+        virtual_key(label).is_some_and(|vk| {
+            // SAFETY: virtual_key returns a Win32 virtual-key code.
+            unsafe { GetAsyncKeyState(i32::from(vk)) < 0 }
+        })
+    });
+    labels
 }
 
 #[cfg(not(windows))]
-pub fn shortcut_state(_chord: &str) -> ShortcutState {
-    ShortcutState::Idle
+pub fn pressed_shortcut_keys(_labels: Vec<String>) -> Vec<String> {
+    Vec::new()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn menu_and_tooltip_keycaps_have_distinct_windows_keys() {
+        let labels = [
+            "Ctrl", "Shift", "Alt", "Enter", "Del", "F2", "←", "→", "\\", "A", "B", "C", "F", "I",
+            "N", "R", "T", "U", "V", "W", "X", "Y", "Z",
+        ];
+        let mut mapped = std::collections::HashSet::new();
+        for label in labels {
+            assert!(mapped.insert(virtual_key(label).expect(label)), "{label}");
+        }
+        assert_eq!(virtual_key("F2"), Some(0x71));
+        assert_eq!(virtual_key("N"), Some(0x4e));
+        assert_eq!(virtual_key("Ctrl+N"), None);
+    }
 }

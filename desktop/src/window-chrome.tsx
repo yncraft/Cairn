@@ -80,7 +80,7 @@ export function WindowChrome(props: {
             <BrandChevron open={props.menuOpen} />
           </View>
         </MenuTrigger>
-        <MenuContent minWidth={128} collisionPadding={8}>
+        <MenuContent width={shellLayout.menuWidth.navigation} collisionPadding={8}>
           <MenuSub><MenuSubTrigger>{props.label("settings_theme_label")}</MenuSubTrigger>
             <MenuSubContent><Each of={["system", "light", "dark"] as const}>{item =>
               <MenuRadioItem value={item()} checked={settings.scheme() === item()} onSelect={() => settings.setScheme(item())}>

@@ -2,6 +2,7 @@ import { cleanup, computed, effect, signal, untracked } from "nsh";
 import type { IndexChange, IndexClient, IndexOutcome, IndexSettings } from "cairn-native";
 import { MenuCheckboxItem, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger } from "../components/ui/menu";
 import { tooltipBubble } from "../components/ui/tooltip";
+import { shellLayout } from "../lib/shell-layout";
 import type { Confirmation } from "../components/panel";
 import type { WindowPreferences } from "./preferences";
 
@@ -87,7 +88,7 @@ export function IndexSettingsMenu(props: { controls: IndexControls; label: Label
   };
   return <MenuSub>
     <MenuSubTrigger testID="brand-index">{props.label("settings_index")}</MenuSubTrigger>
-    <MenuSubContent>
+    <MenuSubContent width={shellLayout.menuWidth.command}>
       <If when={state().kind === "unavailable"} else={<>
         <MenuCheckboxItem testID="index-content" disabled={!ready()} checked={values()?.content}
           accessibilityDescription={blockedReason()} tooltip={blockedReason() ? tooltipBubble(blockedReason()!) : undefined}

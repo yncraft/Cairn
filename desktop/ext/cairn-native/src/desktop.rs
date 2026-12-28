@@ -31,14 +31,6 @@ impl Launch {
 }
 
 #[derive(Clone, Copy, PropEnum)]
-pub enum ShortcutState {
-    Idle,
-    Modifier,
-    Key,
-    Both,
-}
-
-#[derive(Clone, Copy, PropEnum)]
 pub enum HotkeyEvent {
     Toggle,
     HotkeyUnavailable,
@@ -104,14 +96,9 @@ impl DesktopShell {
         }
     }
 
-    /// Reads only the displayed chord while Cairn owns the foreground window.
-    pub fn shortcut_state(chord: String) -> ShortcutState {
-        match cairn_desktop::shortcut::shortcut_state(&chord) {
-            cairn_desktop::shortcut::ShortcutState::Idle => ShortcutState::Idle,
-            cairn_desktop::shortcut::ShortcutState::Modifier => ShortcutState::Modifier,
-            cairn_desktop::shortcut::ShortcutState::Key => ShortcutState::Key,
-            cairn_desktop::shortcut::ShortcutState::Both => ShortcutState::Both,
-        }
+    /// Returns the held keys among the visible shortcut labels.
+    pub fn pressed_shortcut_keys(labels: Vec<String>) -> Vec<String> {
+        cairn_desktop::shortcut::pressed_shortcut_keys(labels)
     }
 
     /// Registers Ctrl+Alt+Space for interactive sessions outside the synthetic desktop.
