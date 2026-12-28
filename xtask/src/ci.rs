@@ -506,6 +506,19 @@ mod tests {
                 foreach ($path in 'Cargo.lock', 'forge-toolchain.toml', '.github/workflows/ci.yml', 'desktop/App.tsx', 'xtask/src/main.rs', 'unclassified') {
                     Assert-Plan @('README.md', $path) $full
                 }
+                $env:CAIRN_COLD_RUN = 'false'
+                if ((& ./changes.ps1 -Paths @('desktop/src/results-table.tsx')) -cnotcontains 'cache=warm') {
+                    throw 'Source changes must keep the warm budget'
+                }
+                foreach ($path in 'Cargo.toml', 'crates/cairn-core/Cargo.toml', 'Cargo.lock', 'xtask/nsh.lock', 'desktop/nsh.lock', 'desktop/nsh.json', 'rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') {
+                    if ((& ./changes.ps1 -Paths @($path)) -cnotcontains 'cache=cold') {
+                        throw "$path must use the cold budget"
+                    }
+                }
+                $env:CAIRN_COLD_RUN = 'true'
+                if ((& ./changes.ps1 -Paths @('desktop/src/results-table.tsx')) -cnotcontains 'cache=cold') {
+                    throw 'Manual cold run must use the cold budget'
+                }
             "#])
             .output().expect("launch plan checks");
         assert!(

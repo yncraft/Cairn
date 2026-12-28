@@ -7,9 +7,10 @@ if ($args[0] -eq 'ci-timing') {
     exit $LASTEXITCODE
 }
 if ($args[0] -eq 'classify-changes') {
-    & (Join-Path $root 'xtask/changes.ps1')
+    $plan = & (Join-Path $root 'xtask/changes.ps1')
+    $plan
     if ($args[1]) {
-        $cache = if ($env:CAIRN_COLD_RUN -eq 'true') { 'cold' } else { 'warm' }
+        $cache = if ($plan -contains 'cache=cold') { 'cold' } else { 'warm' }
         & (Join-Path $root 'xtask/ci-timing.ps1') -Plan $args[1] -Cache $cache
     }
     exit 0

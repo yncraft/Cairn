@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 param([string[]]$Paths, [string]$Warmup)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
 
 $workloads = @{
     'engine-tests' = @{ stage = 'engine'; name = 'Engine & Tooling'; lineage = 'dev-engine' }
@@ -21,16 +22,25 @@ if ($Warmup) {
     return
 }
 
-if (!$PSBoundParameters.ContainsKey('Paths') -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
+$cold = $env:CAIRN_COLD_RUN -eq 'true'
+$diffFailed = $false
+if (!$PSBoundParameters.ContainsKey('Paths') -and @('pull_request', 'push', 'merge_group') -contains $env:GITHUB_EVENT_NAME) {
     $diff = [Diagnostics.ProcessStartInfo]::new('git', 'diff --name-only --no-renames -z HEAD^1 HEAD --')
     $diff.WorkingDirectory = Split-Path -Parent $PSScriptRoot
     $diff.RedirectStandardOutput = $true
     $git = [Diagnostics.Process]::Start($diff)
     $files = $git.StandardOutput.ReadToEnd()
     $git.WaitForExit()
-    if ($git.ExitCode) { throw 'Cannot classify the pull request merge' }
-    $Paths = $files.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+    if ($git.ExitCode) {
+        if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { throw 'Cannot classify the pull request merge' }
+        $Paths = @()
+        $diffFailed = $true
+    } else {
+        $Paths = $files.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+    }
 }
+
+if ($diffFailed -or @($Paths | Where-Object { Test-CacheInputPath $_ }).Count) { $cold = $true }
 
 $work = [Collections.Generic.HashSet[string]]::new()
 foreach ($path in $Paths) {
@@ -76,3 +86,4 @@ $desktop = @(
 "verify=$(ConvertTo-Json -InputObject $stages -Compress)"
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
 "desktop=$(ConvertTo-Json -InputObject $desktop -Compress)"
+"cache=$(if ($cold) { 'cold' } else { 'warm' })"

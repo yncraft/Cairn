@@ -50,6 +50,7 @@ jobs:
       desktop: ${{ steps.plan.outputs.desktop }}
       started: ${{ steps.plan.outputs.started }}
       budget: ${{ steps.plan.outputs.budget }}
+      attempt: ${{ steps.plan.outputs.attempt }}
     steps:
       - name: Fetch the workflow revision and run metadata
         env:
@@ -146,7 +147,8 @@ jobs:
     needs: [changes, verify, engine]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
-    permissions: {}
+    permissions:
+      actions: read
     timeout-minutes: 1
     steps:
       - name: Require all planned quality checks
@@ -165,8 +167,15 @@ jobs:
         env:
           STARTED: ${{ needs.changes.outputs.started }}
           BUDGET: ${{ needs.changes.outputs.budget }}
+          PLAN_ATTEMPT: ${{ needs.changes.outputs.attempt }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          elapsed=$((EPOCHSECONDS - STARTED))
+          started=$STARTED
+          if [ "${GITHUB_RUN_ATTEMPT:-1}" != "${PLAN_ATTEMPT:-1}" ]; then
+            started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq 'if .run_attempt > 1 then .run_started_at else .created_at end')
+            started=$(date -u -d "$started" +%s)
+          fi
+          elapsed=$((EPOCHSECONDS - started))
           echo "CI elapsed time $elapsed/$BUDGET s" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$elapsed" -le "$BUDGET"
 
@@ -175,6 +184,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -288,7 +300,8 @@ jobs:
     needs: [changes, tests, desktop, bytecode]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
-    permissions: {}
+    permissions:
+      actions: read
     timeout-minutes: 1
     steps:
       - name: Require all planned suites, bindings and inventory checks

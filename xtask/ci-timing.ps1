@@ -5,11 +5,28 @@ param(
     [Parameter(Mandatory, ParameterSetName='Plan')][string]$Plan
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
 
 function Get-RunData([string]$path) {
     $json = gh api "repos/{owner}/{repo}/actions/runs/$path" --paginate --slurp
     if ($LASTEXITCODE) { throw "Cannot read Actions run $RunId" }
-    $json | ConvertFrom-Json
+    $data = $json | ConvertFrom-Json
+    if ($data -is [array]) { $data[0] } else { $data }
+}
+
+function Test-CacheInvalidatingRun($run) {
+    $files = @()
+    if ($run.event -eq 'pull_request') {
+        $number = @($run.pull_requests)[0].number
+        if ($number) {
+            $files = & gh api "repos/{owner}/{repo}/pulls/$number/files?per_page=100" --paginate --jq '.[].filename'
+            if ($LASTEXITCODE) { throw "Cannot read changed files for pull request $number" }
+        }
+    } elseif (@('push', 'merge_group') -contains $run.event) {
+        $files = & gh api "repos/{owner}/{repo}/commits/$($run.head_sha)" --jq '.files[].filename'
+        if ($LASTEXITCODE) { throw "Cannot read changed files for run $($run.id)" }
+    }
+    return @($files | Where-Object { $_ -and (Test-CacheInputPath $_) }).Count -gt 0
 }
 
 $run = if ($Plan) { Get-Content -Raw -LiteralPath $Plan | ConvertFrom-Json } else { Get-RunData $RunId }
@@ -17,10 +34,12 @@ if ($run.path -ne '.github/workflows/ci.yml' -or (!$Plan -and $run.status -ne 'c
     throw 'Select a completed CI run.'
 }
 $start = if ($run.run_attempt -gt 1) { $run.run_started_at } else { $run.created_at }
-$limit = if ($Cache -eq 'cold') { 420 } elseif ($run.head_branch -eq 'main' -and $run.event -ne 'pull_request') { 180 } else { 120 }
+$cache = if ($Cache -eq 'cold' -or (!$Plan -and (Test-CacheInvalidatingRun $run))) { 'cold' } else { 'warm' }
+$limit = if ($cache -eq 'cold') { 420 } elseif ($run.head_branch -eq 'main' -and $run.event -ne 'pull_request') { 180 } else { 120 }
 if ($Plan) {
     "started=$(([DateTimeOffset]$start).ToUnixTimeSeconds())"
     "budget=$limit"
+    "attempt=$($run.run_attempt)"
     return
 }
 $pages = Get-RunData "$RunId/attempts/$($run.run_attempt)/jobs?per_page=100"
@@ -45,7 +64,7 @@ $windows = ($jobs | Where-Object { $_.labels -like 'windows-*' } | ForEach-Objec
     ($_.completed_at - $_.started_at).TotalSeconds
 } | Measure-Object -Sum).Sum
 $wall = ($run.updated_at - $start).TotalSeconds
-"CI #$($run.run_number) attempt $($run.run_attempt) $($run.head_sha) $Cache"
+"CI #$($run.run_number) attempt $($run.run_attempt) $($run.head_sha) $cache"
 "Wall $wall/$limit s | Windows $windows s | Job time $total s | Peak concurrency $peak | $($jobs.Count) jobs"
 $rows | Sort-Object Finish -Descending | Format-Table -AutoSize
 if ($run.conclusion -ne 'success' -or $wall -gt $limit) { exit 1 }
