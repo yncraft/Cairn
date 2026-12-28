@@ -47,7 +47,7 @@ jobs:
       rust: ${{ steps.plan.outputs.rust }}
       verify: ${{ steps.plan.outputs.verify }}
       tests: ${{ steps.plan.outputs.tests }}
-      desktop: ${{ steps.plan.outputs.desktop }}
+      desktop_jobs: ${{ steps.plan.outputs.desktop_jobs }}
       started: ${{ steps.plan.outputs.started }}
       budget: ${{ steps.plan.outputs.budget }}
       attempt: ${{ steps.plan.outputs.attempt }}
@@ -100,7 +100,7 @@ jobs:
         with:
           install-workflow-lint: ${{ matrix.stage == 'rust-quality' || matrix.stage == 'automation' }}
           install-inventory: ${{ matrix.inventory == true }}
-          install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'bindings' }}
+          install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'headless' || matrix.stage == 'windows' || matrix.stage == 'bindings' }}
           cache-lineage: ${{ matrix.lineage }}
       - name: Verify
         env: &verification-env
@@ -215,12 +215,12 @@ jobs:
 
   desktop:
     needs: changes
-    if: needs.changes.outputs.desktop != '[]'
+    if: needs.changes.outputs.desktop_jobs != '[]'
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.desktop) }}
+        include: ${{ fromJSON(needs.changes.outputs.desktop_jobs) }}
     runs-on: windows-latest
     environment: ${{ needs.changes.outputs.store }}
     timeout-minutes: 7
@@ -308,7 +308,7 @@ jobs:
     steps:
       - name: Require all planned suites, bindings and inventory checks
         env:
-          DESKTOP: ${{ needs.changes.outputs.desktop != '[]' }}
+          DESKTOP: ${{ needs.changes.outputs.desktop_jobs != '[]' }}
           RUST: ${{ needs.changes.outputs.rust }}
         run: |
           test "${{ needs.changes.result }}" = success

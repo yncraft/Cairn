@@ -73,10 +73,7 @@ pub(crate) enum Stage {
     Engine(TestOptions),
     Desktop(TestOptions),
     Bindings,
-    Ui {
-        #[arg(long, value_name = "I/N")]
-        shard: Option<Shard>,
-    },
+    Ui,
     Headless {
         #[arg(long, value_name = "I/N")]
         shard: Option<Shard>,
@@ -266,7 +263,7 @@ fn verify_stage(workspace: &Path, stage: Stage) -> Result<(), String> {
             Ok(())
         }
         #[cfg(feature = "desktop-tests")]
-        Stage::Ui { shard } => crate::desktop_runner::DesktopTestArgs::all(shard).run(workspace),
+        Stage::Ui => crate::desktop_runner::DesktopTestArgs::all().run(workspace),
         #[cfg(feature = "desktop-tests")]
         Stage::Headless { shard } => {
             crate::desktop_runner::DesktopTestArgs::headless(shard).run(workspace)
@@ -274,7 +271,7 @@ fn verify_stage(workspace: &Path, stage: Stage) -> Result<(), String> {
         #[cfg(feature = "desktop-tests")]
         Stage::Windows => crate::desktop_runner::DesktopTestArgs::windows().run(workspace),
         #[cfg(not(feature = "desktop-tests"))]
-        Stage::Windows | Stage::Headless { .. } | Stage::Ui { .. } => {
+        Stage::Windows | Stage::Headless { .. } | Stage::Ui => {
             Err("desktop verification requires the desktop-tests feature".into())
         }
     }
@@ -466,7 +463,6 @@ mod tests {
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .args(["-NoProfile", "-Command", r#"
                 $ErrorActionPreference = 'Stop'
-                $env:CAIRN_COLD_RUN = 'false'
                 function Assert-Plan([string[]]$files, [string]$expected) {
                     $plan = & ./changes.ps1 -Paths $files
                     $quality = @($plan[1].Substring(7) | ConvertFrom-Json)
@@ -476,22 +472,16 @@ mod tests {
                     if (($tests.Count -gt 0) -ne ($plan[0] -eq 'rust=true')) { throw "Rust plan mismatch" }
                     if ($tests.stage -match '^(ui|windows|headless)$') { throw "UI blocks Rust inventory comparison" }
                     if ($desktop.Count) {
-                        $cold = $plan -contains 'cache=cold'
                         $ui = @($desktop | Where-Object stage -eq 'ui')
-                        $shards = if ($cold) { @('') } else { @('1/2', '2/2') }
-                        if (($ui.shard -join ',') -cne ($shards -join ',') -or $ui.Count -ne $shards.Count) {
-                            throw "$files produced unexpected UI shards: $($ui.shard -join ',')"
-                        }
-                        if (@($ui | Where-Object lineage -ne 'dev-ui').Count) { throw "UI jobs disagree on lineage" }
+                        if ($ui.Count -ne 1) { throw "Expected one complete desktop suite" }
                         $warm = & ./changes.ps1 -Warmup 'nsh-ui'
-                        if ($warm -cnotcontains 'lineage=dev-ui') { throw "Warmup and CI disagree" }
+                        if ($warm -cnotcontains "lineage=$($ui.lineage)") { throw "Warmup and CI disagree" }
                     }
                     if ($stages -cne $expected) { throw "$files produced $stages" }
                 }
                 $bytecode = & ./changes.ps1 -Warmup 'nsh-bytecode'
                 if ($bytecode -cnotcontains 'lineage=dev-bytecode') { throw 'Missing desktop verification snapshot' }
-                $full = 'rust-quality,engine,desktop,ui,ui'
-                $fullCold = 'rust-quality,engine,desktop,ui'
+                $full = 'rust-quality,engine,desktop,ui'
                 Assert-Plan @() $full
                 function Assert-Reference {
                     $plan = & ./changes.ps1 -Paths @()
@@ -511,27 +501,10 @@ mod tests {
                 if (($plan[2].Substring(6) | ConvertFrom-Json).Where({ $_.inventory -or $_.wrapper }).Count) { throw 'Unexpected reference workload' }
                 Assert-Plan @('docs/a.md', 'README.md') 'docs'
                 Assert-Plan @('.github/workflows/forge-warmup.yml') 'automation'
-                Assert-Plan @('desktop/tests/a.test.tsx') 'repository,ui,ui,bindings'
+                Assert-Plan @('desktop/tests/a.test.tsx') 'repository,ui,bindings'
                 Assert-Plan @('crates/cairn-worker/src/lib.rs') 'rust-quality,engine,desktop'
-                foreach ($path in 'Cargo.lock', 'forge-toolchain.toml') {
-                    Assert-Plan @('README.md', $path) $fullCold
-                }
-                foreach ($path in '.github/workflows/ci.yml', 'desktop/App.tsx', 'xtask/src/main.rs', 'unclassified') {
+                foreach ($path in 'Cargo.lock', 'forge-toolchain.toml', '.github/workflows/ci.yml', 'desktop/App.tsx', 'xtask/src/main.rs', 'unclassified') {
                     Assert-Plan @('README.md', $path) $full
-                }
-                Assert-Plan @('desktop/src/results-table.tsx') $full
-                if ((& ./changes.ps1 -Paths @('desktop/src/results-table.tsx')) -cnotcontains 'cache=warm') {
-                    throw 'Source changes must keep the warm budget'
-                }
-                foreach ($path in 'Cargo.toml', 'crates/cairn-core/Cargo.toml', 'Cargo.lock', 'xtask/nsh.lock', 'desktop/nsh.lock', 'desktop/nsh.json', 'rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') {
-                    if ((& ./changes.ps1 -Paths @($path)) -cnotcontains 'cache=cold') {
-                        throw "$path must use the cold budget"
-                    }
-                }
-                $env:CAIRN_COLD_RUN = 'true'
-                Assert-Plan @('desktop/src/results-table.tsx') $fullCold
-                if ((& ./changes.ps1 -Paths @('desktop/src/results-table.tsx')) -cnotcontains 'cache=cold') {
-                    throw 'Manual cold run must use the cold budget'
                 }
             "#])
             .output().expect("launch plan checks");

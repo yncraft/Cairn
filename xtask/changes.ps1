@@ -78,16 +78,28 @@ $tests = @(
 
 $desktop = @(
     if ($ui) {
+        $workloads['nsh-ui']
+        if (!$rust) { $workloads['nsh-bindings'] }
+    }
+)
+$desktopJobs = @(
+    if ($ui) {
         if ($cold) {
             $workloads['nsh-ui']
         } else {
             foreach ($part in 1, 2) {
-                $workload = $workloads['nsh-ui'].Clone()
-                $workload.name = "Desktop UI ($part/2)"
-                $workload.shard = "$part/2"
-                $workload.publish = ($part -eq 1).ToString().ToLowerInvariant()
-                $workload
+                $headless = $workloads['nsh-ui'].Clone()
+                $headless.stage = 'headless'
+                $headless.name = "Desktop UI / Headless ($part/2)"
+                $headless.shard = "$part/2"
+                $headless.publish = 'false'
+                $headless
             }
+            $windows = $workloads['nsh-ui'].Clone()
+            $windows.stage = 'windows'
+            $windows.name = 'Desktop UI / Win32'
+            $windows.publish = 'false'
+            $windows
         }
         if (!$rust) { $workloads['nsh-bindings'] }
     }
@@ -96,4 +108,5 @@ $desktop = @(
 "verify=$(ConvertTo-Json -InputObject $stages -Compress)"
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
 "desktop=$(ConvertTo-Json -InputObject $desktop -Compress)"
+"desktop_jobs=$(ConvertTo-Json -InputObject $desktopJobs -Compress)"
 "cache=$(if ($cold) { 'cold' } else { 'warm' })"

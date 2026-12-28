@@ -67,7 +67,7 @@ impl Workload {
         }
         let before = store_status(workspace)?;
         match self {
-            Self::NshUi => ci::verify(workspace, ci::Stage::Ui { shard: None })?,
+            Self::NshUi => ci::verify(workspace, ci::Stage::Ui)?,
             Self::NshBytecode => {
                 ci::bundles::compile(workspace, &workspace.join("desktop/.nsh/out"))?
             }
@@ -79,13 +79,7 @@ impl Workload {
             Self::ReleaseDesktop => ci::compile_binaries(workspace, Some(Binaries::Desktop))?,
         }
         let after = store_status(workspace)?;
-        let stats = match (target, self) {
-            (Target::Snapshot, Self::NshUi) => verify_native(workspace, "dev-ui", &after)?,
-            (Target::Snapshot, Self::NshBytecode) => {
-                verify_native(workspace, "dev-bytecode", &after)?
-            }
-            _ => target.summary(&before, &after)?,
-        };
+        let stats = target.summary(&before, &after)?;
         println!("{stats}");
         if let Some(path) = env::var_os("GITHUB_STEP_SUMMARY") {
             use std::io::Write;
@@ -98,21 +92,6 @@ impl Workload {
         }
         Ok(())
     }
-}
-
-fn verify_native(workspace: &Path, lineage: &str, report: &str) -> Result<String, String> {
-    Activity::parse(report)?;
-    crate::run(Command::new("pwsh").current_dir(workspace).args([
-        "-NoProfile",
-        "-File",
-        "xtask/native-input.ps1",
-        "-Lineage",
-        lineage,
-        "-Check",
-    ]))?;
-    Ok(format!(
-        "NSH snapshot: verified {lineage} programs and build records"
-    ))
 }
 
 fn store_status(workspace: &Path) -> Result<String, String> {

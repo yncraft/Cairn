@@ -34,10 +34,9 @@ pub(crate) struct DesktopTestArgs {
 }
 
 impl DesktopTestArgs {
-    pub(crate) fn all(shard: Option<Shard>) -> Self {
+    pub(crate) fn all() -> Self {
         Self {
             all: true,
-            shard,
             ..Self::default()
         }
     }
@@ -97,20 +96,18 @@ mod windows_runner {
 
     fn relative_runtime(name: &str, suite: Suite) -> u64 {
         match (suite, name) {
-            (Suite::Windows, "smoke.test.tsx") => 475,
-            (Suite::Integration, "tab-strip.test.tsx") => 362,
-            (Suite::Integration, "result-navigation.test.tsx") => 320,
-            (Suite::Fixture, "result-name-hints.test.tsx") => 294,
-            (Suite::Integration, "management-menu.test.tsx") => 263,
-            (Suite::Integration, "result-columns.test.tsx") => 224,
-            (Suite::Integration, "closed-tabs.test.tsx") => 189,
-            (Suite::Fixture, "about.test.tsx") => 150,
-            (Suite::Integration, "shortcuts.test.tsx") => 146,
-            (Suite::Fixture, "management-dialogs.test.tsx") => 73,
-            (Suite::Fixture, "index-settings.test.tsx") => 36,
-            (Suite::Fixture, "setup.test.tsx") => 30,
-            (Suite::Model, "result-selection.test.tsx") => 126,
-            (Suite::Model, _) => 10,
+            (Suite::Integration, "tab-strip.test.tsx") => 141,
+            (Suite::Integration, "result-navigation.test.tsx") => 130,
+            (Suite::Fixture, "about.test.tsx") => 118,
+            (Suite::Integration, "management-menu.test.tsx") => 117,
+            (Suite::Fixture, "result-name-hints.test.tsx") => 111,
+            (Suite::Integration, "result-columns.test.tsx") => 109,
+            (Suite::Integration, "closed-tabs.test.tsx") => 104,
+            (Suite::Integration, "shortcuts.test.tsx") => 77,
+            (Suite::Fixture, "management-dialogs.test.tsx") => 48,
+            (Suite::Fixture, "index-settings.test.tsx") => 27,
+            (Suite::Fixture, "setup.test.tsx") => 16,
+            (Suite::Model, _) => 1,
             _ => 100,
         }
     }
