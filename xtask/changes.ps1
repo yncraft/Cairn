@@ -78,7 +78,17 @@ $tests = @(
 
 $desktop = @(
     if ($ui) {
-        $workloads['nsh-ui']
+        if ($cold) {
+            $workloads['nsh-ui']
+        } else {
+            foreach ($part in 1, 2) {
+                $workload = $workloads['nsh-ui'].Clone()
+                $workload.name = "Desktop UI ($part/2)"
+                $workload.shard = "$part/2"
+                $workload.publish = ($part -eq 1).ToString().ToLowerInvariant()
+                $workload
+            }
+        }
         if (!$rust) { $workloads['nsh-bindings'] }
     }
 )

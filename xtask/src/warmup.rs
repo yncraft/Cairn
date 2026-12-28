@@ -67,7 +67,7 @@ impl Workload {
         }
         let before = store_status(workspace)?;
         match self {
-            Self::NshUi => ci::verify(workspace, ci::Stage::Ui)?,
+            Self::NshUi => ci::verify(workspace, ci::Stage::Ui { shard: None })?,
             Self::NshBytecode => {
                 ci::bundles::compile(workspace, &workspace.join("desktop/.nsh/out"))?
             }
