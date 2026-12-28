@@ -47,7 +47,7 @@ jobs:
       rust: ${{ steps.plan.outputs.rust }}
       verify: ${{ steps.plan.outputs.verify }}
       tests: ${{ steps.plan.outputs.tests }}
-      desktop: ${{ steps.plan.outputs.desktop }}
+      desktop_jobs: ${{ steps.plan.outputs.desktop_jobs }}
       started: ${{ steps.plan.outputs.started }}
       budget: ${{ steps.plan.outputs.budget }}
       attempt: ${{ steps.plan.outputs.attempt }}
@@ -56,13 +56,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --quiet --depth=2 --revision="$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" . &
+          git clone --quiet --depth=2 --filter=blob:none --sparse --revision="$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" . &
           checkout=$!
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"
           wait "$checkout"
+          git sparse-checkout set scripts xtask
       - id: plan
         env:
           CAIRN_COLD_RUN: ${{ inputs.cold }}
+          CAIRN_REFERENCE_RUN: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
         shell: pwsh
         run: ./scripts/xtask.ps1 classify-changes "$env:RUNNER_TEMP/run.json" >> $env:GITHUB_OUTPUT
 
@@ -100,7 +102,7 @@ jobs:
         with:
           install-workflow-lint: ${{ matrix.stage == 'rust-quality' || matrix.stage == 'automation' }}
           install-inventory: ${{ matrix.inventory == true }}
-          install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'bindings' }}
+          install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'headless' || matrix.stage == 'windows' || matrix.stage == 'bindings' }}
           cache-lineage: ${{ matrix.lineage }}
       - name: Verify
         env: &verification-env
@@ -113,8 +115,10 @@ jobs:
           FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
           FORGE_STORE_S3_READ_ONLY: ${{ needs.changes.outputs.store == 'forge-read' }}
           COMPARE_INVENTORY: ${{ matrix.inventory == true }}
+          SHARD: ${{ matrix.shard }}
         run: |
           $options = @(
+            if ($env:SHARD) { '--shard'; $env:SHARD }
             if ($env:COMPARE_INVENTORY -eq 'true') { '--compare-inventory' }
           )
           ./scripts/xtask.ps1 ci-verify ${{ matrix.stage }} @options
@@ -136,7 +140,7 @@ jobs:
           path: ${{ env.FORGE_HOME }}/cache/toolchain-*
           key: ${{ steps.rust.outputs.compiler-key }}
       - name: Save Forge L1 cache
-        if: success() && github.ref == 'refs/heads/main' && !inputs.cold && needs.changes.outputs.rust == 'true'
+        if: success() && github.ref == 'refs/heads/main' && !inputs.cold && needs.changes.outputs.rust == 'true' && matrix.publish != 'false'
         uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}
@@ -213,12 +217,12 @@ jobs:
 
   desktop:
     needs: changes
-    if: needs.changes.outputs.desktop != '[]'
+    if: needs.changes.outputs.desktop_jobs != '[]'
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.desktop) }}
+        include: ${{ fromJSON(needs.changes.outputs.desktop_jobs) }}
     runs-on: windows-latest
     environment: ${{ needs.changes.outputs.store }}
     timeout-minutes: 7
@@ -306,7 +310,7 @@ jobs:
     steps:
       - name: Require all planned suites, bindings and inventory checks
         env:
-          DESKTOP: ${{ needs.changes.outputs.desktop != '[]' }}
+          DESKTOP: ${{ needs.changes.outputs.desktop_jobs != '[]' }}
           RUST: ${{ needs.changes.outputs.rust }}
         run: |
           test "${{ needs.changes.result }}" = success
