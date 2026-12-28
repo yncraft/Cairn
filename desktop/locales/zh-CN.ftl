@@ -191,6 +191,7 @@ nav_back = 后退
 nav_forward = 前进
 nav_back_unavailable = 没有可后退的位置
 nav_forward_unavailable = 没有可前进的位置
+confirm_action_busy = 请等待当前操作完成
 result_retry_unavailable = 请等待当前搜索完成
 empty_index_empty_title = 索引为空，检查后台服务是否已完成扫描
 recycle_bin_empty_title = 回收站为空

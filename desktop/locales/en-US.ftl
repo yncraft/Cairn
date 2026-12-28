@@ -196,6 +196,7 @@ nav_back = Back
 nav_forward = Forward
 nav_back_unavailable = No previous location
 nav_forward_unavailable = No next location
+confirm_action_busy = Wait for the current action to finish
 result_retry_unavailable = Wait for the current search to finish
 empty_index_empty_title = The index is empty. Check whether the scan has finished
 recycle_bin_empty_title = The Recycle Bin is empty

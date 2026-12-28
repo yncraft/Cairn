@@ -337,7 +337,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
         style={{ fontVariant: ["tabular-nums"] }}>{Locale.selectedCount(locale(), active().selectedCount())}</Text></If>
     </View>
     <If when={confirmation()}>{request => <ConfirmationPanel request={request()} cancel={label("delete_confirm_cancel")}
-      close={closeDialog} />}</If>
+      busyReason={label("confirm_action_busy")} close={closeDialog} />}</If>
     <If when={management()}>{which => <ManagementPanel which={which()} label={label} close={closeDialog}
       client={index} sources={sources()} updateSources={updateSources} language={locale()} />}</If>
     <If when={dialog() === "about"}><AboutPanel updates={updates} label={label} close={closeDialog} /></If>

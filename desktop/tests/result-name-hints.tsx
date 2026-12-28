@@ -66,6 +66,6 @@ mount(() => {
     <Toaster queue={toasts} dismissLabel={label("toast_dismiss")} blocked={dialog() != null} />
     <If when={!content}><Text testID="outcome" accessibilityLabel={"Rows " + tab.tableRowCount()}>{tab.error() || "applied=" + applied()}</Text></If>
     <If when={host.params.degraded}><Text role="button" testID="reload" onPress={() => tab.reload()}>{label("status_refresh")}</Text></If>
-    <If when={dialog()}>{request => <ConfirmationPanel request={request()} cancel={label("delete_confirm_cancel")} close={() => dialog.set(null)} />}</If>
+    <If when={dialog()}>{request => <ConfirmationPanel request={request()} cancel={label("delete_confirm_cancel")} busyReason={label("confirm_action_busy")} close={() => dialog.set(null)} />}</If>
   </Window>;
 });
