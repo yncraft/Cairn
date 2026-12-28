@@ -39,8 +39,13 @@ test("setup validates the folder, locks the transaction and returns from the log
   await app.waitFor("id:setup-retry");
   await app.press("id:setup-view-log");
   await app.waitFor("text:Event 1");
+  expect(app.layout("id:setup-log")!.clipped).toBe(false);
+  const rows = Math.floor(app.layout("id:setup-log")!.height / app.layout("text:Event 1")!.height);
+  await app.keyboard.press("PageDown");
+  await app.waitUntil(() => app.layout("text:Event " + (rows + 1))?.y === app.layout("id:setup-log")!.y);
   await app.keyboard.press("End");
   await app.waitFor("text:Event 200");
+  expect(app.layout("text:Event 200")!.clipped).toBe(false);
   await app.keyboard.press("Home");
   await app.waitFor("text:Event 1");
   await app.keyboard.press("Escape");

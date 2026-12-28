@@ -77,7 +77,7 @@ function TransactionProgress(props: { progress: SetupProgress; client: Client })
 
 function SetupLog(props: { lines: string[]; label: Label; close: () => void }) {
   const rowHeight = 18;
-  const viewport = 144;
+  let pageHeight = 0;
   let list: ListRef | undefined;
   let offset = 0;
   function move(delta: number) {
@@ -87,18 +87,20 @@ function SetupLog(props: { lines: string[]; label: Label; close: () => void }) {
     home: () => list?.scrollToOffset({ offset: 0, animated: false }),
     end: () => list?.scrollToEnd({ animated: false }),
     up: () => move(-rowHeight), down: () => move(rowHeight),
-    pageup: () => move(-viewport), pagedown: () => move(viewport),
+    pageup: () => move(-pageHeight), pagedown: () => move(pageHeight),
   }, { when: "always" }));
   const title = props.label("log_viewer_title");
-  return <Panel name={title} width={488} close={props.close}>
+  return <Panel name={title} width={488} boxStyle={{ height: "100%" }} close={props.close}>
     <View class="flex-row items-center justify-between px-3" style={{ height: 36 }}>
       <Heading text={title} log />
       <IconButton icon={X} size="sm" {...shellLayout.compactIconButton}
         accessibilityLabel={props.label("window_close")} onPress={props.close} />
     </View>
-    <View selectable class="mb-3">
+    <View selectable class="flex-1 min-h-0 mb-3">
       <List testID="setup-log" ref={node => { list = node; }} each={props.lines} scrollbar
-        onScroll={event => { offset = event.offset.y; }} estimatedItemSize={rowHeight} style={{ height: viewport }}>
+        class="flex-1 min-h-0" estimatedItemSize={rowHeight}
+        onLayout={({ bounds }) => { pageHeight = Math.floor(bounds.size.height / rowHeight) * rowHeight; }}
+        onScroll={event => { offset = event.offset.y; }}>
         {line => <Text class="text-foreground px-3" style={{ fontFamily: "Consolas", fontSize: copy.fontSize, lineHeight: rowHeight }}>{line()}</Text>}
       </List>
     </View>
