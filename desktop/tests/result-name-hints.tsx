@@ -1,6 +1,7 @@
 import { host, mount, signal, Text } from "nsh";
 import { Window } from "nsh/desktop";
 import { Locale, type SearchClient, type SearchRow } from "cairn-native";
+import { recordFileCommands } from "./file-commands";
 import { ResultColumns } from "../src/result-columns";
 import { ConfirmationPanel, type Confirmation } from "../components/panel";
 import { createToasts, Toaster } from "../components/ui/toast";
@@ -58,8 +59,10 @@ mount(() => {
   showRows(rows);
   host.on<number>("rowCount", count => showRows(rows.slice(0, count)));
   if (host.params.recovery || host.params.degraded) tab.reload();
+  const files = recordFileCommands();
   return <Window id="main" title="Cairn">
-    <ResultsTable toasts={toasts} tab={tab} modes={modes} layout={new ResultColumns()} viewportWidth={content ? 1280 : 800}
+    <ResultsTable files={files}
+      toasts={toasts} tab={tab} modes={modes} layout={new ResultColumns()} viewportWidth={content ? 1280 : 800}
       label={label} language={language}
       confirm={request => dialog.set({ ...request, apply: async () => { applied.update(count => count + 1); } })}
       blocked={dialog() != null} />

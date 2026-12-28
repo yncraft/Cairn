@@ -35,6 +35,6 @@
 | `./scripts/xtask.ps1 test-desktop --windows-smoke` | 在独立 Windows 桌面验证托盘、原生菜单、IME 组字、焦点与选区 |
 | `./scripts/xtask.ps1 test-desktop --all` | 模型用例启动宿主后，无窗口与实窗测试并行。实窗用例逐个执行 |
 
-每个集成与实窗测试文件独享模拟服务。仅非 `application` 构建接受 `CAIRN_TEST_PIPE`。连接模拟服务的测试窗口将全局快捷键留给交互式应用。
+每个集成与实窗测试文件独享模拟服务。测试宿主记录打开、定位、属性和复制请求。仅非 `application` 构建接受 `CAIRN_TEST_PIPE`。连接模拟服务的测试窗口将全局快捷键留给交互式应用。
 
 IME（搜索框、文件夹路径、行内重命名）、150%/200% 多屏缩放与测试分层见 [testing.md](testing.md)。

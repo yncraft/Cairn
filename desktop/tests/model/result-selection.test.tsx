@@ -1,3 +1,4 @@
+import { recordFileCommands } from "../file-commands";
 import { expect, test } from "nsh/test";
 import type { SearchClient, SearchRow, SearchSnapshot } from "cairn-native";
 import type { ToastMessage } from "../../components/ui/toast";
@@ -148,7 +149,7 @@ test("a shift span over four million rows stays spans and the menu reads only he
   expect(tab.selectedIntervals()).toEqual([[0, 4_000_127]]);
 });
 
-const actions = { toasts: { show: (_message: ToastMessage) => {}, dismiss: () => {} }, language: "en-US", blocked: () => false, revealLimit: revealNotice, rename: () => {}, confirm: () => {} };
+const actions = { files: recordFileCommands(), toasts: { show: (_message: ToastMessage) => {}, dismiss: () => {} }, language: "en-US", blocked: () => false, revealLimit: revealNotice, rename: () => {}, confirm: () => {} };
 
 test("result commands refuse to run while the table is blocked", async () => {
   const tab = fictionalTab(fakeRows(1, new Set([0])));

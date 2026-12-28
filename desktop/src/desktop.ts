@@ -16,7 +16,9 @@ type WindowActions = {
 
 type Request = DesktopCommand | Launch;
 
-export function createDesktop(settings: WindowPreferences) {
+export type DesktopIntegration = Pick<typeof DesktopShell, "registerHotkey" | "installTray">;
+
+export function createDesktop(settings: WindowPreferences, integration: DesktopIntegration) {
   const startup = DesktopShell.launch();
   const opening = signal<Launch | null>(startup.hidden ? null : startup);
   const pending: Request[] = [];
@@ -35,12 +37,12 @@ export function createDesktop(settings: WindowPreferences) {
     const plan = DesktopShell.launch(args);
     if (!plan.hidden) dispatch(plan);
   }));
-  DesktopShell.registerHotkey(dispatch);
+  integration.registerHotkey(dispatch);
   function attach(actions: WindowActions) {
     const handle = bindWindow(settings, actions);
     effect(() => {
       if (!settings.ready()) return;
-      void DesktopShell.installTray(settings.locale(), actions.updateLabel(), dispatch)
+      void integration.installTray(settings.locale(), actions.updateLabel(), dispatch)
         .catch(reason => { settings.error.set(String(reason)); if (!opening()) opening.set(startup); });
     });
     effect(() => {

@@ -15,7 +15,8 @@ import { shellLayout, searchMetrics, type SearchMetrics } from "../lib/shell-lay
 import { fadeTiming } from "../lib/shell-motion";
 import type { Confirmation } from "../components/panel";
 import type { ToastSink } from "../components/ui/toast";
-import { fileActionFailed, openResult, resultCommandBindings, resultCommands, resultMenu, resultPath, type ResultActions, type ResultCommand } from "./result-menu";
+import { fileActionFailed, resultPath } from "./file-actions";
+import { openResult, resultCommandBindings, resultCommands, resultMenu, type ResultActions, type ResultCommand } from "./result-menu";
 import { ContentPreview, createPreview } from "./content-preview";
 import { resultIcons } from "./result-icon";
 import { highlightSegments } from "./highlights";
@@ -76,7 +77,7 @@ export function createTableModes(reset: () => unknown) {
 export type TableModes = ReturnType<typeof createTableModes>;
 
 export function ResultsTable(props: { tab: SearchTab; label: Labels; language: string; layout: ResultColumns; viewportWidth: number;
-  toasts: ToastSink; confirm: (request: Confirmation) => void; blocked: boolean; metrics?: SearchMetrics; modes: TableModes; queryFocused?: boolean; blurQuery?: () => void;
+  files: ResultActions["files"]; toasts: ToastSink; confirm: (request: Confirmation) => void; blocked: boolean; metrics?: SearchMetrics; modes: TableModes; queryFocused?: boolean; blurQuery?: () => void;
 }) {
   const tab = untracked(() => props.tab);
   const metrics = () => props.metrics ?? standardMetrics;
@@ -180,7 +181,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     if (props.blocked) return;
     const row = source()?.at(index).result;
     if (!row) return;
-    void openResult(row, props.language)?.catch(error => fileActionFailed(toasts, props.label, error));
+    void openResult(row, props)?.catch(error => fileActionFailed(toasts, props.label, error));
   };
   const clearRenameError = () => toasts.dismiss("rename-" + tab.id);
   const beginName = (row: SearchRow) => {
@@ -212,7 +213,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     }
   };
   const actions: ResultActions = {
-    rename: beginName, confirm: props.confirm, language: props.language, toasts, blocked: () => props.blocked,
+    files: props.files, rename: beginName, confirm: props.confirm, language: props.language, toasts, blocked: () => props.blocked,
     revealLimit: (count, limit) => Locale.revealLimit(props.language, count, limit),
   };
   for (const [command, binding] of Object.entries(resultCommandBindings) as [ResultCommand, (typeof resultCommandBindings)[ResultCommand]][]) {

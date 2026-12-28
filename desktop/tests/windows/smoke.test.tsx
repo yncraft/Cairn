@@ -7,7 +7,7 @@ const results = (category: "all" | "bin", filename = "fictional-report.txt") => 
 });
 
 test("tray restore hides and restores the exact vertical position after paging and partial scrolling", async () => {
-  const app = await open("../tray-window.tsx", { ...windowsOptions, host: {} });
+  const app = await open("../search-window.tsx", { ...windowsOptions, host: { params: { tray: true } } });
   const window = app.window("main");
   const anchor = "id:result-row-175";
   await app.waitFor("id:result-row-0");
@@ -26,7 +26,7 @@ test("tray restore hides and restores the exact vertical position after paging a
     await app.waitUntil(() => window.state()?.visible === false);
     expect(app.windowIds()).toContain("main");
     await app.waitFor(anchor, { state: "gone" });
-    await app.host.send("restore");
+    await app.host.send("tray", "show");
     await app.waitUntil(() => window.state()?.visible === true);
     await app.waitFor(anchor);
     expect(app.layout(anchor)!.y).toBe(y);
@@ -43,6 +43,20 @@ test("tray restore hides and restores the exact vertical position after paging a
   await app.keyboard.press("ctrl+w");
   await app.waitFor(anchor);
   expect(app.layout(anchor)!.y).toBe(partial);
+});
+
+test("the first tray command opens its destination while the main window is hidden", async () => {
+  const app = await open("../search-window.tsx", { ...windowsOptions, host: { params: { tray: true } } });
+  const window = app.window("main");
+  await app.waitFor("id:result-row-0");
+  for (const [command, control] of [["settings", "brand-index"], ["journal", "journal-filter"]] as const) {
+    await window.pressClose();
+    await app.waitUntil(() => window.state()?.visible === false);
+    await app.host.send("tray", command);
+    await app.waitFor("id:" + control);
+    await app.keyboard.press("Escape");
+    await app.waitFor("id:" + control, { state: "gone" });
+  }
 });
 
 test("a result count change preserves a partially scrolled row on Windows", async () => {
@@ -66,7 +80,7 @@ for (const [language, excludeHidden] of [
   ["en-US", "Exclude hidden files"],
 ] as const) {
   test("the search field exposes its native edit menu in " + language, async () => {
-    const app = await open("../../App.tsx", {
+    const app = await open("../search-window.tsx", {
       ...windowsOptions, storage: { preferences: JSON.stringify({ language }) },
     });
     await app.waitFor("id:result-row-0");
@@ -83,6 +97,24 @@ for (const [language, excludeHidden] of [
     await app.waitFor("id:scope-manage");
   });
 }
+
+test("the search window routes file commands to the selected directory", async () => {
+  const app = await open("../search-window.tsx", {
+    ...windowsOptions,
+    storage: { preferences: JSON.stringify({ language: "zh-CN" }) },
+  });
+  await app.waitFor("id:result-row-0");
+  await app.press("id:result-row-0");
+  expect(app.storage().fileCommands).toBeUndefined();
+  for (const key of ["Enter", "ctrl+enter", "alt+enter"]) await app.keyboard.press(key);
+  const path = "C:\\Workspace\\Cairn";
+  await app.waitUntil(() => !!app.storage().fileCommands && JSON.parse(app.storage().fileCommands).length >= 3);
+  expect(JSON.parse(app.storage().fileCommands)).toEqual([
+    { name: "open", data: { path, language: "zh-CN" } },
+    { name: "reveal", data: path },
+    { name: "properties", data: path },
+  ]);
+});
 
 test("the folder toolbar restores text selection on keyboard return", async () => {
   const app = await open("../management-dialogs.tsx", { ...windowsOptions, clock: {} });

@@ -4,8 +4,7 @@ import type { MenuItem } from "nsh/desktop";
 import { Locale, Shell, type SearchRow } from "cairn-native";
 import type { ResultTargets, SearchTab } from "./search-tab";
 import type { Label } from "./window-chrome";
-
-export const resultPath = (row: SearchRow) => row.path + (/[\\/]$/.test(row.path) ? "" : "\\") + row.name;
+import { resultPath, fileActionFailed, type FileCommands } from "./file-actions";
 
 const MAX_REVEAL_TARGETS = 8;
 
@@ -22,6 +21,7 @@ export function revealTargets(rows: SearchRow[]): SearchRow[] {
 }
 
 export type ResultActions = {
+  files: FileCommands;
   toasts: ToastSink;
   rename: (row: SearchRow) => void;
   confirm: (request: Confirmation) => void;
@@ -29,11 +29,6 @@ export type ResultActions = {
   blocked: () => boolean;
   revealLimit: (count: number, limit: number) => string;
 };
-
-export function fileActionFailed(toasts: ToastSink, label: Label, error: unknown) {
-  toasts.show({ id: "file-action", kind: "error", title: label("file_action_failed_title"),
-    description: error instanceof Error ? error.message : String(error) });
-}
 
 export function resultCommands(targets: ResultTargets, tab: SearchTab, label: Label, actions: ResultActions) {
   const { target: row, rows, renameTarget } = targets;
@@ -56,7 +51,7 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
       report(error instanceof Error ? error.message : String(error));
     }
   };
-  const copy = (value: (item: SearchRow) => string) => Shell.copyText(rows.map(value).join("\r\n"));
+  const copy = (value: (item: SearchRow) => string) => actions.files.copyText(rows.map(value).join("\r\n"));
   const remove = () => {
     const many = rows.length > 1;
     const description = bin
@@ -93,7 +88,7 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
       return;
     }
     actions.toasts.dismiss("reveal-limit");
-    for (const folder of folders) await Shell.reveal(resultPath(folder));
+    for (const folder of folders) await actions.files.reveal(resultPath(folder));
   };
   const searchHere = () => {
     const query = tab.location().text.replace(/(^|\s)parent:(?:"[^"]*(?:"|$)|[^\s]*)/i, " ").trim();
@@ -107,11 +102,11 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
     };
   }
   return {
-    open: command(row.payload === "" ? undefined : () => openResult(row, actions.language)),
+    open: command(row.payload === "" ? undefined : () => openResult(row, actions)),
     rename: command(!bin && renameTarget ? () => actions.rename(renameTarget) : undefined),
     reveal: command(bin ? undefined : reveal),
     searchHere: command(bin ? undefined : searchHere),
-    properties: command(bin ? undefined : () => Shell.properties(path)),
+    properties: command(bin ? undefined : () => actions.files.properties(path)),
     copyPath: command(() => copy(bin ? item => item.path : resultPath)),
     copyName: command(() => copy(item => item.name)),
     remove: command(remove),
@@ -143,9 +138,9 @@ export const resultCommandBindings: Record<ResultCommand, ResultCommandBinding> 
   empty: { keys: [] },
 };
 
-export function openResult(row: SearchRow, language: string): Promise<void> | undefined {
+export function openResult(row: SearchRow, { files, language }: Pick<ResultActions, "files" | "language">): Promise<void> | undefined {
   if (row.payload === "") return undefined;
-  return Shell.open(row.payload ?? resultPath(row), language);
+  return files.open(row.payload ?? resultPath(row), language);
 }
 
 export function resultMenu(targets: ResultTargets, tab: SearchTab, label: Label, actions: ResultActions): MenuItem[] {
