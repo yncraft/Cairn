@@ -1,11 +1,13 @@
 import { appInfo, batch, cleanup, computed, effect, keymap, signal, untracked, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
-import { Application, currentWindow, Menu as DesktopMenu, Window } from "nsh/desktop";
+import { Application, currentWindow, Window } from "nsh/desktop";
 import type { FileCommands } from "./file-actions";
 import { MatchToggle } from "./match-toggle";
 import { IndexClient, Locale, UpdateClient, type Source } from "cairn-native";
 import { AppWindow, FileArchive, FileAudio, FileImage, FileText, FileVideo, Folder, LayoutGrid, Recycle, RefreshCw, X } from "../lib/icons";
 import { IconButton } from "../components/ui/button";
 import { ShortcutHint } from "../components/shortcut-hint";
+import { CommandMenu, createCommandMenu } from "../components/command-menu";
+import { searchInputMenu } from "./search-input-menu";
 import { ToolbarInput } from "../components/toolbar-input";
 import { createRecycleSelection } from "./recycle-selection";
 import { createToasts, Toaster } from "../components/ui/toast";
@@ -172,7 +174,10 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
     active().navigate({ category: categories[(index + 1) % categories.length] });
   }
   const inBin = () => active().location().category === "bin";
-  const searchBlocked = () => dialog() != null || brandMenu() || sourceMenu() || input.composing();
+  const editMenu = createCommandMenu(() => [active(), inBin(), locale(), visible()]);
+  const focusField = () => searchInput?.focus();
+  let selectedText = false;
+  const searchBlocked = () => dialog() != null || brandMenu() || sourceMenu() || editMenu() != null || input.composing();
   const suspended = () => searchBlocked() || tableModes.busy();
   const shortcuts: [string, () => void][] = [
     ["ctrl+t", () => add()], ["ctrl+w", () => close(active().id)], ["ctrl+tab", () => cycle(1)], ["ctrl+\\", toggleSidebar],
@@ -294,16 +299,13 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
             style={{ height: metrics().row - 2, fontSize: metrics().input }}
             onFocus={input.focus} onBlur={input.blur}
             onCompositionChange={({ composing }) => input.composition(composing)}
+            onSelectionChange={({ start, end }) => { selectedText = start !== end; }}
             onContextMenu={event => {
-              const tab = active();
-              void DesktopMenu.popup([
-                { role: "undo", label: label("query_undo") }, { role: "redo", label: label("query_redo") }, { type: "separator" },
-                { role: "cut", label: label("query_cut") }, { role: "copy", label: label("query_copy") },
-                { role: "paste", label: label("query_paste") }, { role: "selectAll", label: label("edit_select_all") }, { type: "separator" },
-                !inBin() && { label: label("toggle_exclude_hidden_label"), checked: preferences.search().excludeHidden, onSelect: () => preferences.toggle("excludeHidden") },
-                !inBin() && { label: label("toggle_exclude_system_label"), checked: preferences.search().excludeSystem, onSelect: () => preferences.toggle("excludeSystem") },
-                { label: label("query_clear"), onSelect: () => tab.navigate({ text: "", source: null }) },
-              ], event.pagePosition);
+              if (input.composing()) return;
+              const items = searchInputMenu(active(), preferences, {
+                selected: selectedText, focus: focusField, perform: desktop.performEdit,
+              });
+              editMenu.set({ items, point: event.pagePosition, origin: { x: 0, y: 0 }, outer: null });
             }}
             placeholder={label(inBin() ? "recycle_bin_filter_placeholder" : "search_placeholder")}
             accessibilityLabel={label(inBin() ? "recycle_bin_filter_label" : "search_box_label")} value={active().location().text}
@@ -339,6 +341,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
       <If when={active().selectedCount() > 0}><Text class="shrink-0 px-2 text-xs text-muted-foreground" testID="selected-count"
         style={{ fontVariant: ["tabular-nums"] }}>{Locale.selectedCount(locale(), active().selectedCount())}</Text></If>
     </View>
+    <CommandMenu menu={editMenu} onCancel={focusField} />
     <If when={confirmation()}>{request => <ConfirmationPanel request={request()} cancel={label("delete_confirm_cancel")}
       busyReason={label("confirm_action_busy")} close={closeDialog} />}</If>
     <If when={management()}>{which => <ManagementPanel which={which()} label={label} close={closeDialog}

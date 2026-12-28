@@ -1,6 +1,6 @@
 import { mount } from "nsh";
-import { DesktopShell } from "cairn-native";
 import { nativeFiles } from "./src/file-actions";
+import { nativeDesktop } from "./src/desktop";
 import { mainWindow } from "./src/main-window";
 
-mount(() => mainWindow(DesktopShell, nativeFiles));
+mount(() => mainWindow(nativeDesktop, nativeFiles));

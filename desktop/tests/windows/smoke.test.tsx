@@ -79,7 +79,7 @@ for (const [language, excludeHidden] of [
   ["zh-CN", "排除隐藏文件"],
   ["en-US", "Exclude hidden files"],
 ] as const) {
-  test("the search field exposes its native edit menu in " + language, async () => {
+  test("the search field exposes its edit commands in " + language, async () => {
     const app = await open("../search-window.tsx", {
       ...windowsOptions, storage: { preferences: JSON.stringify({ language }) },
     });
@@ -87,16 +87,83 @@ for (const [language, excludeHidden] of [
     expect(app.shows("id:toast-close-hotkey")).toBe(false);
     await app.keyboard.press("x");
     expect(app.value("id:search-input")).toBe("x");
+    const option = "role:menuitemcheckbox[" + excludeHidden + "]";
     await app.rightClick("id:search-input");
-    expect(app.menu()?.map(item => item.label)).toContain(excludeHidden);
-    await app.chooseMenuItem(excludeHidden);
+    await app.waitFor(option);
+    expect(app.menu()).toBeNull();
+    expect(app.accessibility(option)?.checked).toBe("false");
+    await app.press(option);
+    await app.waitFor(option, { state: "gone" });
     await app.rightClick("id:search-input");
-    expect(app.menu()?.find(item => item.label === excludeHidden)).toMatchObject({ checked: true });
-    await app.closeMenu();
+    await app.waitFor(option);
+    expect(app.accessibility(option)?.checked).toBe("true");
+    await app.keyboard.press("Escape");
+    await app.waitFor(option, { state: "gone" });
+    expect(app.value("id:search-input")).toBe("x");
     await app.rightClick("id:scope-select");
     await app.waitFor("id:scope-manage");
   });
 }
+
+test("search editing keeps native history and selection across menu focus changes", async () => {
+  const app = await open("../search-window.tsx", {
+    ...windowsOptions, storage: { preferences: JSON.stringify({ language: "en-US" }) },
+  });
+  const field = "id:search-input";
+  await app.waitFor(field);
+  const choose = async (label: string) => {
+    const item = "role:menuitem[" + label + "]";
+    await app.rightClick(field);
+    await app.waitFor(item);
+    await app.press(item);
+    await app.waitFor(item, { state: "gone" });
+  };
+  await app.keyboard.press("x");
+  await choose("Undo");
+  expect(app.value(field)).toBe("");
+  await choose("Redo");
+  expect(app.value(field)).toBe("x");
+  await choose("Select all");
+  await app.keyboard.press("y");
+  expect(app.value(field)).toBe("y");
+  await app.keyboard.press("shift+f10");
+  await app.waitFor("role:menuitem[Undo]");
+  await app.keyboard.press("Escape");
+  await app.waitFor("role:menu", { state: "gone" });
+  await app.keyboard.press("z");
+  expect(app.value(field)).toBe("yz");
+  await choose("Clear search");
+  expect(app.value(field)).toBe("");
+});
+
+test("the search menu preserves a partial selection and routes clipboard commands to the editor", async () => {
+  const app = await open("../search-window.tsx", {
+    ...windowsOptions, host: { params: { recordEdits: true } },
+    storage: { preferences: JSON.stringify({ language: "en-US" }) },
+  });
+  const field = "id:search-input";
+  await app.waitFor(field);
+  await app.type(field, "cairn");
+  await app.rightClick(field);
+  await app.waitFor("role:menuitem[Cut]");
+  expect(app.accessibility("role:menuitem[Cut]")?.disabled).toBe(true);
+  expect(app.accessibility("role:menuitem[Copy]")?.disabled).toBe(true);
+  await app.keyboard.press("Escape");
+  await app.waitFor("role:menu", { state: "gone" });
+  await app.keyboard.press("shift+left");
+  await app.keyboard.press("shift+left");
+  for (const [label, role] of [["Copy", "copy"], ["Cut", "cut"], ["Paste", "paste"]]) {
+    const item = "role:menuitem[" + label + "]";
+    await app.rightClick(field);
+    await app.waitFor(item);
+    expect(app.enabled(item)).toBe(true);
+    await app.press(item);
+    await app.waitUntil(() => app.storage().edit === role);
+    await app.waitFor(item, { state: "gone" });
+  }
+  await app.keyboard.press("x");
+  expect(app.value(field)).toBe("caix");
+});
 
 test("the search window routes file commands to the selected directory", async () => {
   const app = await open("../search-window.tsx", {

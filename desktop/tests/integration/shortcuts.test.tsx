@@ -127,6 +127,26 @@ test("sort shortcuts, zoom presets, and layered Escape behavior", async () => {
   await app.waitUntil(() => app.window("main").state()?.visible === false);
 });
 
+test("the search menu suspends window shortcuts and omits index filters in the recycle bin", async () => {
+  const app = await openApp();
+  await app.waitFor(field);
+  await app.rightClick(field);
+  await app.waitFor("role:menuitem[撤销]");
+  for (const shortcut of ["Ctrl+Z", "Ctrl+Y", "Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+A"]) {
+    expect(app.texts()).toContain(shortcut);
+  }
+  expect(app.accessibility("role:menuitem[清空搜索]")?.disabled).toBe(true);
+  await app.keyboard.press("ctrl+t");
+  expect(app.shows("id:search-tab-2")).toBe(false);
+  await app.keyboard.press("Escape");
+  await app.waitFor("role:menu", { state: "gone" });
+  await app.press("id:category-bin");
+  await app.rightClick(field);
+  await app.waitFor("role:menuitem[全选]");
+  expect(app.shows("role:menuitemcheckbox[排除隐藏文件]")).toBe(false);
+  expect(app.shows("role:menuitemcheckbox[排除系统文件]")).toBe(false);
+});
+
 test("disabled back explains why it cannot run", async () => {
   const app = await openApp({ clock: {} });
   await app.waitFor("id:search-input");

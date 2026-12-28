@@ -14,7 +14,7 @@ import { shellLayout } from "../lib/shell-layout";
 import { fadeTiming } from "../lib/shell-motion";
 import { tooltipBubble } from "../components/ui/tooltip";
 import { DisabledHint } from "../components/ui/disabled-hint";
-import { searchChoices, zoomChoices, type WindowPreferences } from "./preferences";
+import { exclusionChoices, ignoreChoices, zoomChoices, type WindowPreferences } from "./preferences";
 
 export type Management = "folders" | "journal";
 export type SettingsPanel = Management | "about";
@@ -115,12 +115,12 @@ export function WindowChrome(props: {
           <MenuSub>
             <MenuSubTrigger testID="brand-exclude-ignore">{props.label("settings_exclude_ignore")}</MenuSubTrigger>
             <MenuSubContent>
-              <Each of={searchChoices.slice(0, 2)}>{choice =>
+              <Each of={exclusionChoices}>{choice =>
                 <MenuCheckboxItem testID={"brand-" + choice()[0]} closeOnSelect={false} checked={settings.search()[choice()[0]]}
                   onSelect={() => settings.toggle(choice()[0])}>{props.label(choice()[1])}</MenuCheckboxItem>
               }</Each>
               <MenuSeparator />
-              <Each of={searchChoices.slice(2)}>{choice =>
+              <Each of={ignoreChoices}>{choice =>
                 <MenuCheckboxItem testID={"brand-" + choice()[0]} closeOnSelect={false} checked={settings.search()[choice()[0]]}
                   onSelect={() => settings.toggle(choice()[0])}>{props.label(choice()[1])}</MenuCheckboxItem>
               }</Each>

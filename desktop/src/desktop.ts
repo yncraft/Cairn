@@ -1,6 +1,7 @@
 import { cleanup, effect, signal, untracked } from "nsh";
-import { Application, currentWindow } from "nsh/desktop";
+import { Application, currentWindow, Menu } from "nsh/desktop";
 import { DesktopShell, type DesktopCommand, type Launch } from "cairn-native";
+import type { EditRole } from "./search-input-menu";
 import type { WindowPreferences } from "./preferences";
 
 type WindowActions = {
@@ -16,10 +17,19 @@ type WindowActions = {
 
 type Request = DesktopCommand | Launch;
 
-export type DesktopIntegration = Pick<typeof DesktopShell, "registerHotkey" | "installTray">;
+export type DesktopIntegration = Pick<typeof DesktopShell, "launch" | "registerHotkey" | "installTray"> & {
+  performEdit(role: EditRole): void;
+};
+
+export const nativeDesktop: DesktopIntegration = {
+  launch: DesktopShell.launch,
+  registerHotkey: DesktopShell.registerHotkey,
+  installTray: DesktopShell.installTray,
+  performEdit: role => Menu.perform(role),
+};
 
 export function createDesktop(settings: WindowPreferences, integration: DesktopIntegration) {
-  const startup = DesktopShell.launch();
+  const startup = integration.launch();
   const opening = signal<Launch | null>(startup.hidden ? null : startup);
   const pending: Request[] = [];
   let deliver: ((request: Request) => void) | undefined;
@@ -34,7 +44,7 @@ export function createDesktop(settings: WindowPreferences, integration: DesktopI
     if (request !== "hotkeyUnavailable" && !opening()) opening.set(startup);
   }
   cleanup(Application.on("secondInstance", ({ args }) => {
-    const plan = DesktopShell.launch(args);
+    const plan = integration.launch(args);
     if (!plan.hidden) dispatch(plan);
   }));
   integration.registerHotkey(dispatch);
@@ -51,7 +61,7 @@ export function createDesktop(settings: WindowPreferences, integration: DesktopI
       cleanup(() => { deliver = undefined; });
     });
   }
-  return { opening, attach };
+  return { opening, attach, performEdit: integration.performEdit };
 }
 
 function bindWindow(settings: WindowPreferences, actions: WindowActions) {
