@@ -1,4 +1,4 @@
-import { batch, signal } from "nsh";
+import { batch, computed, signal } from "nsh";
 import { RecycleBin, SearchClient, Shell, type QueryNotice, type SearchOptions, type SearchRow } from "cairn-native";
 import { defaultSearch, defaultSort, type Column, type SearchPreferences, type SortKey, type WindowPreferences } from "./preferences";
 import { binRows, RemainingRows, SearchRows, type ResultRows } from "./search-rows";
@@ -93,6 +93,8 @@ export class SearchTab {
   readonly id = String(++nextId);
   private history: Location[] = [{ text: "", category: "all", source: null }];
   readonly location = signal<Location>(this.history[0]);
+  readonly category = computed(() => this.location().category);
+  readonly isBin = computed(() => this.category() === "bin");
   readonly flags = signal<Record<MatchFlag, boolean>>({
     caseSensitive: false, wholeWords: false, matchPath: false, regex: false, pinyin: false,
   });
@@ -100,7 +102,7 @@ export class SearchTab {
   private settingsRevision = 0;
   private readonly indexedSort = signal(defaultSort);
   private readonly binSort = signal(defaultBinSort);
-  private sortState() { return this.location().category === "bin" ? this.binSort : this.indexedSort; }
+  private sortState() { return this.isBin() ? this.binSort : this.indexedSort; }
   sort() { return this.sortState()(); }
   readonly result = signal<ResultRows | ResultNotice | UnloadedViewport | undefined>();
   private readonly resultListeners = new Set<(result: ResultRows | ResultNotice) => void>();
@@ -148,7 +150,7 @@ export class SearchTab {
   }
 
   categoryLabel() {
-    return this.location().category === "bin" ? "sidebar_recycle_bin" : "filter_" + this.location().category;
+    return this.isBin() ? "sidebar_recycle_bin" : "filter_" + this.category();
   }
 
   constructor(private client = new SearchClient(), private preferences?: WindowPreferences, initial?: TabSnapshot | string) {
@@ -221,8 +223,7 @@ export class SearchTab {
     const next = { ...current, ...change };
     if (next.category === current.category && next.text === current.text && next.source === current.source) return false;
     this.history = [...this.history.slice(0, this.historyIndex() + 1), next].slice(-50);
-    this.historyLength.set(this.history.length);
-    this.go(this.history.length - 1);
+    this.go(this.history.length - 1, this.history.length);
     return true;
   }
 
@@ -233,16 +234,17 @@ export class SearchTab {
   }
 
   canBack() { return this.historyIndex() > 0; }
-  canForward() { return this.location().category !== "bin" && this.historyIndex() + 1 < this.historyLength(); }
+  canForward() { return !this.isBin() && this.historyIndex() + 1 < this.historyLength(); }
   back() { if (this.canBack()) this.go(this.historyIndex() - 1); }
   forward() { if (this.canForward()) this.go(this.historyIndex() + 1); }
 
-  private go(index: number) {
+  private go(index: number, length?: number) {
     if (index < 0 || index >= this.history.length) return;
     const next = this.history[index];
     const changedListing = (this.location().category === "bin") !== (next.category === "bin");
     const previous = this.rows();
     batch(() => {
+      if (length !== undefined) this.historyLength.set(length);
       this.historyIndex.set(index);
       this.scrollOffset = { x: 0, y: 0 };
       this.firstVisibleRow = 0;

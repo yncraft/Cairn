@@ -76,7 +76,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   const layouts = { index: new ResultColumns(true, preferences), bin: new ResultColumns() };
   const tableKey = computed(() => {
     const tab = active();
-    return tab.id + "/" + (tab.location().category === "bin" ? "bin" : "index") + "/" + locale();
+    return tab.id + "/" + (tab.isBin() ? "bin" : "index") + "/" + locale();
   });
   const tableAwaiting = computed(() => active().awaitingViewport());
   const tableModes = createTableModes(() => tableKey() + "/" + tableAwaiting());
@@ -176,11 +176,16 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
     const index = current === "bin" ? -1 : categories.indexOf(current);
     active().navigate({ category: categories[(index + 1) % categories.length] });
   }
-  const inBin = () => active().location().category === "bin";
+  const category = computed(() => active().category());
+  const inBin = computed(() => active().isBin());
+  const source = computed(() => active().location().source);
+  const queryText = computed(() => active().location().text);
+  const hasQuery = computed(() => queryText().length > 0);
+  const visibleSwitches = computed(() => (inBin() ? [] : switches));
   const editMenu = createCommandMenu(() => [active(), inBin(), locale(), visible()]);
   let editMenuRequest = 0;
   const focusField = () => searchInput?.focus();
-  const selectionScope = computed(() => `${active().id}\0${active().location().text}`);
+  const selectionScope = computed(() => `${active().id}\0${queryText()}`);
   const selectedText = linkedSignal(() => { selectionScope(); return false; });
   const searchBlocked = computed(() => dialog() != null || desktop.tray() != null || brandMenu() || sourceMenu() || editMenu() != null || input.composing());
   const suspended = computed(() => searchBlocked() || tableModes.busy());
@@ -272,10 +277,11 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   first.reload();
   cleanup(() => { mounted = false; for (const tab of tabs()) tab.close(); index.dispose(); });
   const tables = computed(() => {
-    const tab = active();
-    const kind = tab.location().category === "bin" ? "bin" : "index";
-    const language = locale();
-    return [{ key: tab.id + "/" + kind + "/" + language, tab, layout: layouts[kind], language }];
+    const key = tableKey();
+    const tab = untracked(active);
+    const kind = untracked(inBin) ? "bin" : "index";
+    const language = untracked(locale);
+    return [{ key, tab, layout: layouts[kind], language }];
   });
   const count = computed(() => active().rows()?.current().length);
   return <View testID="search-window" class="flex-1 bg-background" onTouchStart={() => active().clearSelection()}>
@@ -293,9 +299,9 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
         <View class="justify-center px-2" style={{ height: metrics().row }}>
           <Text class="text-muted-foreground" style={{ fontSize: metrics().label }}>{label("sidebar_locations")}</Text>
         </View>
-        <Each of={categories}>{category =>
-          <LocationButton metrics={metrics()} selected={active().location().category === category()} label={label("filter_" + category())}
-            icon={categoryIcons[category()]} testID={"category-" + category()} onPress={() => active().selectCategory(category())} />}</Each>
+        <Each of={categories}>{item =>
+          <LocationButton metrics={metrics()} selected={category() === item()} label={label("filter_" + item())}
+            icon={categoryIcons[item()]} testID={"category-" + item()} onPress={() => active().selectCategory(item())} />}</Each>
         <LocationButton metrics={metrics()} selected={inBin()} label={label("sidebar_recycle_bin")} icon={Recycle}
           testID="category-bin" onPress={() => active().selectCategory("bin")} />
       </View></View>
@@ -303,8 +309,8 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
         marginRight: shellLayout.panelInset, borderTopLeftRadius: tabStrip.panelCorner() }}>
         <View focusable={false} class="flex-row items-center gap-1 pr-1 mx-1 mt-1 rounded border bg-card"
           style={{ height: metrics().row, borderColor: colors.input, paddingLeft: shellLayout.searchFieldPaddingLeft }}>
-          <SourceScopeMenu open={sourceMenu()} onOpenChange={open => sourceMenu.set(open)} sources={sources()} selected={active().location().source} label={label} refresh={refreshSources}
-            select={source => active().navigate({ source })} manage={origin => showDialog("folders", origin)} />
+          <SourceScopeMenu open={sourceMenu()} onOpenChange={open => sourceMenu.set(open)} sources={sources()} selected={source()} label={label} refresh={refreshSources}
+            select={next => active().navigate({ source: next })} manage={origin => showDialog("folders", origin)} />
           <ToolbarInput ref={node => { searchInput = node; }} autoFocus testID="search-input"
             style={{ height: metrics().row - 2, fontSize: metrics().input }}
             onFocus={input.focus} onBlur={input.blur}
@@ -328,16 +334,16 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
               editMenu.set({ items, width: shellLayout.menuWidth.search, point, origin: { x: 0, y: 0 }, outer: null });
             }}
             placeholder={label(inBin() ? "recycle_bin_filter_placeholder" : "search_placeholder")}
-            accessibilityLabel={label(inBin() ? "recycle_bin_filter_label" : "search_box_label")} value={active().location().text}
+            accessibilityLabel={label(inBin() ? "recycle_bin_filter_label" : "search_box_label")} value={queryText()}
             onChange={event => active().edit(event.value)} />
-          <If when={!active().location().text && input.blurred() && !suspended()}>
+          <If when={!hasQuery() && input.blurred() && !suspended()}>
             <View class="shrink-0 px-1"><ShortcutHint testID="search-shortcut" chord="Ctrl+F" enabled ink={colors.foreground} /></View>
           </If>
-          <If when={active().location().text}>
+          <If when={hasQuery()}>
             <IconButton {...shellLayout.queryIconButton} icon={X} size="sm" accessibilityLabel={label("query_clear")} onPress={() => active().edit("")} />
           </If>
           <If when={!inBin()}><View class="bg-border" style={{ width: 1, height: space.section }} /></If>
-          <Each of={inBin() ? [] : switches}>{item => {
+          <Each of={visibleSwitches()}>{item => {
             const name = () => label("toggle_" + item().key + "_label");
             return <MatchToggle testID={"match-" + item().key} selected={active().flags()[item().flag]}
               label={name()} shortcut={item().shortcut} text={item().text || label("toggle_pinyin_glyph")}

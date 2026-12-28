@@ -3,7 +3,7 @@ import { expect, test } from "nsh/test";
 import { createDesktop } from "../../src/desktop";
 import { createSearchInputMode } from "../../src/search-input-mode";
 import { searchInputMenu } from "../../src/search-input-menu";
-import type { SearchTab } from "../../src/search-tab";
+import { SearchTab } from "../../src/search-tab";
 
 test("exiting from the tray disposes its icon without opening a hidden main window", async () => {
   const preferences = { closeAction: () => "tray" as const, error: signal("") };
@@ -77,4 +77,36 @@ test("search selection survives category navigation without clearing when query 
   selected.set(true);
   active.set({ id: "2", location: signal({ category: "doc", text: "q", source: null }) });
   expect(selected()).toBe(false);
+});
+
+test("editing query text does not invalidate category, bin mode, sort, or forward state", () => {
+  const client = {
+    search: async () => ({
+      session: 1, totalCount: 0, totalSize: 0, page: [], pageStart: 0,
+      degraded: false, queryMs: 0, excessContentTerms: false,
+    }),
+    fetchPage: async () => [],
+    cancel: () => {},
+    dispose: () => {},
+  };
+  const tab = new SearchTab(client as unknown as ConstructorParameters<typeof SearchTab>[0]);
+  let runs = 0;
+  effect(() => {
+    tab.category();
+    tab.isBin();
+    tab.sort();
+    tab.canForward();
+    runs++;
+  });
+  expect(runs).toBe(1);
+
+  for (const text of ["c", "ca", "cai", "cair", "cairn"]) tab.edit(text);
+  expect(tab.location().text).toBe("cairn");
+  expect(runs).toBe(1);
+
+  tab.navigate({ category: "bin" });
+  expect(tab.isBin()).toBe(true);
+  expect(runs).toBe(2);
+
+  tab.close();
 });

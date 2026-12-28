@@ -105,7 +105,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
   });
   const range = signal({ start: tab.firstVisibleRow, end: tab.firstVisibleRow + 40 });
   const { editing, contextMenu } = props.modes;
-  const isBin = () => props.tab.location().category === "bin";
+  const isBin = computed(() => props.tab.isBin());
   const title = (key: Column) => props.label("col_" + (isBin() && key === "path" ? "original_location" :
     isBin() && key === "modified" ? "deleted" : key));
   let table: DataTableRef | undefined;
