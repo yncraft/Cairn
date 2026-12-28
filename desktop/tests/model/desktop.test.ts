@@ -1,6 +1,9 @@
-import { signal } from "nsh";
+import { effect, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import { createDesktop } from "../../src/desktop";
+import { createSearchInputMode } from "../../src/search-input-mode";
+import { searchInputMenu } from "../../src/search-input-menu";
+import type { SearchTab } from "../../src/search-tab";
 
 test("exiting from the tray disposes its icon without opening a hidden main window", async () => {
   const preferences = { closeAction: () => "tray" as const, error: signal("") };
@@ -20,4 +23,39 @@ test("exiting from the tray disposes its icon without opening a hidden main wind
   expect(desktop.opening()).toBeNull();
   desktop.dispatch("exit");
   expect(disposed).toBe(1);
+});
+
+test("search input focus changes do not re-trigger composition-gated shortcut effects", () => {
+  let runs = 0;
+  const input = createSearchInputMode();
+  effect(() => {
+    input.composing();
+    runs++;
+  });
+  expect(runs).toBe(1);
+  input.focus();
+  input.blur();
+  input.focus();
+  expect(runs).toBe(1);
+  input.composition(true);
+  expect(runs).toBe(2);
+  input.composition(false);
+  expect(runs).toBe(3);
+});
+
+test("searchInputMenu cut and copy stay reactive to late selection updates", () => {
+  const selected = signal(false);
+  const location: SearchTab["location"] = signal({ category: "all", text: "cairn", source: null });
+  const items = searchInputMenu(
+    { location, navigate() { return true; } },
+    { label: key => key, search: () => ({ excludeHidden: false, excludeSystem: false, ignorePunctuation: false, ignoreWhitespace: false, ignoreDiacritics: false }), toggle() {} },
+    { selected, canPaste: () => true, focus() {}, perform() {} },
+  );
+  const cut = items.find(item => "label" in item && item.label === "query_cut");
+  const copy = items.find(item => "label" in item && item.label === "query_copy");
+  expect(cut && "disabled" in cut && cut.disabled).toBe(true);
+  expect(copy && "disabled" in copy && copy.disabled).toBe(true);
+  selected.set(true);
+  expect(cut && "disabled" in cut && cut.disabled).toBe(false);
+  expect(copy && "disabled" in copy && copy.disabled).toBe(false);
 });

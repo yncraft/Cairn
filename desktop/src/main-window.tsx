@@ -181,8 +181,8 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   let editMenuRequest = 0;
   const focusField = () => searchInput?.focus();
   const selectedText = linkedSignal(() => { active().location().text; return false; });
-  const searchBlocked = () => dialog() != null || desktop.tray() != null || brandMenu() || sourceMenu() || editMenu() != null || input.composing();
-  const suspended = () => searchBlocked() || tableModes.busy();
+  const searchBlocked = computed(() => dialog() != null || desktop.tray() != null || brandMenu() || sourceMenu() || editMenu() != null || input.composing());
+  const suspended = computed(() => searchBlocked() || tableModes.busy());
   const shortcuts: [string, () => void][] = [
     ["ctrl+t", () => add()], ["ctrl+w", () => close(active().id)], ["ctrl+tab", () => cycle(1)], ["ctrl+\\", toggleSidebar],
     ["ctrl+shift+t", () => {
@@ -205,12 +205,14 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
     if (!inBin() && column !== "ext" && layouts.index.hidden().includes(column)) layouts.index.toggle(column);
     active().order(column);
   }]));
+  const shortcutsActive = computed(() => visible() && !suspended());
   effect(() => {
-    if (!visible() || suspended()) return;
+    if (!shortcutsActive()) return;
     cleanup(keymap.bind(Object.fromEntries(shortcuts), { when: "always" }));
   });
+  const escapeActive = computed(() => shortcutsActive() && !toasts.shown().some(entry => entry.status !== "ending"));
   effect(() => {
-    if (!visible() || suspended() || toasts.shown().some(entry => entry.status !== "ending")) return;
+    if (!escapeActive()) return;
     cleanup(keymap.bind("escape", () => {
       if (active().escape() === "hide") win.hide();
       else searchInput?.focus();
