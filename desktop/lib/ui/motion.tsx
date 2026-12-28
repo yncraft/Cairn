@@ -1,6 +1,6 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
-import type { JSX, StyleProp, TextProps, TextStyle, ViewStyle } from "nsh";
+import type { StyleProp, TextProps, TextStyle, ViewStyle } from "nsh";
 import {
   cleanup,
   createAnimatedValue,
@@ -12,7 +12,6 @@ import {
   split,
   Text,
   untracked,
-  View,
 } from "nsh";
 
 import {
@@ -178,54 +177,19 @@ export function compactSinkClass(state: "active" | "group-active" = "active"): s
   return `${state}:scale-[${press.compactScale}]`;
 }
 
-export function createRejectShake(tick: () => number | undefined): {
-  style: () => ViewStyle | null;
-  playing: () => boolean;
-  plays: () => number;
-} {
+export function createRejectShake() {
   const offset = createAnimatedValue(0);
-  const shaking = signal(false);
-  const played = signal(0);
-  let seen: number | undefined;
-  let ready = false;
-  let generation = 0;
-  const weights = [0.1, 0.2, 0.2, 0.2, 0.2, 0.1] as const;
-  async function run(gen: number) {
-    const timing = themeMotion.shake;
-    const current = (await offset.stop()).value;
-    if (gen !== generation) return;
-    const targets = current > 0 ? [8, -8, 8, -8, 4, 0] : [-8, 8, -8, 8, -4, 0];
-    for (let i = 0; i < targets.length; i++) {
-      const result = await animateValue(offset, targets[i], {
-        duration: timing.duration * weights[i],
-        timingFunction: timing.timingFunction,
-      });
-      if (!result.finished || gen !== generation) return;
-    }
-    if (gen === generation) shaking.set(false);
-  }
-  effect(() => {
-    const next = tick();
-    if (!ready) {
-      ready = true;
-      seen = next;
-      return;
-    }
-    if (next === undefined || next === seen) {
-      seen = next;
-      return;
-    }
-    seen = next;
-    if (reduceMotion()) return;
-    const current = ++generation;
-    shaking.set(true);
-    played.update((count) => count + 1);
-    void run(current);
-  });
+  cleanup(() => { void offset.stop(); });
   return {
-    style: () => (shaking() ? { transform: [{ translateX: offset }] } : null),
-    playing: () => shaking(),
-    plays: () => played(),
+    style: { transform: [{ translateX: offset }] } satisfies ViewStyle,
+    play() {
+      if (reduceMotion()) return;
+      const timing = themeMotion.shake;
+      void offset.keyframes(
+        [{ offset: 0.2, value: -2 }, { offset: 0.6, value: 2 }, -1, 0],
+        { duration: timing.duration, easing: timing.timingFunction },
+      );
+    },
   };
 }
 
@@ -279,83 +243,6 @@ export function Roll(
     >
       {props.children}
     </Text>
-  );
-}
-
-export function Swap(props: {
-  value: string | number | boolean | null;
-  items: Readonly<Record<string, JSX.Element | null>>;
-  timing?: Timing;
-  fromScale?: number;
-  style?: StyleProp<ViewStyle>;
-  testID?: string;
-}) {
-  const key = () => (props.value === null ? "null" : String(props.value));
-  const timing = props.timing ?? themeMotion.fast;
-  const progress = createAnimatedValue(1);
-  const shown = signal(key());
-  const outgoing = signal<string | undefined>(undefined);
-  let seen = key();
-  let active = false;
-  let generation = 0;
-  cleanup(() => {
-    void progress.stop();
-  });
-  effect(() => {
-    const next = key();
-    if (next === seen) return;
-    const previous = shown();
-    seen = next;
-    if (next === previous) return;
-    if (terminal || reduceMotion()) {
-      generation++;
-      active = false;
-      progress.set(1);
-      outgoing.set(undefined);
-      shown.set(next);
-      return;
-    }
-    if (!active) progress.set(0);
-    active = true;
-    outgoing.set(previous);
-    shown.set(next);
-    const mine = ++generation;
-    void animateValue(progress, 1, timing).then((result) => {
-      if (mine === generation && result.finished) {
-        active = false;
-        outgoing.set(undefined);
-      }
-    });
-  });
-  const dip = props.fromScale ?? motionScale.swap;
-  const outOpacity = progress.interpolate({ inputRange: [0, 1], outputRange: [1, 0] });
-  const inOpacity = progress;
-  const outScale = progress.interpolate({ inputRange: [0, 1], outputRange: [1, dip] });
-  const inScale = progress.interpolate({ inputRange: [0, 1], outputRange: [dip, 1] });
-  const layer: ViewStyle = { gridColumnStart: 1, gridRowStart: 1 };
-  return (
-    <View
-      testID={props.testID}
-      style={[
-        { display: "grid", alignItems: "center", justifyContent: "center" },
-        props.style ?? null,
-      ]}
-    >
-      <If when={outgoing() !== undefined}>
-        <View
-          testID={props.testID ? `${props.testID}-out` : undefined}
-          style={[{ ...layer, opacity: outOpacity, transform: [{ scale: outScale }] }]}
-        >
-          {() => (outgoing() === undefined ? null : (props.items[outgoing()!] ?? null))}
-        </View>
-      </If>
-      <View
-        testID={props.testID ? `${props.testID}-in` : undefined}
-        style={[{ ...layer, opacity: inOpacity, transform: [{ scale: inScale }] }]}
-      >
-        {() => props.items[key()] ?? null}
-      </View>
-    </View>
   );
 }
 

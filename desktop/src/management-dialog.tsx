@@ -367,7 +367,7 @@ function IndexJournal(props: DialogProps) {
         onChange={({ checked }) => void setRecording(checked)}
         class="flex-row items-center rounded disabled:opacity-50"
         style={{ height: shellLayout.rowHeight, paddingHorizontal: toolbarGap, gap: toolbarGap }}
-        hoverStyle={feedback.hoverStyle()} focusVisibleStyle={feedback.hoverStyle()} activeStyle={feedback.press("ghost").activeStyle}
+        hoverStyle={feedback.hoverStyle()} focusVisibleStyle={feedback.hoverStyle()} activeStyle={feedback.pressStyle("ghost")}
         accessibilityHint={recording() ? props.label("journal_dialog_disable_hint") : undefined}
         tooltip={recording() ? tooltipBubble(props.label("journal_dialog_disable_hint")) : undefined}
         indicatorClass="items-center justify-center rounded border border-ring"

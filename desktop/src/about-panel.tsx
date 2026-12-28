@@ -82,7 +82,7 @@ function VersionLine(props: AboutProps) {
     return version;
   };
   return <View testID="version-line" class="flex-row items-center gap-1 min-w-0 rounded"
-    focusable={!!hint()} focusVisibleStyle={feedback.hoverStyle()}
+    focusable={!!hint()} focusVisibleStyle={feedback.focusRing()}
     tooltip={<TooltipContent disabled={!hint()} side="bottom" style={{ maxWidth: panelLayout.width - 2 * panelLayout.padding }}>
       <Text style={{ ...numericText, flexShrink: 1 }}>{hint()}</Text>
     </TooltipContent>}>
@@ -158,7 +158,7 @@ function UpdateControl(props: AboutProps & { buttonRef: (node: ViewRef) => void 
       : tooltipBubble(name())}>
     <IconButton ref={props.buttonRef} variant="ghost" size="sm" {...control}
       testID={buttonTestID()}
-      pending={!!busy() && !downloading()}
+      pending={!!busy() && !downloading()} acknowledge={false}
       accessibilityLabel={name()}
       role={downloading() ? "progressbar" : undefined}
       accessibilityValue={downloading() ? value() : undefined}

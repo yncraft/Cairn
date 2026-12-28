@@ -34,6 +34,7 @@ import {
   popupTriggerButton,
 } from "./button";
 import { fillInkClass } from "../../lib/ui/feedback";
+import { withoutPressTransform } from "../../lib/ui/press-stretch";
 import { ChevronLeft, ChevronRight, Icon, type IconSource } from "../../lib/ui/icons";
 import { layerMaterial } from "../../lib/ui/layer";
 import { joinClass, lookClasses, tintClass, weightClass } from "../../lib/ui/look";
@@ -720,8 +721,10 @@ const ROW_GAP = 8;
 const markRoom = () => menuItemSize.icon + ROW_GAP;
 
 const menuPressed = (): ViewStyle => {
-  if (feedback.pressOverlay > 0) return feedback.press("surface").activeStyle;
-  return feedback.press("ghost", { ink: "foreground" }).activeStyle;
+  const pressed = feedback.pressOverlay > 0
+    ? feedback.pressStyle("surface")
+    : feedback.pressStyle("ghost", { ink: "foreground" });
+  return withoutPressTransform(pressed) ?? pressed;
 };
 
 const submenuChevron = pointer ? 12 : 14;

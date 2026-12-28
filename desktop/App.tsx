@@ -320,7 +320,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
               class="items-center justify-center rounded"
               focusVisibleStyle={selected() ? feedback.focusRing({ ink: colors.primaryForeground }) : feedback.hoverStyle()}
               style={{ width: metrics().row, height: metrics().control, borderWidth: 1, borderColor: "transparent" }} hoverStyle={selected() ? undefined : feedback.hoverStyle()}
-              activeStyle={selected() ? undefined : feedback.press("ghost").activeStyle}
+              activeStyle={selected() ? undefined : feedback.pressStyle("ghost")}
               selectedStyle={{ backgroundColor: colors.primary }}>
               <Text style={{ fontSize: metrics().label, color: selected() ? colors.primaryForeground : colors.mutedForeground }}>
                 {item().text || label("toggle_pinyin_glyph")}</Text>

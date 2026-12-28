@@ -1,11 +1,10 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
+import { space } from "../../lib/ui/spacing";
 import type { JSX, TextStyle, ViewStyle } from "nsh";
 import {
   cleanup,
   computed,
-  createAnimatedValue,
-  effect,
   reduceMotion,
   signal,
   split,
@@ -16,7 +15,6 @@ import { Button as BaseButton, type ButtonProps as BaseButtonProps } from "nsh/b
 
 import {
   alpha,
-  animate,
   buttonCorner,
   colors,
   control,
@@ -36,17 +34,17 @@ import type { AnyColorKey } from "../../lib/ui/theme";
 import { disabledFaceClass } from "../../lib/ui/feedback";
 import { Icon, IconLabel, type IconSource } from "../../lib/ui/icons";
 import { inkClass, joinClass, lookClasses, tintClass, weightClass } from "../../lib/ui/look";
-import { buttonStateTransition, motionScale, Swap } from "../../lib/ui/motion";
+import { buttonStateTransition } from "../../lib/ui/motion";
+import { usePendingAck } from "../../lib/ui/pending-ack";
+import { createPressScale } from "../../lib/ui/press-scale";
 import {
   type PressStretchLook,
   PressStretchContent,
   pressStretch,
   pressStretchControl,
-  pressStretchOwnsPress,
-  withoutPressTransform,
 } from "../../lib/ui/press-stretch";
 import { AsText, type Live, pointer, read } from "../../lib/ui/utils";
-import { Spinner } from "./spinner";
+import { ActionMark } from "./action-mark";
 
 export type ButtonProps = Omit<
   BaseButtonProps,
@@ -57,6 +55,9 @@ export type ButtonProps = Omit<
   size?: ButtonSize;
   icon?: IconSource;
   pending?: boolean;
+  pendingFailed?: boolean;
+  acknowledge?: boolean;
+  pressScale?: boolean;
   children?: string | JSX.Element;
 };
 
@@ -67,61 +68,67 @@ export function Button(props: ButtonProps) {
     "size",
     "icon",
     "pending",
+    "pendingFailed",
+    "acknowledge",
+    "pressScale",
     "children",
     "onPress",
     "onPressDown",
     "onPressUp",
+    "onLayout",
   ]);
   const variant = () => props.variant ?? "default";
   const trigger = props.expanded != null;
   const isOpen = () => trigger && Boolean(props.expanded);
   const pressing = signal(false);
-  const tracker = usePressTracker();
-  const pending = () => props.pending ?? tracker.active();
+  const ack = useButtonAction(props);
+  const busy = ack.busy;
   const stretch = pressStretch();
+  const sink = createPressScale({
+    enabled: () => !stretch.on && props.pressScale !== false,
+  });
   const options: ButtonLookOptions = {
     size: () => props.size,
     disabled: () => props.disabled,
-    pending,
+    pending: busy,
     pressed: pressing,
     expanded: () => isOpen(),
   };
   const look = buttonLook(variant, options);
   const glyph = buttonGlyph(variant, options);
-  const grow = growOn(() => (pending() ? "pending" : props.icon));
-  const hidden = (): ViewStyle | undefined => (pending() ? { opacity: 0 } : undefined);
   const hasIcon = () => !!props.icon && !terminal;
+  const label = () => {
+    const child = props.children;
+    return typeof child === "string" ? child : undefined;
+  };
   const content = (
-    <>
+    <ButtonContent action={ack} glyph={glyph} layout={label() ? { ...BUTTON_CONTENT, ...sink.labelStyle } : BUTTON_CONTENT}>
       <If when={hasIcon()}>
-        <Swap
-          value={pending() ? "pending" : "idle"}
-          items={{
-            idle: <Icon icon={props.icon!} {...glyph} class={tintClass(props.class)} />,
-            pending: <Spinner diameter={glyph.size} tint={glyph.tint} />,
-          }}
-        />
+        <Icon icon={props.icon!} {...glyph} class={tintClass(props.class)} />
       </If>
-      <AsText style={[buttonLabel(options), hidden()]}>{props.children}</AsText>
-      <If when={pending() && !hasIcon()}>
-        <View style={BUTTON_INDICATOR}>
-          <View style={grow}>
-            <Spinner diameter={glyph.size} tint={glyph.tint} />
-          </View>
-        </View>
-      </If>
-    </>
+      <AsText style={buttonLabel(options)}>{props.children}</AsText>
+    </ButtonContent>
   );
   return (
     <BaseButton
       {...rest}
       {...pressStretchControl(stretch, props, look, {
-        pressable: () => !pending(),
-        pressing: (on) => pressing.set(on),
+        pressable: () => !busy(),
+        pressing: (on) => {
+          pressing.set(on);
+          if (on) sink.down();
+          else sink.up();
+        },
       })}
       class={joinClass(look.class, props.class)}
-      busy={pending()}
-      onPress={() => !pending() && tracker.run(props.onPress)}
+      busy={busy()}
+      accessibilityLabel={props.accessibilityLabel ?? label()}
+      onLayout={(event) => {
+        sink.setWide(event.bounds.size.width);
+        props.onLayout?.(event);
+      }}
+      onPress={ack.activate}
+      style={[look.style, props.style ?? null, stretch.on ? stretch.surfaceStyle : sink.style]}
     >
       <PressStretchContent
         stretch={stretch}
@@ -145,6 +152,9 @@ export type IconButtonProps = Omit<
   accessibilityLabel: string;
   icon?: IconSource;
   pending?: boolean;
+  pendingFailed?: boolean;
+  acknowledge?: boolean;
+  pressScale?: boolean;
   children?: JSX.Element;
 };
 
@@ -155,22 +165,25 @@ export function IconButton(props: IconButtonProps) {
     "size",
     "icon",
     "pending",
+    "pendingFailed",
+    "acknowledge",
+    "pressScale",
     "children",
     "onPress",
     "onPressDown",
     "onPressUp",
   ]);
-  const tracker = usePressTracker();
-  const pending = () => props.pending ?? tracker.active();
+  const ack = useButtonAction(props);
+  const busy = ack.busy;
   const options: IconButtonLookOptions = {
     variant: () => props.variant,
     size: () => props.size,
     disabled: () => props.disabled,
-    pending,
+    pending: busy,
   };
   const look = iconButtonLook(options);
   const glyph = iconButtonGlyph(options);
-  return stretchButton(props, rest, look, glyph, pending, tracker);
+  return stretchButton(props, rest, look, glyph, ack);
 }
 
 type PopupTrigger = Omit<ButtonProps, "children" | "size"> & {
@@ -241,16 +254,11 @@ const BUTTON_INDICATOR: ViewStyle = {
   justifyContent: "center",
 };
 
-const ICON_CHILD: ViewStyle = {
-  alignItems: "center",
-  justifyContent: "center",
-};
-
 const BUTTON_CONTENT: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "center",
-  gap: pointer ? 6 : 8,
+  gap: space.related,
 };
 
 const ICON_CONTENT: ViewStyle = { alignItems: "center", justifyContent: "center" };
@@ -320,6 +328,10 @@ function openFill(o: ButtonLookOptions | undefined, variant: ButtonVariant | und
   return lookClasses(hoverFill(variant), "aria-expanded").class || undefined;
 }
 
+function buttonFocus(variant: ButtonVariant | undefined) {
+  return feedback.focusRing({ ink: variant === "destructive" ? colors.destructive : undefined });
+}
+
 function buttonStyles(variant: Live<ButtonVariant> = "secondary", o?: ButtonLookOptions) {
   const v = () => read(variant) ?? "secondary";
   const idle = () => !!read(o?.disabled) || !!read(o?.pending);
@@ -344,26 +356,20 @@ function buttonStyles(variant: Live<ButtonVariant> = "secondary", o?: ButtonLook
     get activeStyle(): ViewStyle | undefined {
       if (idle()) return undefined;
       const variant = v();
-      const pressed =
-        variant === "outline"
-          ? outlinePress()
-          : (() => {
-              const intent = filled(variant)
-                ? "primary"
-                : variant === "destructive"
-                  ? "destructive"
-                  : "surface";
-              const style = feedback.press(intent, { ink: buttonInk(variant) }).activeStyle;
-              return intent === "surface" ? stateShade(style) : style;
-            })();
-      return pressStretchOwnsPress() ? withoutPressTransform(pressed) : pressed;
+      return variant === "outline"
+        ? outlinePress()
+        : (() => {
+            const intent = filled(variant)
+              ? "primary"
+              : variant === "destructive"
+                ? "destructive"
+                : "surface";
+            const style = feedback.pressStyle(intent, { ink: buttonInk(variant) });
+            return intent === "surface" ? stateShade(style) : style;
+          })();
     },
     get focusVisibleStyle(): ViewStyle {
-      const variant = v();
-      if (variant === "ghost") return feedback.hoverStyle();
-      const ink = variant === "destructive" ? colors.destructive
-        : filled(variant) ? colors.primaryForeground : undefined;
-      return feedback.focusRing({ ink });
+      return buttonFocus(v());
     },
     get disabledClass(): string {
       return disabledFaceClass(disabledFace(v()));
@@ -434,11 +440,7 @@ function iconButtonStyles(o: IconButtonLookOptions = {}) {
         justifyContent: "center",
         ...rounded(iconButtonCorner(o)),
         borderWidth: stroke.control,
-        ...(destructive()
-          ? control("button").destructive.style
-          : outline()
-            ? outlineStyle()
-            : { borderColor: "transparent", backgroundColor: ghostFill() }),
+        ...(outline() ? outlineStyle() : { borderColor: "transparent", backgroundColor: ghostFill() }),
         ...(raised() ? secondaryStyle() : {}),
         ...buttonStateTransition(),
       };
@@ -450,11 +452,7 @@ function iconButtonStyles(o: IconButtonLookOptions = {}) {
           destructive() ? "destructive" : raised() ? "primary-foreground" : "foreground",
         );
       }
-      if (destructive()) {
-        return feedback.hoverOverlay > 0
-          ? feedback.hoverStyle("destructive")
-          : { backgroundColor: alpha(colors.destructive, feedback.hoverDestructiveTint) };
-      }
+      if (destructive()) return { backgroundColor: alpha(colors.destructive, feedback.hoverDestructiveTint) };
       return raised() || (outline() && control("button").outline.face)
         ? secondaryHoverStyle()
         : feedback.hoverStyle();
@@ -468,20 +466,17 @@ function iconButtonStyles(o: IconButtonLookOptions = {}) {
           : outline()
             ? "outline"
             : "ghost";
-      const pressed = feedback.press(intent, {
-        compact: true,
+      const pressed = feedback.pressStyle(intent, {
         ink: destructive() ? "destructive" : raised() ? "primary-foreground" : "foreground",
         outlineBorder: control("button").outlineEdge,
-      }).activeStyle;
-      const style = intent === "surface" || intent === "outline" ? stateShade(pressed) : pressed;
-      return pressStretchOwnsPress() ? withoutPressTransform(style) : style;
+      });
+      return intent === "surface" || intent === "outline" ? stateShade(pressed) : pressed;
     },
     get focusVisibleStyle(): ViewStyle {
-      return this.hoverStyle ?? {};
+      return buttonFocus(read(o.variant));
     },
     get disabledClass(): string {
       const disabled = feedback.disabled;
-      if (destructive()) return disabledFaceClass(disabledFace("destructive"));
       if (!disabled.replaceFace) return disabledFaceClass(null);
       if (raised() || (outline() && control("button").outline.face)) {
         return disabledFaceClass(replacedFace(disabled.style));
@@ -522,9 +517,9 @@ function outlineStyle(): ViewStyle {
 
 function outlinePress() {
   return control("button").outline.face
-    ? stateShade(feedback.press("surface").activeStyle)
+    ? stateShade(feedback.pressStyle("surface"))
     : stateShade(
-        feedback.press("outline", { outlineBorder: control("button").outlineEdge }).activeStyle,
+        feedback.pressStyle("outline", { outlineBorder: control("button").outlineEdge }),
       );
 }
 
@@ -576,38 +571,30 @@ function lookAsClasses(
   };
 }
 
-function usePressTracker() {
-  const active = signal(false);
-  let runs = 0;
-  let alive = true;
-  cleanup(() => {
-    alive = false;
+function useButtonAction(props: Pick<ButtonProps, "disabled" | "pending" | "pendingFailed" | "acknowledge" | "onPress">) {
+  const request = signal<"idle" | "pending" | "failed">("idle");
+  let disposed = false;
+  cleanup(() => { disposed = true; });
+  const ack = usePendingAck({
+    pending: () => props.pending ?? request() === "pending",
+    failed: () => props.pendingFailed ?? request() === "failed",
+    acknowledge: () => props.acknowledge ?? false,
   });
-  return {
-    active,
-    run(handler: (() => unknown) | undefined) {
-      const result = handler?.();
-      if (!isThenable(result)) return;
-      runs += 1;
-      active.set(true);
-      const finish = () => {
-        runs -= 1;
-        if (alive && runs === 0) active.set(false);
-      };
-      try {
-        result.then(finish, finish);
-      } catch (error) {
-        finish();
-        throw error;
-      }
-    },
-  };
+  function activate() {
+    if (props.disabled || ack.busy() || request() === "pending") return;
+    const work = props.onPress?.();
+    if (!work || typeof (work as PromiseLike<unknown>).then !== "function") return;
+    request.set("pending");
+    void Promise.resolve(work).then(
+      () => { if (!disposed) request.set("idle"); },
+      (error) => {
+        if (!disposed) request.set("failed");
+        console.error("Button action failed", error);
+      },
+    );
+  }
+  return { ...ack, activate };
 }
-
-type PressTracker = ReturnType<typeof usePressTracker>;
-
-const isThenable = (value: unknown): value is PromiseLike<unknown> =>
-  value != null && typeof (value as { then?: unknown }).then === "function";
 
 type LookStates = PressStretchLook;
 
@@ -634,6 +621,9 @@ type StretchButtonProps = Pick<
   | "focusVisibleStyle"
   | "disabledStyle"
   | "pending"
+  | "pendingFailed"
+  | "acknowledge"
+  | "pressScale"
   | "onPress"
   | "onPressDown"
   | "onPressUp"
@@ -654,53 +644,36 @@ function stretchButton(
   rest: BaseButtonProps,
   look: StretchButtonLook,
   glyph: StretchButtonGlyph,
-  pending: () => boolean,
-  tracker: PressTracker,
+  ack: ReturnType<typeof useButtonAction>,
 ): JSX.Element {
+  const pending = ack.busy;
   const stretch = pressStretch({ compact: true });
-  const grow = growOn(() => (pending() ? "pending" : props.icon));
-  const kids = props.children;
-  const hidden = (): ViewStyle | undefined => (pending() ? { opacity: 0 } : undefined);
+  const sink = createPressScale({
+    compact: true,
+    enabled: () => !stretch.on && props.pressScale !== false,
+  });
   const content = (
-    <>
+    <ButtonContent action={ack} glyph={glyph} disabled={props.disabled} layout={ICON_CONTENT}>
       <If when={props.icon}>
-        <Swap
-          value={pending() ? "pending" : "idle"}
-          items={{
-            idle: (
-              <IconLabel
-                icon={props.icon!}
-                label={props.accessibilityLabel}
-                size={glyph.size}
-                tint={glyph.tint}
-                class={tintClass(props.class)}
-              />
-            ),
-            pending: <Spinner diameter={glyph.size} tint={glyph.tint} />,
-          }}
-        />
+        <IconLabel icon={props.icon!} label={props.accessibilityLabel} size={glyph.size} tint={glyph.tint} class={tintClass(props.class)} />
       </If>
-      <If when={kids != null}>
-        <View style={[ICON_CHILD, hidden()]}>{kids}</View>
-      </If>
-      <If when={pending() && !props.icon}>
-        <View style={BUTTON_INDICATOR}>
-          <View style={grow}>
-            <Spinner diameter={glyph.size} tint={glyph.tint} />
-          </View>
-        </View>
-      </If>
-    </>
+      {props.children}
+    </ButtonContent>
   );
   return (
     <BaseButton
       {...rest}
       {...pressStretchControl(stretch, props, look, {
         pressable: () => !pending(),
+        pressing: (on) => {
+          if (on) sink.down();
+          else sink.up();
+        },
       })}
       class={joinClass(look.class, props.class)}
       busy={pending()}
-      onPress={() => !pending() && tracker.run(props.onPress)}
+      onPress={ack.activate}
+      style={[look.style, props.style ?? null, stretch.on ? stretch.surfaceStyle : sink.style]}
     >
       <PressStretchContent
         stretch={stretch}
@@ -749,7 +722,7 @@ function hoverFill(variant: ButtonVariant): ViewStyle | undefined {
 }
 
 function restFace(variant: ButtonVariant): ViewStyle {
-  if (filled(variant)) return { ...surface("primary").style, opacity: 1 };
+  if (filled(variant)) return { borderColor: "transparent", ...surface("primary").style, opacity: 1 };
   if (variant === "destructive") return control("button").destructive.style;
   if (variant === "outline") return outlineStyle();
   if (variant === "ghost") {
@@ -834,32 +807,34 @@ const iconButtonCorner = (o?: IconButtonLookOptions) => {
   return buttonCorner(size === "xs" ? "sm" : (size ?? "default"));
 };
 
-function growOn(key: () => unknown) {
-  const grow = createAnimatedValue(1);
-  let shown = key();
-  let active = false;
-  let generation = 0;
-  effect(() => {
-    const next = key();
-    if (next === shown) return;
-    shown = next;
-    if (reduceMotion()) {
-      generation++;
-      active = false;
-      grow.set(1);
-      return;
-    }
-    if (!active) grow.set(0);
-    active = true;
-    const mine = ++generation;
-    void animate(grow, 1, motion.fast).then((result) => {
-      if (mine === generation && result.finished) active = false;
-    });
-  });
-  return {
-    opacity: grow,
-    transform: [
-      { scale: grow.interpolate({ inputRange: [0, 1], outputRange: [motionScale.grow, 1] }) },
-    ],
-  } satisfies ViewStyle;
+function ButtonContent(props: {
+  action: ReturnType<typeof useButtonAction>;
+  glyph: StretchButtonGlyph;
+  disabled?: boolean;
+  layout: ViewStyle;
+  children?: JSX.Element;
+}) {
+  const action = props.action;
+  const time = motion.acknowledgement;
+  return (
+    <View style={ICON_CONTENT}>
+      <View style={[props.layout, {
+        opacity: action.showLabel() ? 1 : 0,
+        visibility: action.indicator() && !action.leaving() ? "hidden" : "visible",
+        transitionProperty: "opacity",
+        transitionDuration: reduceMotion() ? 0 : action.showLabel() ? time.labelIn : time.labelOut,
+      }]}>
+        {props.children}
+      </View>
+      <If when={action.indicator() !== null}>
+        <View style={[BUTTON_INDICATOR, {
+          opacity: action.leaving() ? 0 : 1,
+          transitionProperty: "opacity",
+          transitionDuration: reduceMotion() ? 0 : time.exit,
+        }]}>
+          <ActionMark size={props.glyph.size} tint={action.indicator() === "check" && props.disabled ? colors.mutedForeground : props.glyph.tint} complete={action.indicator() === "check"} />
+        </View>
+      </If>
+    </View>
+  );
 }
