@@ -1,6 +1,6 @@
 import { appInfo, batch, cleanup, computed, effect, keymap, mount, signal, untracked, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
 import { Application, currentWindow, Menu as DesktopMenu, Window } from "nsh/desktop";
-import { Button as ToggleButton } from "nsh/base";
+import { MatchToggle } from "./src/match-toggle";
 import { IndexClient, Locale, UpdateClient, type Source } from "cairn-native";
 import { AppWindow, FileArchive, FileAudio, FileImage, FileText, FileVideo, Folder, LayoutGrid, Recycle, RefreshCw, X } from "./lib/icons";
 import { IconButton } from "./components/ui/button";
@@ -8,7 +8,7 @@ import { ShortcutHint } from "./components/shortcut-hint";
 import { ToolbarInput } from "./components/toolbar-input";
 import { createToasts, Toaster } from "./components/ui/toast";
 import { tooltipBubble } from "./components/ui/tooltip";
-import { colors, feedback } from "./lib/ui/theme";
+import { colors } from "./lib/ui/theme";
 import { LocationButton } from "./components/location-button";
 import { SourceScopeMenu } from "./src/source-scope-menu";
 import { categories, SearchTab, type MatchFlag, type TabSnapshot } from "./src/search-tab";
@@ -314,17 +314,9 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
           <If when={!inBin()}><View class="bg-border" style={{ width: 1, height: 17.5 }} /></If>
           <Each of={inBin() ? [] : switches}>{item => {
             const name = () => label("toggle_" + item().key + "_label");
-            const selected = () => active().flags()[item().flag];
-            return <ToggleButton testID={"match-" + item().key} selected={selected()} accessibilityLabel={name()}
-              tooltip={tooltipBubble(name(), { shortcut: item().shortcut })} onPress={() => toggleMatch(item().flag)}
-              class="items-center justify-center rounded"
-              focusVisibleStyle={selected() ? feedback.focusRing({ ink: colors.primaryForeground }) : feedback.hoverStyle()}
-              style={{ width: metrics().row, height: metrics().control, borderWidth: 1, borderColor: "transparent" }} hoverStyle={selected() ? undefined : feedback.hoverStyle()}
-              activeStyle={selected() ? undefined : feedback.pressStyle("ghost")}
-              selectedStyle={{ backgroundColor: colors.primary }}>
-              <Text style={{ fontSize: metrics().label, color: selected() ? colors.primaryForeground : colors.mutedForeground }}>
-                {item().text || label("toggle_pinyin_glyph")}</Text>
-            </ToggleButton>;
+            return <MatchToggle testID={"match-" + item().key} selected={active().flags()[item().flag]}
+              label={name()} shortcut={item().shortcut} text={item().text || label("toggle_pinyin_glyph")}
+              metrics={metrics()} tabId={active().id} onPress={() => toggleMatch(item().flag)} />;
           }}</Each>
         </View>
         <Each of={tables()} key={table => table.key}>{table =>

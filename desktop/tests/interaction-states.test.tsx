@@ -106,3 +106,36 @@ test("disabled and busy icon buttons stay put", async () => {
   expect(app.layout("id:busy-icon")).toEqual(busyIcon);
   await app.host.send("finish", null);
 });
+
+test("dragging out of a match button cancels the press without changing the selection", async () => {
+  const app = await open("./interaction-states.tsx", options);
+  const button = "id:match-case";
+  const rest = app.layout(button)!;
+  for (const selected of [false, true]) {
+    await app.drag(button, { y: -rest.height * 2 });
+    expect(app.accessibility(button)?.selected).toBe(selected);
+    expect(app.layout(button)).toEqual(rest);
+    await app.press(button);
+    expect(app.accessibility(button)?.selected).toBe(!selected);
+  }
+});
+
+test("pressing again during release restores the unselected match state", async () => {
+  const app = await open("./interaction-states.tsx", options);
+  const button = "id:match-case";
+  app.clock!.pause();
+  await app.hover(button);
+  const rest = app.layout(button)!;
+  const hover = app.viewStyle(button)?.backgroundColor;
+  await app.dragAndHold(button, { y: 1 });
+  await app.clock!.runFor(100);
+  await app.drop();
+  expect(app.accessibility(button)?.selected).toBe(true);
+  expect(app.viewStyle(button)?.backgroundColor).not.toEqual(hover);
+  await app.clock!.runFor(60);
+  await app.press(button);
+  expect(app.accessibility(button)?.selected).toBe(false);
+  await app.clock!.runFor(300);
+  expect(app.viewStyle(button)?.backgroundColor).toEqual(hover);
+  expect(app.layout(button)).toEqual(rest);
+});

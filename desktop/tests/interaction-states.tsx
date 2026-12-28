@@ -1,11 +1,14 @@
 import { host, mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { Button, IconButton } from "../components/ui/button";
+import { MatchToggle } from "../src/match-toggle";
+import { searchMetrics } from "../lib/shell-layout";
 import { RefreshCw } from "../lib/icons";
 
 function Fixture() {
   const pending = signal(false);
   const failed = signal(false);
+  const selected = signal(false);
   const saves = signal(0);
   const disabledPresses = signal(0);
   const save = async () => {
@@ -65,6 +68,14 @@ function Fixture() {
       <IconButton testID="busy-icon" icon={RefreshCw} accessibilityLabel="刷新" pending={pending()} />
       <IconButton testID="disabled-icon" icon={RefreshCw} accessibilityLabel="不可用" disabled onPress={() => disabledPresses.update(n => n + 1)} />
       <Text testID="disabled-presses">{String(disabledPresses())}</Text>
+      <MatchToggle
+        testID="match-case"
+        selected={selected()}
+        label="区分大小写"
+        text="Aa"
+        metrics={searchMetrics(1)} tabId="search"
+        onPress={() => selected.set(!selected())}
+      />
       <View class="flex-row">
         <Button testID="apply" acknowledge onPress={save}>保存工作区设置</Button>
         <Button testID="other" variant="ghost" onPress={() => {}}>取消</Button>
