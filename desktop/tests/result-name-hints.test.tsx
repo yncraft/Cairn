@@ -167,6 +167,23 @@ test("Delete does nothing when Ctrl has cleared the selection but kept focus", a
   expect(app.shows("applied=0")).toBe(true);
 });
 
+test("undo during row movement restores the original file and keeps the next selection", async () => {
+  const app = await open("./result-name-hints.tsx", { platform: "windows", width: 1280, height: 800, clock: {} });
+  await app.press("id:result-row-0");
+  app.clock!.pause();
+  await app.keyboard.press("Delete");
+  await app.clock!.runFor(80);
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 1");
+  await app.press("id:result-row-0");
+  await app.keyboard.press("Escape");
+  await app.clock!.runFor(300);
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 2");
+  expect(app.shows("applied=0")).toBe(true);
+  await app.keyboard.press("ctrl+c");
+  await app.waitUntil(() => !!app.storage().fileCommands);
+  expect(JSON.parse(app.storage().fileCommands)).toEqual([{ name: "writeText", data: "C:\\fictional\\archive\\fictional-report.txt" }]);
+});
+
 test("a delayed identity check cannot consume the undo period or revive a cancelled move", async () => {
   const app = await open("./result-name-hints.tsx", {
     platform: "windows", width: 1280, height: 800, host: { params: { hold: true } }, clock: {},
@@ -183,7 +200,7 @@ test("a delayed identity check cannot consume the undo period or revive a cancel
   await app.press("id:result-row-1");
   await app.keyboard.press("Delete");
   await app.waitFor("id:toast-action-trash");
-  await app.press("id:toast-close-trash");
+  await app.press("id:toast-action-trash");
   await app.host.send("ready");
   await app.clock!.runFor(7000);
   expect(app.shows("applied=0")).toBe(true);
@@ -240,38 +257,52 @@ test("copy feedback stays visible above a pending move and leaves undo available
   expect(app.accessibility("id:outcome")?.name).toBe("Rows 2");
 });
 
-test("only natural expiry releases one recycle request, including after duplicate Delete", async () => {
-  const app = await open("./result-name-hints.tsx", {
-    platform: "windows", width: 1280, height: 800, host: {}, clock: {},
+for (const reducedMotion of [false, true]) {
+  test("only natural expiry releases one recycle request, including after duplicate Delete, reduced motion " + reducedMotion, async () => {
+    const app = await open("./result-name-hints.tsx", {
+      platform: "windows", width: 1280, height: 800, host: {}, clock: {}, reducedMotion,
+    });
+    await app.press("id:result-row-0");
+    await app.keyboard.press("Delete");
+    await app.waitFor("id:toast-action-trash");
+    expect(app.accessibility("id:outcome")?.name).toBe("Rows 1");
+    expect(app.texts()).not.toContain("C:\\fictional\\draft");
+    await app.hover("id:toast-action-trash");
+    await app.clock!.runFor(7000);
+    expect(app.shows("applied=0")).toBe(true);
+    await app.press("id:toast-action-trash");
+    expect(app.accessibility("id:outcome")?.name).toBe("Rows 2");
+    expect(app.texts()).toContain("C:\\fictional\\draft");
+    await app.clock!.runFor(7000);
+    expect(app.shows("applied=0")).toBe(true);
+    await app.press("id:result-row-0");
+    await app.keyboard.press("Delete");
+    await app.waitFor("id:toast-action-trash");
+    await app.keyboard.press("Delete");
+    await app.clock!.runFor(5000);
+    expect(app.shows("applied=0")).toBe(true);
+    await app.clock!.runFor(1800);
+    expect(app.shows("applied=1")).toBe(true);
+    expect(app.shows("id:toast-action-trash")).toBe(false);
   });
-  await app.press("id:result-row-0");
-  await app.keyboard.press("Delete");
-  await app.waitFor("id:toast-action-trash");
-  expect(app.accessibility("id:outcome")?.name).toBe("Rows 1");
-  expect(app.texts()).not.toContain("C:\\fictional\\draft");
-  await app.hover("id:toast-action-trash");
-  await app.clock!.runFor(7000);
-  expect(app.shows("applied=0")).toBe(true);
-  await app.press("id:toast-action-trash");
-  expect(app.accessibility("id:outcome")?.name).toBe("Rows 2");
-  expect(app.texts()).toContain("C:\\fictional\\draft");
-  await app.clock!.runFor(7000);
-  expect(app.shows("applied=0")).toBe(true);
+}
+
+test("closing the move notice preserves the remaining undo time and submits once", async () => {
+  const app = await open("./result-name-hints.tsx", { platform: "windows", width: 1280, height: 800, clock: {} });
   await app.press("id:result-row-0");
   await app.keyboard.press("Delete");
   await app.waitFor("id:toast-close-trash");
+  await app.clock!.runFor(3000);
+  expect(app.accessibility("id:toast-close-trash")?.name).toBe("Dismiss notification");
   await app.press("id:toast-close-trash");
-  await app.clock!.runFor(7000);
-  expect(app.shows("applied=0")).toBe(true);
-  await app.press("id:result-row-0");
-  await app.keyboard.press("Delete");
-  await app.waitFor("id:toast-action-trash");
-  await app.keyboard.press("Delete");
-  await app.clock!.runFor(5000);
+  await app.waitFor("id:toast-trash", { state: "gone" });
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 1");
+  await app.clock!.runFor(2000);
   expect(app.shows("applied=0")).toBe(true);
   await app.clock!.runFor(1800);
   expect(app.shows("applied=1")).toBe(true);
-  expect(app.shows("id:toast-action-trash")).toBe(false);
+  await app.clock!.runFor(6500);
+  expect(app.shows("applied=1")).toBe(true);
 });
 
 for (const reject of ["prepare", "move"] as const) {

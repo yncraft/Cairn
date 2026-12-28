@@ -22,6 +22,8 @@ import { resultIcons } from "./result-icon";
 import { highlightSegments } from "./highlights";
 import { createScrollHints, TooltipContent } from "../components/ui/tooltip";
 import { createRejectShake } from "../lib/ui/motion";
+import { createRowMotion } from "../lib/ui/row-motion";
+import { RemainingRows } from "./search-rows";
 
 import { minimumWidths, type ResultColumns } from "./result-columns";
 
@@ -116,6 +118,11 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     else toasts.dismiss("selection-limit");
   });
   const source = () => props.tab.rows()?.current();
+  const rowMotion = createRowMotion("table", () => tab.rows(), (prior, rows) => {
+    if (rows instanceof RemainingRows && rows.source === prior) return { index: rows.firstRemoved, direction: "remove" };
+    if (prior instanceof RemainingRows && prior.source === rows) return { index: prior.firstRemoved, direction: "restore" };
+    return null;
+  });
   effect(() => {
     if (!props.queryFocused || props.blocked || contextMenu()) return;
     const enterTable = () => {
@@ -350,7 +357,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       if (activate) open(row);
     }}
     onRowActivate={({ row }) => open(row)}
-    renderCell={cell => <View class="flex-1 min-w-0 flex-row items-center" style={{ height: metrics().row }}>
+    renderCell={cell => <View class="flex-1 min-w-0 flex-row items-center" style={{ height: metrics().row, ...rowMotion(cell.row) }}>
       {cellLabel(cell)}
     </View>}
     onScroll={({ offset }) => {

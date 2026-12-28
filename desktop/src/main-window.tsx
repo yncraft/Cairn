@@ -253,7 +253,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
       panel.set(null);
       brandMenu.set(false);
       sourceMenu.set(false);
-      toasts.dismissAll();
+      toasts.cancelAll();
       for (const tab of tabs()) tab.suspend();
       index.release();
     });

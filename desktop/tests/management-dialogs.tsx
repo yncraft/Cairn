@@ -10,7 +10,8 @@ const root = "C:\\工作资料\\" + "工程归档\\".repeat(12) + "设计稿";
 const empty = host.params.empty === true;
 const directories = ["设计稿", "手册", "摄影", "合同", "音效", "字体", "模型", "素材", "剪辑", "报告", "原型", "存档"];
 const count = host.params.sourceCount;
-const roots = empty ? [] : typeof count === "number" ? directories.slice(0, count).map(name => "D:\\工作资料\\" + name) : [root];
+const roots = empty ? [] : typeof count === "number" ? Array.from({ length: count },
+  (_, i) => "D:\\工作资料\\" + (directories[i] ?? "项目" + (i + 1))) : [root];
 const sources = roots.map((root, index) => ({ id: index + 1, kind: "folder", root, state: "synced", count: "12,438", watching: true }));
 const record = { source: 1, timestamp: "2026.12.11 18:30", path: root + "\\成品.pdf" };
 const entries = empty ? [] : typeof count === "number" ? sources.map(source => ({

@@ -1,5 +1,5 @@
 import { Shell, type IndexedTarget, type RecycleTarget } from "cairn-native";
-import type { ToastSink } from "../components/ui/toast";
+import type { DeferredToastSink } from "../components/ui/toast";
 import type { ResultTargets, SearchTab } from "./search-tab";
 import type { Label } from "./window-chrome";
 import { resultPath, fileActionFailed } from "./file-actions";
@@ -17,7 +17,7 @@ type State =
   | { kind: "undoable"; batch: RecycleTarget[] }
   | { kind: "submitting" };
 
-export function createRecycleSelection(toasts: ToastSink, shell: Pick<typeof Shell, "trashTargets" | "trash"> = Shell) {
+export function createRecycleSelection(toasts: DeferredToastSink, shell: Pick<typeof Shell, "trashTargets" | "trash"> = Shell) {
   let active: State | undefined;
 
   async function start({ targets, tab, title, label, language }: Request) {
@@ -52,14 +52,17 @@ export function createRecycleSelection(toasts: ToastSink, shell: Pick<typeof She
     };
     toasts.show({
       id: "trash", kind: "info", title, description: items.length === 1 ? targets.rows[0].name : undefined,
-      action: { label: label("toast_undo"), ready: () => active?.kind === "undoable", onCancel: cancel, onTimeout: submit },
+      action: {
+        label: label("toast_undo"),
+        ready: () => active?.kind === "undoable", onCancel: cancel, onTimeout: submit,
+      },
     });
     try {
       const batch = await shell.trashTargets(items, language);
       if (active === preparing) active = { kind: "undoable", batch };
     } catch (error) {
       if (active !== preparing) return;
-      toasts.dismiss("trash");
+      toasts.cancel("trash");
       report(error);
     }
   }
