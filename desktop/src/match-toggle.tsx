@@ -1,14 +1,10 @@
-import { createAnimatedValue, effect, reduceMotion, Text, View } from "nsh";
+import { computed, Text, View } from "nsh";
 import { Button as ToggleButton } from "nsh/base";
 
 import { tooltipBubble } from "../components/ui/tooltip";
-import { colors, feedback } from "../lib/ui/theme";
-import { withoutPressTransform } from "../lib/ui/press-stretch";
+import { createPressScale } from "../lib/ui/press-scale";
+import { colors, feedback, font } from "../lib/ui/theme";
 import type { SearchMetrics } from "../lib/shell-layout";
-
-const BOUNCE = 1.12;
-const UP_MS = 120;
-const DOWN_MS = 180;
 
 export function MatchToggle(props: {
   testID: string;
@@ -17,42 +13,10 @@ export function MatchToggle(props: {
   shortcut?: string;
   text: string;
   metrics: SearchMetrics;
-  tabId: string;
   onPress: () => void;
 }) {
-  const scale = createAnimatedValue(1);
-  let primed = false;
-  let seenOn = props.selected;
-  let seenTab = props.tabId;
-  let bounce = 0;
-
-  effect(() => {
-    const on = props.selected;
-    const tab = props.tabId;
-    if (!primed || tab !== seenTab) {
-      primed = true;
-      seenOn = on;
-      seenTab = tab;
-      bounce++;
-      void scale.stop();
-      scale.set(1);
-      return;
-    }
-    if (on && !seenOn && !reduceMotion()) {
-      const mine = ++bounce;
-      scale.set(1);
-      void scale.timing(BOUNCE, { duration: UP_MS, easing: [0.3, 0.6, 0.3, 1] }).then((result) => {
-        if (mine !== bounce || !result.finished) return;
-        void scale.timing(1, { duration: DOWN_MS, easing: [0, 0, 0, 1] });
-      });
-    } else if (!on) {
-      bounce++;
-      void scale.stop();
-      scale.set(1);
-    }
-    seenOn = on;
-  });
-
+  const press = createPressScale();
+  const fill = computed(() => props.selected ? { backgroundColor: colors.primary } : undefined);
   return (
     <ToggleButton
       testID={props.testID}
@@ -60,22 +24,23 @@ export function MatchToggle(props: {
       accessibilityLabel={props.label}
       tooltip={tooltipBubble(props.label, { shortcut: props.shortcut })}
       onPress={props.onPress}
+      onPressDown={press.down}
+      onPressUp={press.up}
       class="items-center justify-center rounded"
       focusVisibleStyle={feedback.focusRing()}
+      hitSlop={props.metrics.matchHitSlop}
       style={{
         width: props.metrics.row,
-        height: props.metrics.control,
-        borderWidth: 1,
-        borderColor: "transparent",
-        overflow: "visible",
+        height: props.metrics.matchHeight,
+        ...press.style,
       }}
-      hoverStyle={props.selected ? undefined : feedback.hoverStyle()}
-      activeStyle={props.selected ? undefined : withoutPressTransform(feedback.pressStyle("ghost"))}
-      selectedStyle={{ backgroundColor: colors.primary }}
+      selectedStyle={fill()}
+      hoverStyle={fill() ?? feedback.hoverStyle()}
+      activeStyle={fill() ?? feedback.pressStyle("ghost")}
     >
-      <View style={{ transform: [{ scale }], overflow: "visible" }}>
-        <Text style={{ fontSize: props.metrics.label, color: props.selected ? colors.primaryForeground : colors.mutedForeground }}>
-          {props.text}
+      <View class="w-full" style={press.labelStyle}>
+        <Text style={{ textAlign: "center", fontSize: props.metrics.label, color: props.selected ? colors.primaryForeground : colors.mutedForeground }}>
+          <If when={props.text === ".*"} else={props.text}><Text style={{ fontWeight: font.weight("title") }}>.</Text>*</If>
         </Text>
       </View>
     </ToggleButton>

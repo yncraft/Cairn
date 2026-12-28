@@ -51,13 +51,13 @@ export function ResultStatus(props: { tab: SearchTab; label: (key: string) => st
   return <View testID="empty-results" class="absolute left-0 right-0 bottom-0 items-center justify-center gap-3 px-3"
     style={{ top: props.top, pointerEvents: "box-none" }}>
     <ResultIllustration art={status().art} introduce={introduce} engaged={props.tab.canRetry() && hovered() === props.tab.notice()} />
-    <View class="flex-row items-center justify-center gap-0.5 min-w-0" style={{ maxWidth: "100%" }}>
+    <View class="flex-row items-center justify-center gap-2 min-w-0" style={{ maxWidth: "100%" }}>
       <Text testID="empty-message" class="text-sm text-foreground min-w-0" accessibilityLiveRegion="polite"
         style={{ textAlign: "center", maxWidth: 460, flexShrink: 1 }}>{message()}</Text>
       <If when={status().action}>{action =>
         <DisabledHint label={props.label(action())} testID="result-retry-hint" disabled={!props.tab.canRetry()} reason={props.label("result_retry_unavailable")}>
           <IconButton testID="result-retry" size="sm" {...shellLayout.compactIconButton} disabled={!props.tab.canRetry()}
-            accessibilityLabel={props.label(action())} tooltip={tooltipBubble(!props.tab.canRetry() ? props.label("result_retry_unavailable") : props.label(action()))}
+            accessibilityLabel={props.label(action())} tooltip={props.tab.canRetry() ? tooltipBubble(props.label(action())) : undefined}
             focusVisibleStyle={feedback.focusRing()} onMouseEnter={() => hovered.set(props.tab.notice())} onMouseLeave={() => hovered.set(undefined)}
             onPress={() => {
               if (!props.tab.canRetry()) return;

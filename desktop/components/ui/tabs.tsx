@@ -1,5 +1,6 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
+import { space } from "../../lib/ui/spacing";
 import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { cleanup, computed, context, split, Text, View } from "nsh";
 import {
@@ -129,7 +130,7 @@ export function Tabs(props: TabsProps) {
           {
             flexDirection: orientation() === "vertical" ? "row" : "column",
             alignItems: "stretch",
-            gap: 8,
+            gap: space.related,
           },
           props.style ?? null,
         ]}
@@ -291,7 +292,7 @@ export function TabsTrigger(props: TabsTriggerProps) {
 
 const TAB_ICON = 14;
 
-export const TAB_ICON_ROOM = TAB_ICON + 6;
+export const TAB_ICON_ROOM = TAB_ICON + space.related;
 
 export function TabTitle(props: {
   name?: string;
@@ -333,7 +334,7 @@ export function TabTitle(props: {
         props.onWidth?.(bounds.size.width - (props.icon ? TAB_ICON_ROOM : 0))
       }
       style={[
-        { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
+        { flexDirection: "row", alignItems: "center", gap: space.related, flexShrink: 0 },
         props.style ?? null,
       ]}
     >
@@ -398,10 +399,10 @@ function tabsLook(o?: TabsLookOptions) {
   const large = () => read(o?.size) === "lg";
   const spread = () => !pointer || !!read(o?.fill);
   const vertical = () => read(o?.orientation) === "vertical";
-  const inset = () => (small() ? 2 : large() ? 4 : 3);
+  const inset = space.inline;
   const height = () => (small() ? controlHeight.sm : large() ? controlHeight.lg : controlSize.tabs);
   const pill = () => control("tabs").track.corner === CAPSULE_RADIUS;
-  const plateHeight = () => height() - inset() * 2;
+  const plateHeight = () => height() - inset * 2;
   const radius = () => {
     const c = control("tabs").track.corner;
     return c === CAPSULE_RADIUS ? height() / 2 : c;
@@ -415,7 +416,7 @@ function tabsLook(o?: TabsLookOptions) {
   };
   const trackFace = (): ViewStyle => ({ ...corners(), ...control("tabs").track.style });
   const plateFace = (): ViewStyle => ({
-    ...corners(inset()),
+    ...corners(inset),
     borderWidth: plateBorderWidth(),
     borderColor: "transparent",
     ...plate(),
@@ -430,8 +431,8 @@ function tabsLook(o?: TabsLookOptions) {
         ...(column ? {} : { minHeight: height() }),
         flexDirection: column ? "column" : "row",
         alignSelf: spread() ? "stretch" : "flex-start",
-        gap: 2,
-        padding: inset(),
+        gap: space.inline,
+        padding: inset,
         ...lookClasses(trackFace()).rest,
       };
     },
@@ -440,13 +441,13 @@ function tabsLook(o?: TabsLookOptions) {
     },
     get indicatorStyle(): ViewStyle {
       return {
-        ...(vertical() ? { start: inset(), end: inset() } : { top: inset(), bottom: inset() }),
+        ...(vertical() ? { start: inset, end: inset } : { top: inset, bottom: inset }),
         ...lookClasses(plateFace()).rest,
       };
     },
     tab(state: TabState, iconOnly?: boolean): TabLook {
       const face = (): ViewStyle => ({
-        ...corners(inset()),
+        ...corners(inset),
         borderWidth: plateBorderWidth(),
         borderColor: "transparent",
       });
@@ -469,13 +470,13 @@ function tabsLook(o?: TabsLookOptions) {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: vertical() ? "flex-start" : "center",
-            gap: 5,
+            gap: space.inline,
             ...(vertical()
               ? {
                   alignSelf: "stretch",
                   flexShrink: 0,
                   minHeight: height(),
-                  paddingHorizontal: large() ? 12 : 8,
+                  paddingHorizontal: large() ? space.group : space.related,
                 }
               : {
                   ...(spread() ? { flex: 1 } : { flexShrink: 0 }),
@@ -483,19 +484,8 @@ function tabsLook(o?: TabsLookOptions) {
                   ...(iconOnly
                     ? { paddingHorizontal: 0 }
                     : {
-                        paddingHorizontal: pill()
-                          ? small()
-                            ? 10
-                            : large()
-                              ? 16
-                              : 12
-                          : spread()
-                            ? large()
-                              ? 10
-                              : 8
-                            : large()
-                              ? 12
-                              : 10,
+                        paddingHorizontal: pill() && large() ? space.section
+                          : small() || (spread() && !large()) ? space.related : space.group,
                       }),
                 }),
             ...lookClasses(face()).rest,
@@ -530,8 +520,8 @@ function underlineTabsLook(o?: { orientation?: Live<"horizontal" | "vertical"> }
     },
     get style(): ViewStyle {
       return vertical()
-        ? { flexDirection: "column", alignItems: "flex-start", gap: 2, paddingStart: 3 }
-        : { flexDirection: "row", gap: 2, paddingTop: 3 };
+        ? { flexDirection: "column", alignItems: "flex-start", gap: space.inline, paddingStart: space.inline }
+        : { flexDirection: "row", gap: space.inline, paddingTop: space.inline };
     },
     get indicatorClass(): string {
       return lookClasses(line()).class;
@@ -590,7 +580,7 @@ function underlineTabsLook(o?: { orientation?: Live<"horizontal" | "vertical"> }
             ...(iconOnly
               ? { paddingHorizontal: 0, ...(vertical() ? {} : { minWidth: controlSize.tabs }) }
               : { paddingHorizontal: TAB_PAD }),
-            ...(vertical() ? { marginStart: 4 } : { marginBottom: 4 }),
+            ...(vertical() ? { marginStart: space.inline } : { marginBottom: space.inline }),
             justifyContent: "center",
             ...lookClasses(face()).rest,
           };
@@ -619,7 +609,7 @@ const selectedWeightClass = (): string | undefined => {
   return weight ? weightClass(weight, "selected") : "";
 };
 
-const TAB_PAD = 8;
+const TAB_PAD = space.related;
 
 const TAB_LINE = 2;
 

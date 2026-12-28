@@ -3,6 +3,7 @@ import { Icon } from "nsh-icon";
 import { ChevronLeft, ChevronRight, Plus, Search, X } from "../lib/icons";
 import { IconButton } from "../components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../components/ui/tabs";
+import { measureTextAt, trackTruncation } from "../lib/ui/text";
 import { tooltipBubble } from "../components/ui/tooltip";
 import { DisabledHint } from "../components/ui/disabled-hint";
 import { alpha, colors, control, feedback } from "../lib/ui/theme";
@@ -13,7 +14,6 @@ import { fadeTiming } from "../lib/shell-motion";
 const radius = shellLayout.panelRadius;
 const scrollButtonWidth = 32;
 const addWidth = 36;
-const labelGap = 6;
 const closeSize = 16;
 const closeInset = shellLayout.panelInset;
 const titleContentHeight = shellLayout.titleHeight;
@@ -112,6 +112,7 @@ export function DocumentTabs(props: {
   activate: (id: string) => void; add: () => void; close: (id: string) => void;
 }) {
   const strip = props.strip;
+  const measure = computed(() => measureTextAt(shellLayout.labelSize));
   let scroller: ScrollRef | undefined;
   const hovered = signal<string | null>(null);
   const faces = computed((previous?: Map<string, AnimatedValue>) => {
@@ -193,14 +194,17 @@ export function DocumentTabs(props: {
         <Tabs value={props.active.id} onValueChange={props.activate}>
           <TabsList size="sm" showIndicator={false}
             style={{ height: titleContentHeight, padding: 0, gap: 0, borderWidth: 0, backgroundColor: "transparent" }}>
-            <Each of={props.tabs} key={tab => tab.id}>{tab =>
-              <View style={{ height: titleContentHeight, flexShrink: 0 }}
+            <Each of={props.tabs} key={tab => tab.id}>{tab => {
+              const title = () => tab().title(props.label);
+              const { onLayout, truncated } = trackTruncation(() => measure()(title()));
+              return <View style={{ height: titleContentHeight, flexShrink: 0 }}
                 onLayout={({ bounds }) => strip.updateWidth(tab().id, bounds.size.width)}
                 onMouseEnter={() => hovered.set(tab().id)} onMouseLeave={() => { if (hovered() === tab().id) hovered.set(null); }}
                 onMouseUp={event => { if (event.button === "middle") props.close(tab().id); }}>
-                <TabsTrigger value={tab().id} testID={tab().module + "-tab-" + tab().id} accessibilityLabel={tab().title(props.label)} tooltip={tooltipBubble(tab().title(props.label), { placement: "bottom" })}
+                <TabsTrigger value={tab().id} testID={tab().module + "-tab-" + tab().id} accessibilityLabel={title()}
+                  tooltip={truncated() ? tooltipBubble(title()) : undefined}
                   style={{ height: titleContentHeight, minWidth: shellLayout.tabMinWidth, maxWidth: shellLayout.tabMaxWidth,
-                    paddingLeft: shellLayout.contentInset, paddingRight: closeInset + closeSize + labelGap, borderWidth: 0, justifyContent: "flex-start",
+                    paddingLeft: shellLayout.contentInset, paddingRight: closeInset + closeSize + shellLayout.itemGap, borderWidth: 0, justifyContent: "flex-start",
                     borderRadius: radius }}
                   hoverStyle={{ backgroundColor: "transparent" }} selectedStyle={{ backgroundColor: "transparent" }}
                   focusVisibleStyle={feedback.focusRing({ inset: true })}>
@@ -208,16 +212,17 @@ export function DocumentTabs(props: {
                     <View class="items-center justify-center shrink-0" style={{ width: shellLayout.iconSize }}>
                       <Icon icon={tabIcons[tab().module]} size={12} class="text-foreground" />
                     </View>
-                    <Text class="min-w-0 text-foreground" style={{ fontSize: shellLayout.labelSize, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>{tab().title(props.label)}</Text>
+                    <Text onLayout={onLayout} class="min-w-0 text-foreground" style={{ fontSize: shellLayout.labelSize, flexShrink: 1, numberOfLines: 1, textOverflow: "ellipsis" }}>{title()}</Text>
                   </View>
                 </TabsTrigger>
                 <If when={props.tabs.length > 1 && (props.active.id === tab().id || hovered() === tab().id)}>
-                  <IconButton size="xs" icon={X} testID={"close-tab-" + tab().id} accessibilityLabel={props.label("tab_close") + " " + tab().title(props.label)}
+                  <IconButton size="xs" icon={X} testID={"close-tab-" + tab().id} accessibilityLabel={props.label("tab_close") + " " + title()}
                     tooltip={tooltipBubble(props.label("tab_close"), { placement: "bottom", shortcut: props.active.id === tab().id ? "Ctrl+W" : undefined })}
                     style={closeBox} hitSlop={closeInset} pressScale={false}
                     onPress={() => props.close(tab().id)} />
                 </If>
-              </View>}</Each>
+              </View>;
+            }}</Each>
           </TabsList>
         </Tabs>
         <View style={{ width: strip.gutter(), flexShrink: 0 }} />

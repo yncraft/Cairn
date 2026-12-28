@@ -1,3 +1,4 @@
+import { space } from "../lib/ui/spacing";
 import { appInfo, batch, cleanup, computed, effect, keymap, signal, untracked, Text, View, windowSize, type InputRef, type ViewRef } from "nsh";
 import { Application, currentWindow, Window } from "nsh/desktop";
 import type { FileCommands } from "./file-actions";
@@ -281,8 +282,11 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
         importantForAccessibility={sidebar() ? "auto" : "no-hide-descendants"}
         style={{ width: rail().width, marginRight: rail().gap, overflow: "hidden", flexShrink: 0,
           pointerEvents: sidebar() ? "auto" : "none" }}>
-      <View class="gap-1 px-1 py-2" style={{ width: shellLayout.sidebarWidth, opacity: rail().opacity }}>
-        <Text class="px-2 pb-1 text-muted-foreground" style={{ height: metrics().control, fontSize: metrics().label }}>{label("sidebar_locations")}</Text>
+      <View class="px-1 pb-2" style={{ width: shellLayout.sidebarWidth, opacity: rail().opacity,
+        paddingTop: shellLayout.panelInset, gap: shellLayout.panelInset }}>
+        <View class="justify-center px-2" style={{ height: metrics().row }}>
+          <Text class="text-muted-foreground" style={{ fontSize: metrics().label }}>{label("sidebar_locations")}</Text>
+        </View>
         <Each of={categories}>{category =>
           <LocationButton metrics={metrics()} selected={active().location().category === category()} label={label("filter_" + category())}
             icon={categoryIcons[category()]} testID={"category-" + category()} onPress={() => active().selectCategory(category())} />}</Each>
@@ -316,12 +320,12 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
           <If when={active().location().text}>
             <IconButton {...shellLayout.queryIconButton} icon={X} size="sm" accessibilityLabel={label("query_clear")} onPress={() => active().edit("")} />
           </If>
-          <If when={!inBin()}><View class="bg-border" style={{ width: 1, height: 17.5 }} /></If>
+          <If when={!inBin()}><View class="bg-border" style={{ width: 1, height: space.section }} /></If>
           <Each of={inBin() ? [] : switches}>{item => {
             const name = () => label("toggle_" + item().key + "_label");
             return <MatchToggle testID={"match-" + item().key} selected={active().flags()[item().flag]}
               label={name()} shortcut={item().shortcut} text={item().text || label("toggle_pinyin_glyph")}
-              metrics={metrics()} tabId={active().id} onPress={() => toggleMatch(item().flag)} />;
+              metrics={metrics()} onPress={() => toggleMatch(item().flag)} />;
           }}</Each>
         </View>
         <Each of={tables()} key={table => table.key}>{table =>

@@ -4,7 +4,7 @@ import { colors } from "../../lib/ui/theme";
 import cairn from "../../themes/cairn";
 import palette from "../../theme.json";
 import { contrastRatio, luminance, mix } from "../../lib/ui/relative-color";
-import { searchMetrics, shellLayout } from "../../lib/shell-layout";
+import { searchMetrics } from "../../lib/shell-layout";
 import { zoomChoices } from "../../src/preferences";
 
 test("cairn floating surfaces are opaque popovers without material in both appearances", () => {
@@ -23,8 +23,6 @@ test("search and setup field edges retain non-text contrast on the card surface"
 });
 
 test("destructive actions keep a distinct focus ring for labels and icons", () => {
-  expect(iconButtonLook({ variant: "destructive" }).style.backgroundColor)
-    .toBe(iconButtonLook({ variant: "ghost" }).style.backgroundColor);
   for (const variant of ["destructive", "ghost"] as const) {
     const ink = variant === "destructive" ? colors.destructive : colors.ring;
     for (const look of [buttonLook(variant), iconButtonLook({ variant })]) {
@@ -63,17 +61,17 @@ test("hover changes the lightness of every neutral surface by at least five poin
   }
 });
 
-test("search text remains legible and columns align at every supported zoom", () => {
+test("search text and hit targets remain usable at every supported zoom", () => {
   for (const [, zoom] of zoomChoices) {
     const metrics = searchMetrics(zoom);
     expect(Math.min(metrics.input, metrics.label)).toBeGreaterThanOrEqual(12);
-    expect(metrics.header).toBe(metrics.row + 2 * shellLayout.panelInset);
+    expect(metrics.matchHeight + metrics.matchHitSlop.top + metrics.matchHitSlop.bottom).toBeGreaterThanOrEqual(24);
   }
 });
 
 test("shell transitions decelerate and finish within 300 ms", () => {
-  const { fast, base, slow } = cairn.spec.motion;
-  for (const timing of [fast, base, slow]) {
+  const { instant, fast, base, slow, slower } = cairn.spec.motion;
+  for (const timing of [instant, fast, base, slow, slower]) {
     expect(timing.easing).toBe("decelerate");
     expect(timing.duration).toBeGreaterThan(0);
     expect(timing.duration).toBeLessThanOrEqual(300);

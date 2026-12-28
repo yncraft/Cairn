@@ -1,40 +1,39 @@
-import { pixelRatio } from "nsh";
+import { space } from "./ui/spacing";
 
 export type SearchMetrics = ReturnType<typeof searchMetrics>;
 
 export function searchMetrics(zoom: number) {
   const fit = (value: number) => Math.round(value * zoom);
+  const row = fit(shellLayout.rowHeight);
+  const matchHeight = row - 2 * shellLayout.panelInset;
+  const slop = (Math.max(matchHeight, compactTargetSize) - matchHeight) / 2;
   return {
-    row: fit(shellLayout.rowHeight), header: fit(shellLayout.rowHeight) + 2 * shellLayout.panelInset,
+    row, header: row + 2 * shellLayout.panelInset,
     icon: fit(shellLayout.iconSize), label: Math.max(12, shellLayout.labelSize * zoom),
-    input: fit(14), control: Math.max(compactTargetSize, fit(compactTargetSize)), gap: fit(shellLayout.itemGap),
+    input: fit(14), matchHeight, matchHitSlop: { top: slop, bottom: slop },
   };
 }
 
-const compactButtonSize = 21;
+const compactButtonSize = 20;
 const compactTargetSize = 24;
-const contentInset = 12;
+const contentInset = space.group;
 const iconSize = 14;
-const itemGap = 8;
-const panelInset = 4;
+const itemGap = space.related;
+const panelInset = space.inline;
+const titleHeight = 36;
 const searchBorderWidth = 1;
 const iconColumnCenter = contentInset + iconSize / 2;
+const hitSlop = (compactTargetSize - compactButtonSize) / 2;
+const compactFace = { width: compactButtonSize, height: compactButtonSize };
 
 export const shellLayout = {
   windowSize: { width: 1280, height: 800 },
   sidebarWidth: 208,
-  titleHeight: 34,
-  titleTopInset: 4,
-  titleButtonSize: compactButtonSize,
-  get compactIconButton() {
-    const scale = pixelRatio();
-    const side = Math.floor(compactButtonSize * scale) / scale;
-    return { pressScale: false, style: { width: side, height: side }, hitSlop: (compactTargetSize - side) / 2 };
-  },
-  get queryIconButton() {
-    const { style, hitSlop } = this.compactIconButton;
-    return { ...this.compactIconButton, style: { ...style, marginHorizontal: hitSlop } };
-  },
+  titleHeight,
+  titleTopInset: panelInset,
+  titleButtonSize: titleHeight - 2 * panelInset,
+  compactIconButton: { pressScale: false, style: compactFace, hitSlop },
+  queryIconButton: { pressScale: false, style: { ...compactFace, marginHorizontal: hitSlop }, hitSlop },
   rowHeight: 28,
   contentInset,
   itemGap,

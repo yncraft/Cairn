@@ -73,7 +73,7 @@ function Fixture() {
         selected={selected()}
         label="区分大小写"
         text="Aa"
-        metrics={searchMetrics(1)} tabId="search"
+        metrics={searchMetrics(1)}
         onPress={() => selected.set(!selected())}
       />
       <View class="flex-row">

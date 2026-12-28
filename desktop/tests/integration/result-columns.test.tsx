@@ -1,6 +1,24 @@
 import { expect, test } from "nsh/test";
 import { openApp } from "./harness";
 
+test("zoom keeps the header on the category axis and leaves room for the match focus ring", async () => {
+  const app = await openApp();
+  await app.waitFor("id:result-name-0");
+  const left = app.layout("id:result-name-0")!.x;
+  for (const key of ["ctrl+-", "ctrl+0", "ctrl+="]) {
+    await app.keyboard.press(key);
+    const category = app.layout("id:category-all")!;
+    const header = app.layout("id:header-fill-name")!;
+    const input = app.layout("id:search-input")!;
+    const toggle = app.layout("id:match-case")!;
+    expect(Math.abs(category.y - header.y)).toBeLessThan(1);
+    expect(Math.abs(category.height - header.height)).toBeLessThan(1);
+    expect(app.layout("id:result-name-0")!.x).toBe(left);
+    expect(toggle.y - input.y).toBeGreaterThanOrEqual(2);
+    expect(input.y + input.height - toggle.y - toggle.height).toBeGreaterThanOrEqual(2);
+  }
+});
+
 test("columns, sorting, recycle bin header switch, and scrollbars", async () => {
   const app = await openApp();
   await app.waitFor("id:result-row-0 >> nth=0");
