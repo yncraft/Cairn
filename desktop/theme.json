@@ -15,7 +15,7 @@
     "light": {
       "background": "#ececec",
       "card": "#f8f8f8",
-      "popover": "#fdfdfd",
+      "popover": "#f9f9f9",
       "muted": "#ececec",
       "foreground": "#1c1c1c",
       "muted-foreground": "#595959",
@@ -61,7 +61,7 @@
       "border": "#383838",
       "line": "#383838",
       "input": "#6e6e6e",
-      "ring": "#909090",
+      "ring": "#848484",
       "info": "oklch(0.80403 0.12199 230.822)",
       "success": "oklch(0.75934 0.17155 141.348)",
       "warning": "oklch(0.90397 0.18827 100.526)",

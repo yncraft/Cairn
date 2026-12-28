@@ -1,5 +1,6 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
+import { space } from "./spacing";
 import type { AccessibilityRole, JSX, StyleProp, ViewProps, ViewStyle } from "nsh";
 import { context, split, untracked, View } from "nsh";
 import { titleBar } from "nsh/desktop";
@@ -304,9 +305,9 @@ export function toolbarTrack(o?: ToolbarTrackOptions): ViewStyle {
   return {
     flexDirection: o?.vertical ? "column" : "row",
     alignItems: o?.vertical && terminal ? "flex-start" : "center",
-    gap: terminal ? TERMINAL_GAP : 2,
+    gap: terminal ? TERMINAL_GAP : space.inline,
     flexWrap: terminal && !o?.vertical ? "wrap" : undefined,
-    padding: 3,
+    padding: space.inline,
     ...rounded(control("toolbar").track.corner),
     ...control("toolbar").track.style,
   };

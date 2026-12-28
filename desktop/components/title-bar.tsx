@@ -1,3 +1,4 @@
+import { space } from "../lib/ui/spacing";
 import type { StyleProp, ViewStyle } from "nsh";
 import { computed, split, View } from "nsh";
 import { TitleBar as BaseTitleBar, type TitleBarProps as BaseTitleBarProps } from "nsh/base";
@@ -35,7 +36,7 @@ export function TitleBar(props: TitleBarProps) {
   );
 }
 
-const barPad = 12;
+const barPad = space.group;
 
 const titleBarLook = {
   root: (): ViewStyle => ({
@@ -50,7 +51,7 @@ const titleBarLook = {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: space.related,
     paddingHorizontal: barPad,
   }),
 };

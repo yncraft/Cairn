@@ -1,9 +1,26 @@
-import { cleanup, computed, effect, pixelRatio, reduceMotion, signal, untracked } from "nsh";
-import { motion } from "./ui/theme";
+import { cleanup, computed, createAnimatedValue, Easing, effect, pixelRatio, reduceMotion, signal, untracked } from "nsh";
+import { follow, motion } from "./ui/theme";
 import { shellLayout } from "./shell-layout";
 
-export function fadeTiming() {
-  return { duration: reduceMotion() ? 90 : motion.fast.duration, easing: motion.fast.timingFunction };
+export function fadeTiming(duration = motion.fast.duration) {
+  return { duration: reduceMotion() ? motion.subtleFade : duration, easing: motion.fast.timingFunction };
+}
+
+export function statusOpacity(status: () => string) {
+  const opacity = createAnimatedValue(1);
+  let previous = untracked(status);
+  effect(() => {
+    const next = status();
+    if (next === previous) return;
+    previous = next;
+    opacity.set(reduceMotion() ? 0.8 : 0.4);
+    void opacity.timing(1, fadeTiming(motion.statusFade));
+  });
+  return opacity;
+}
+
+export function followProgress(fraction: () => number) {
+  return follow(fraction, { duration: motion.fast.duration, timingFunction: Easing.out(Easing.quad) });
 }
 
 export function sidebarMotion(expanded: () => boolean) {

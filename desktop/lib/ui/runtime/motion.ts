@@ -8,6 +8,7 @@ import type {
 } from "nsh";
 import { computed, createAnimatedValue, Easing, effect, reduceMotion } from "nsh";
 
+import { feedbackTiming } from "../timing";
 import { resolveTransitionShader } from "../effects";
 import {
   EASING_BEZIERS,
@@ -40,6 +41,7 @@ const EASINGS: Record<keyof typeof EASING_BEZIERS, EasingCurve> = {
   decelerate: Easing.bezier(0, 0, 0, 1),
   accelerate: Easing.bezier(1, 0, 1, 1),
   "point-to-point": Easing.bezier(0.55, 0.55, 0, 1),
+  "press-in": Easing.bezier(0.3, 0.6, 0.3, 1),
 };
 
 function resolveTiming(spec: TimingSpec): Timing {
@@ -133,6 +135,8 @@ function presetSpec(
 }
 
 export const motion = {
+  ...feedbackTiming,
+  release: resolveTiming(feedbackTiming.release),
   instant: motionRole(() => activeSpec().motion.instant),
   fast: motionRole(() => activeSpec().motion.fast),
   base: motionRole(() => activeSpec().motion.base),
@@ -145,6 +149,9 @@ export const motion = {
   pulse: motionRole(() => activeSpec().motion.presets.pulse),
   sweep: motionRole(() => activeSpec().motion.presets.sweep),
   shake: motionRole(() => activeSpec().motion.presets.shake),
+  easing(name: keyof typeof EASING_BEZIERS): EasingCurve {
+    return EASINGS[name];
+  },
   get spring(): MotionSpringSpec | undefined {
     return activeSpec().motion.spring ?? undefined;
   },
@@ -264,10 +271,12 @@ export const motion = {
   },
 };
 
+type NativeTiming = Pick<Timing, "duration" | "timingFunction">;
+
 export function animate(
   value: AnimatedValue,
   to: number,
-  config: Timing & { readonly spring?: MotionSpringSpec } = motion.base,
+  config: NativeTiming & { readonly spring?: MotionSpringSpec } = motion.base,
 ): Promise<{ finished: boolean }> {
   if (reduceMotion()) {
     value.set(to);
@@ -279,7 +288,7 @@ export function animate(
   return value.timing(to, { duration: config.duration, easing: config.timingFunction });
 }
 
-export function follow(target: () => number, config: Timing = motion.fast): AnimatedValue {
+export function follow(target: () => number, config: NativeTiming = motion.fast): AnimatedValue {
   const initial = target();
   const v = createAnimatedValue(initial);
   let shown = initial;

@@ -67,6 +67,9 @@ export function snapStroke(points: number): number {
 }
 
 export const stroke = {
+  get progressRing() {
+    return activeSpec().metrics.stroke.progressRing;
+  },
   get hairline() {
     return snapStroke(activeSpec().metrics.stroke.hairline);
   },

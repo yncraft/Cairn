@@ -1,5 +1,6 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
+import { space } from "../../lib/ui/spacing";
 import type { JSX, ScrollingHostProps, StyleProp, ViewStyle } from "nsh";
 import {
   cleanup,
@@ -164,7 +165,7 @@ export function DialogContent(props: DialogContentProps) {
       <Scroll
         scrollsToTop={false}
         style={{ ...CARD_BODY_FILL, margin: -BODY_BLEED }}
-        contentStyle={{ gap: 12, padding: BODY_BLEED }}
+        contentStyle={{ gap: space.group, padding: BODY_BLEED }}
         keyboardDismissMode="on-drag"
         fadingEdgeLength={props.fadingEdgeLength ?? 0}
       >
@@ -265,8 +266,8 @@ function dialogCard(): ViewStyle {
     borderWidth: terminal
       ? stroke.hairline
       : surfaceBorderWidth(typeof edge === "string" ? edge : undefined),
-    padding: 20,
-    gap: 12,
+    padding: space.frame,
+    gap: space.group,
     ...(modal ?? {}),
     ...(terminal ? { borderColor: colors.border } : null),
   };

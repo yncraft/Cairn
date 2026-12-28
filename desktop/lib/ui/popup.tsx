@@ -1,5 +1,6 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
+import { space } from "./spacing";
 import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
 import { horizontalSizeClass, platform, reduceMotion, View } from "nsh";
 
@@ -114,9 +115,9 @@ export function popoverSurface(o?: PopoverSurfaceOptions): ViewStyle {
     ?
       { padding: TERMINAL_COLUMN, gap: TERMINAL_COLUMN }
     : o?.compact
-      ? { padding: 12, gap: 4 }
+      ? { padding: space.group, gap: space.inline }
       :
-        { padding: platform.desktop ? 14 : 16, gap: 12 };
+        { padding: space.section, gap: space.group };
   return { ...popupSurface(), ...room, width: o?.width };
 }
 
@@ -132,7 +133,7 @@ export const itemSpacing = {
   },
 };
 
-const POPUP_PAD = 4;
+const POPUP_PAD = space.inline;
 
 export function rowVerticalPad(): number {
   return Math.max(itemSpacing.inset, POPUP_PAD);
@@ -160,7 +161,7 @@ export function sheetGrabber(): ViewStyle {
 
 export function sheetTopBand(): { paddingTop: number; gap: number } {
   const corner = Number(shape.modal);
-  return { paddingTop: Math.max(Number.isFinite(corner) ? corner : 0, 8), gap: 14 };
+  return { paddingTop: Math.max(Number.isFinite(corner) ? corner : 0, 8), gap: space.group };
 }
 
 export function itemRadius(): number {
@@ -212,7 +213,7 @@ export function PopIn(props: {
   );
 }
 
-export const menuIndicator = "group";
+export const menuIndicator = "group shrink-0";
 
 function menuMarkClass(): string {
   return `scale-75 items-center justify-center opacity-0 ${motionClass(["opacity", "transform"])} group-checked:scale-100 group-checked:opacity-100`;
