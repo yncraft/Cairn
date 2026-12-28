@@ -39,6 +39,7 @@ $warming = $args[0] -eq 'cache' -and $args[1] -eq 'warm'
 $cacheCommand = $args[0] -eq 'cache' -and !$warming
 $taskArgs = @($args)
 $snapshotWorkload = $null
+# Warm native hosts reuse the tool store, so validate their artifacts instead of Forge unit counters.
 if ($warming -and $args[2] -in 'nsh-ui','nsh-bytecode') {
     $targetAt = [Array]::IndexOf($args, '--target')
     if ($targetAt -ge 0 -and $targetAt + 1 -lt $args.Count -and $args[$targetAt + 1] -eq 'snapshot') {
