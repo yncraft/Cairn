@@ -1,6 +1,7 @@
 import { cleanup, computed, createAnimatedValue, fontScale, List, OffscreenCanvas, signal, split, Text, View, windowSize, type JSX, type ListRef } from "nsh";
 import { Checkbox, type InputProps } from "nsh/base";
-import { IndexClient, Locale, Shell, type JournalEntry, type JournalPage, type Source } from "cairn-native";
+import { FileDialog } from "nsh/desktop";
+import { IndexClient, Locale, type JournalEntry, type JournalPage, type Source } from "cairn-native";
 import { createToasts, Toaster } from "../components/ui/toast";
 import { Icon } from "nsh-icon";
 import { Check, FolderOpen, ListFilter, Plus, RefreshCw, Search, Trash2 } from "../lib/icons";
@@ -152,7 +153,7 @@ function FolderSources(props: DialogProps) {
     <ManagementToolbar testID="folder-path"
         leading={<IconButton {...shellLayout.queryIconButton} testID="folder-picker" size="sm" icon={FolderOpen} accessibilityLabel={props.label("settings_folder_picker_title")}
           tooltip={tooltipBubble(props.label("settings_folder_picker_title"))} disabled={task.busy()}
-          onPress={() => void task.run(() => Shell.pickFolder(props.label("settings_folder_picker_title")), path => { if (path) draft.set(path); })} />}
+          onPress={() => void task.run(() => FileDialog.openFolder({ title: props.label("settings_folder_picker_title") }), path => { if (path) draft.set(path); })} />}
         accessibilityLabel={props.label("folder_sources_path_label")} placeholder={props.label("folder_sources_path_label")}
         value={draft()} onChange={event => draft.set(event.value)} onSubmit={add}>
       <IconButton testID="folder-add" size="sm" icon={Plus} accessibilityLabel={props.label("folder_sources_add")} tooltip={tooltipBubble(props.label("settings_add_folder_source"))} onPress={add}

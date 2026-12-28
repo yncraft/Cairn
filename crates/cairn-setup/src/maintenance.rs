@@ -36,10 +36,6 @@ pub fn title(locale: &I18n, launch: Launch) -> String {
     format!("Cairn {}", locale.get(key))
 }
 
-pub fn browse(title: &str) -> Option<String> {
-    platform::browse_for_folder(title).map(|path| path.to_string_lossy().into_owned())
-}
-
 pub fn path_error(path: &str) -> Option<&'static str> {
     validate_install_path(path)
         .err()

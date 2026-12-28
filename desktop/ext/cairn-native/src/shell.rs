@@ -50,16 +50,6 @@ impl Shell {
         .map_err(|err| err.to_string())?
     }
 
-    /// Prompts for a folder on a Windows shell STA.
-    pub async fn pick_folder(title: String) -> Result<Option<String>, String> {
-        let owner = os::active_window_handle();
-        tokio::task::spawn_blocking(move || {
-            os::pick_folder(&title, owner).map_err(|e| e.to_string())
-        })
-        .await
-        .map_err(|e| e.to_string())?
-    }
-
     /// Opens the selected file or folder using its registered handler.
     pub async fn open(path: String, language: String) -> Result<(), String> {
         tokio::task::spawn_blocking(move || {

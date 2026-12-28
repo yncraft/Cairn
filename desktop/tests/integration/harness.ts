@@ -11,7 +11,6 @@ const defaultModules = {
     "Shell.rename": async () => true,
     "Shell.trash": async () => true,
     "Shell.copyText": () => {},
-    "Shell.pickFolder": async () => null,
   },
 };
 

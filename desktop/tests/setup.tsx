@@ -16,14 +16,14 @@ mount(() => {
     description: setup.label(success ? uninstall ? "uninstall_done_body" : "finish_body" : "error_msi_busy"),
     hasLog: true, action: success ? uninstall ? null : "open" : "retry",
   }));
-  return <SetupWindow client={{
+  return <SetupWindow openFolder={async () => typeof host.params.folder === "string" ? host.params.folder : null} client={{
     title: () => setup.title(), uninstall: () => uninstall,
     label: key => setup.label(key), percent: value => setup.percent(value),
     state: () => uninstall ? {
       ...initial, page: "uninstall", heading: setup.label("uninstall_title"),
       description: setup.label("uninstall_body"), action: "uninstall",
     } : initial,
-    pathError: path => setup.pathError(path), browse: async () => null,
+    pathError: path => setup.pathError(path),
     log: async () => Array.from({ length: 200 }, (_, i) => "Event " + (i + 1)),
     openInstalled: () => { throw new Error("Launch rejected"); },
     submit: (_, publish) => new Promise(resolve => {

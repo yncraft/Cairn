@@ -1,6 +1,6 @@
 import { AnimatedValue, cleanup, computed, effect, keymap, List, registerFont, signal, Text, View, type InputRef, type ListRef, type ViewRef } from "nsh";
 import { Progress } from "nsh/base";
-import { Application, Window } from "nsh/desktop";
+import { Application, type FileDialog, Window } from "nsh/desktop";
 import { Setup, type SetupAction, type SetupProgress, type SetupState } from "cairn-maintenance";
 import { Icon } from "nsh-icon";
 import { CircleAlert, CircleCheck, X } from "../lib/icons";
@@ -13,7 +13,7 @@ import { colors, font, shape, stroke } from "../lib/ui/theme";
 import { shellLayout } from "../lib/shell-layout";
 import { fadeTiming } from "../lib/shell-motion";
 
-type Client = Pick<Setup, "state" | "title" | "label" | "percent" | "submit" | "pathError" | "uninstall" | "browse" | "log" | "openInstalled">;
+type Client = Pick<Setup, "state" | "title" | "label" | "percent" | "submit" | "pathError" | "uninstall" | "log" | "openInstalled">;
 type Label = (key: string) => string;
 type Flow =
   | { kind: "ready"; state: SetupState }
@@ -111,7 +111,7 @@ const actionKey: Record<SetupAction, string> = {
   removeFiles: "action_remove_remaining", retry: "action_retry", rediscover: "action_retry",
 };
 
-export function SetupWindow(props: { client: Client }) {
+export function SetupWindow(props: { client: Client; openFolder: typeof FileDialog.openFolder }) {
   const client = props.client;
   const label = (key: string) => client.label(key);
   const uninstall = client.uninstall();
@@ -148,7 +148,7 @@ export function SetupWindow(props: { client: Client }) {
     error.set("");
     try {
       if (task === "browse") {
-        const path = await client.browse();
+        const path = await props.openFolder({ title: label("location_title") });
         if (path != null) folder.set(path);
       } else log.set(await client.log());
     } catch {

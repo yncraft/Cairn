@@ -9,10 +9,6 @@ mod explorer;
 pub use explorer::{
     OpenFileError, open_file, open_folder_and_select, open_url, show_properties_dialog,
 };
-#[cfg(windows)]
-mod folder_picker;
-#[cfg(windows)]
-pub use folder_picker::pick_folder;
 
 use super::os_text::log_failed;
 use super::os_text::recycle_bin_extension_lower;

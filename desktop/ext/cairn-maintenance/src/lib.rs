@@ -199,14 +199,6 @@ impl Setup {
         maintenance::path_error(&path).map(|key| self.locale.get(key))
     }
 
-    /// Opens the Windows folder picker and preserves the input when cancelled.
-    pub async fn browse(this: Instance<Self>) -> Result<Option<String>, String> {
-        let title = this.with(|client| client.locale.get("location_title"));
-        tokio::task::spawn_blocking(move || maintenance::browse(&title))
-            .await
-            .map_err(|e| e.to_string())
-    }
-
     /// Reads only the log produced by this session.
     pub async fn log(this: Instance<Self>) -> Result<Vec<String>, String> {
         let path = this

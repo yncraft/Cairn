@@ -2,6 +2,17 @@ import { expect, open, test } from "nsh/test";
 
 const window = { platform: "windows", width: 520, height: 240 } as const;
 
+test("a picked installation folder is shown in full and ready to edit", async () => {
+  const folder = "D:\\应用程序\\Cairn";
+  const app = await open("./setup.tsx", { ...window, host: { params: { folder } } });
+  await app.press("id:setup-browse");
+  await app.waitUntil(() => app.enabled("id:setup-install"));
+  expect(app.value("id:setup-path")).toBe(folder);
+  await app.keyboard.press("ctrl+a");
+  await app.keyboard.press("Backspace");
+  expect(app.value("id:setup-path")).toBe("");
+});
+
 test("setup validates the folder, locks the transaction and returns from the log to retry", async () => {
   const app = await open("./setup.tsx", window);
   await app.waitFor("id:setup-path");
