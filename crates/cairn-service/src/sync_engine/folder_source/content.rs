@@ -21,10 +21,17 @@ impl FolderMetadataRefresh {
         matches!(self, Self::AppliedChanged)
     }
 
-    #[cfg(test)]
     pub(crate) fn applied(self) -> bool {
         !matches!(self, Self::Skipped)
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct ContentStamp {
+    size: u64,
+    modified: i64,
+    created: i64,
+    identity: super::FolderIdentity,
 }
 
 impl FolderSource {
@@ -58,23 +65,26 @@ impl FolderSource {
             .collect()
     }
 
-    pub(super) fn live_content_keys(&self) -> HashMap<u64, (u64, i64, i64)> {
+    pub(super) fn live_content_keys(&self) -> HashMap<u64, ContentStamp> {
         self.records
             .iter()
-            .filter(|record| !record.is_tombstone())
-            .map(|record| {
+            .zip(&self.identities)
+            .filter(|(record, _)| !record.is_tombstone())
+            .map(|(record, &identity)| {
                 (
                     record.frn,
-                    (record.size, record.modified_ts, record.created_ts),
+                    ContentStamp {
+                        size: record.size,
+                        modified: record.modified_ts,
+                        created: record.created_ts,
+                        identity,
+                    },
                 )
             })
             .collect()
     }
 
-    pub(super) fn reconcile_content_pending(
-        &mut self,
-        previous_live: &HashMap<u64, (u64, i64, i64)>,
-    ) {
+    pub(super) fn reconcile_content_pending(&mut self, previous_live: &HashMap<u64, ContentStamp>) {
         let queued_changes = std::mem::take(&mut self.pending_content_changes);
         let queued_deletions = std::mem::take(&mut self.pending_content_deletions);
         let live = self.live_content_keys();
@@ -193,6 +203,7 @@ impl FolderSource {
         &mut self,
         update: RefreshedRecordMetadata,
         snapshot_path: &str,
+        identity: super::FolderIdentity,
     ) -> FolderMetadataRefresh {
         let Some(record) = self.records.get(update.index as usize).copied() else {
             self.queue_pending_content_change(update.frn);
@@ -203,6 +214,9 @@ impl FolderSource {
             return FolderMetadataRefresh::Skipped;
         }
         if record.is_tombstone() {
+            return FolderMetadataRefresh::Skipped;
+        }
+        if self.identity(update.index) != identity {
             return FolderMetadataRefresh::Skipped;
         }
         if self.record_path_at(update.index as usize).as_deref() != Some(snapshot_path) {
@@ -339,6 +353,7 @@ mod tests {
                 0,
             ),
             &snapshot_path,
+            folder.identity(idx),
         );
         assert!(
             !outcome.applied() && !outcome.changed(),
@@ -369,6 +384,7 @@ mod tests {
                 0,
             ),
             &current_path,
+            folder.identity(idx),
         );
         assert_eq!(
             outcome,
@@ -386,6 +402,7 @@ mod tests {
                 0,
             ),
             &current_path,
+            folder.identity(idx),
         );
         assert_eq!(
             repeat,
@@ -452,8 +469,7 @@ mod tests {
         let _ = folder.flush_pending_content_changes();
         assert!(folder.flush_pending_content_changes().is_empty());
         let mut previous = folder.live_content_keys();
-        let (size, modified_ts, created_ts) = previous[&frn];
-        previous.insert(frn, (size, modified_ts, created_ts + 1));
+        previous.get_mut(&frn).unwrap().created += 1;
         folder.reconcile_content_pending(&previous);
         assert!(
             folder.flush_pending_content_changes().contains(&frn),

@@ -220,6 +220,69 @@ fn backfill_with(engine: &MultiVolumeEngine, port: &RecordingWorkerPort) {
     assert!(status.state.is_ready(), "status {status:?}");
 }
 
+#[cfg(windows)]
+#[test]
+fn folder_backfill_preserves_creation_ticks_and_only_events_adopt_a_replacement() {
+    use std::fs::{File, FileTimes};
+    use std::os::windows::fs::FileTimesExt;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("docs");
+    std::fs::create_dir(&root).unwrap();
+    let file = root.join("archive.txt");
+    let before_epoch = UNIX_EPOCH - Duration::from_nanos(1_000_000_100);
+    let create = |contents: &str| {
+        use std::io::Write;
+        let mut output = File::create(&file).unwrap();
+        output.write_all(contents.as_bytes()).unwrap();
+        output
+            .set_times(
+                FileTimes::new()
+                    .set_created(before_epoch)
+                    .set_modified(before_epoch),
+            )
+            .unwrap();
+    };
+    create("original");
+    let engine = folder_engine(&temp.path().join("svc"), content_cfg());
+    let sid = insert_folder(&engine, &root, 1000);
+    let cfg = engine.get_config();
+    let rules = ContentRules::new(&cfg, &engine.self_data_dirs);
+    let read = || {
+        let sources = engine.folder_sources.read().unwrap();
+        let source = &sources[&sid];
+        let row = &source.records()[0];
+        assert_eq!(
+            row.created_ts,
+            cairn_core::time::FILETIME_UNIX_EPOCH_TICKS as i64 - 10_000_001
+        );
+        assert_eq!(row.modified_ts, 0);
+        (source.identity(0), row.size, row.frn)
+    };
+    let original = read();
+    let (tasks, _, _) = engine.collect_folder_content_delta(&rules);
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(read(), original);
+    std::fs::rename(&file, temp.path().join("old.txt")).unwrap();
+    create("replacement");
+    engine
+        .folder_sources
+        .write()
+        .unwrap()
+        .get_mut(&sid)
+        .unwrap()
+        .queue_pending_content_change(original.2);
+    let (tasks, _, changed) = engine.collect_folder_content_delta(&rules);
+    assert!(tasks.is_empty() && !changed);
+    assert_eq!(read(), original);
+    apply_events(&engine, sid, vec![FolderWatchEvent::Modified(file)]);
+    let (tasks, _, _) = engine.collect_folder_content_delta(&rules);
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].size, "replacement".len() as u64);
+    assert_ne!(read().0, original.0);
+}
+
 #[test]
 fn folder_events_modify_add_delete_rename_and_rescan_sync_to_content() {
     let temp = tempfile::tempdir().expect("temp");

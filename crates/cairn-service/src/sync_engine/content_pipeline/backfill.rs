@@ -260,16 +260,24 @@ impl MultiVolumeEngine {
         (changes, deletions)
     }
 
-    fn refresh_folder_pending_metadata(&self, changes: &HashMap<SourceId, HashSet<u64>>) -> bool {
+    fn changed_folder_content_tasks(
+        &self,
+        changes: &HashMap<SourceId, HashSet<u64>>,
+        rules: &ContentRules<'_>,
+    ) -> (Vec<ContentIndexTask>, HashSet<(u64, u64)>, bool) {
+        let mut tasks = Vec::new();
+        let mut deletions = HashSet::new();
         let mut pending: Vec<(SourceId, u32, u64, String)> = Vec::new();
         {
             let folders = self.folder_sources.read().unwrap();
             for (sid, frns) in changes {
                 let Some(folder) = folders.get(sid) else {
+                    deletions.extend(frns.iter().map(|&frn| (u64::from(sid.0), frn)));
                     continue;
                 };
                 for frn in frns {
                     let Some(indices) = folder.record_indices_for_frn(*frn) else {
+                        deletions.insert((folder.content_volume_id(), *frn));
                         continue;
                     };
                     for &index in indices {
@@ -283,12 +291,14 @@ impl MultiVolumeEngine {
             }
         }
         if pending.is_empty() {
-            return false;
+            return (tasks, deletions, false);
         }
-        let updates: Vec<(SourceId, RefreshedRecordMetadata, String)> = pending
+        let updates: Vec<_> = pending
             .into_iter()
             .filter_map(|(sid, index, frn, path)| {
-                let metadata = std::fs::symlink_metadata(&path).ok()?;
+                let (metadata, identity) =
+                    crate::sync_engine::folder_source::folder_entry(std::path::Path::new(&path))
+                        .ok()?;
                 let (is_dir, _) = directory_and_reparse(&metadata);
                 Some((
                     sid,
@@ -296,65 +306,37 @@ impl MultiVolumeEngine {
                         index,
                         frn,
                         size: if is_dir { 0 } else { metadata.len() },
-                        created_ts: crate::filetime::system_time_to_filetime(metadata.created()),
+                        created_ts: crate::filetime::creation_ticks(&metadata),
                         modified_ts: crate::filetime::system_time_to_filetime(metadata.modified()),
                         win32_attributes:
                             crate::sync_engine::folder_source::metadata_win32_attributes(&metadata),
                     },
                     path,
+                    identity,
                 ))
             })
             .collect();
         let mut folders = self.folder_sources.write().unwrap();
         let mut any_changed = false;
-        for (sid, update, path) in updates {
-            if let Some(folder) = folders.get_mut(&sid) {
-                any_changed |= folder
-                    .apply_refreshed_record_metadata_checked(update, &path)
-                    .changed();
-            }
-        }
-        any_changed
-    }
-
-    pub(super) fn changed_folder_content_tasks(
-        &self,
-        changes: &HashMap<SourceId, HashSet<u64>>,
-        rules: &ContentRules<'_>,
-    ) -> (Vec<ContentIndexTask>, Vec<(u64, u64)>) {
-        let folders = self.folder_sources.read().unwrap();
-        let mut tasks = Vec::new();
-        let mut deletions = HashSet::new();
-        for (sid, frns) in changes {
-            let Some(folder) = folders.get(sid) else {
-                for frn in frns {
-                    deletions.insert((u64::from(sid.0), *frn));
-                }
+        for (sid, update, path, identity) in updates {
+            let Some(folder) = folders.get_mut(&sid) else {
                 continue;
             };
-            for frn in frns {
-                let Some(indices) = folder.record_indices_for_frn(*frn) else {
-                    deletions.insert((folder.content_volume_id(), *frn));
-                    continue;
-                };
-                for &index in indices {
-                    let index = index as usize;
-                    if rules
-                        .self_roots
-                        .excludes(&Self::folder_record_path(folder, index))
-                    {
-                        continue;
-                    }
-                    match self.folder_content_task(folder, index, rules) {
-                        Some(task) => tasks.push(task),
-                        None => {
-                            deletions.insert((folder.content_volume_id(), *frn));
-                        }
-                    }
+            let index = update.index as usize;
+            let frn = update.frn;
+            let refresh = folder.apply_refreshed_record_metadata_checked(update, &path, identity);
+            any_changed |= refresh.changed();
+            if !refresh.applied() || rules.self_roots.excludes(&path) {
+                continue;
+            }
+            match self.folder_content_task(folder, index, rules) {
+                Some(task) => tasks.push(task),
+                None => {
+                    deletions.insert((folder.content_volume_id(), frn));
                 }
             }
         }
-        (tasks, deletions.into_iter().collect())
+        (tasks, deletions, any_changed)
     }
 
     pub(super) fn collect_folder_content_delta(
@@ -362,7 +344,8 @@ impl MultiVolumeEngine {
         rules: &ContentRules<'_>,
     ) -> (Vec<ContentIndexTask>, Vec<(u64, u64)>, bool) {
         let (changes, deletions_by_source) = self.drain_pending_folder_content_changes();
-        let metadata_changed = self.refresh_folder_pending_metadata(&changes);
+        let (tasks, mut pending, metadata_changed) =
+            self.changed_folder_content_tasks(&changes, rules);
         let (present, live_by_source): (HashSet<SourceId>, HashMap<SourceId, HashSet<u64>>) = {
             let folders = self.folder_sources.read().unwrap();
             (
@@ -376,8 +359,6 @@ impl MultiVolumeEngine {
         let removed = self
             .content_pipeline
             .unlive_folder_document_deletions(&present, &live_by_source);
-        let (tasks, ineligible) = self.changed_folder_content_tasks(&changes, rules);
-        let mut pending: HashSet<(u64, u64)> = ineligible.into_iter().collect();
         pending.extend(removed);
         for (sid, frns) in deletions_by_source {
             for frn in frns {
@@ -515,7 +496,7 @@ impl MultiVolumeEngine {
                         index,
                         frn,
                         size: if is_dir { 0 } else { metadata.len() },
-                        created_ts: crate::filetime::system_time_to_filetime(metadata.created()),
+                        created_ts: crate::filetime::creation_ticks(&metadata),
                         modified_ts: crate::filetime::system_time_to_filetime(metadata.modified()),
                         win32_attributes:
                             crate::sync_engine::folder_source::metadata_win32_attributes(&metadata),

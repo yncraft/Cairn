@@ -47,6 +47,7 @@ fn test_export_to_csv() {
 
     let rows = vec![
         cairn_protocol::message::FileRowData {
+            identity: None,
             flags: 0,
             name_highlights: vec![],
             path_highlights: vec![],
@@ -68,6 +69,7 @@ fn test_export_to_csv() {
             source_id: cairn_protocol::message::SourceId(0),
         },
         cairn_protocol::message::FileRowData {
+            identity: None,
             flags: 0,
             name_highlights: vec![],
             path_highlights: vec![],
@@ -98,6 +100,7 @@ fn test_export_to_csv() {
 
 fn make_row(frn: u64, name: &str, path: &str, size: u64) -> cairn_protocol::message::FileRowData {
     cairn_protocol::message::FileRowData {
+        identity: None,
         flags: 0,
         name_highlights: vec![],
         path_highlights: vec![],

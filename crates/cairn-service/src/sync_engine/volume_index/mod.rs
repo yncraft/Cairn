@@ -141,6 +141,7 @@ fn apply_size_delta(value: u64, delta: i128) -> u64 {
 pub(crate) fn build_file_row<F, P>(
     view: &SourceView<'_>,
     record_idx: u32,
+    identity: Option<cairn_protocol::message::RowIdentity>,
     folded_terms: &[Vec<u8>],
     snippet_lookup: F,
     property_lookup: P,
@@ -171,6 +172,7 @@ where
     }
 
     Some(FileRowData {
+        identity,
         frn: rec.frn,
         name: name.to_string(),
         path: parent_path.to_string(),
@@ -783,6 +785,11 @@ impl VolumeIndex {
     pub(crate) fn compact_if_needed(&mut self) -> bool {
         self.compact_with_policy(CompactPolicy::PRODUCTION)
             .is_some()
+    }
+
+    pub(crate) fn row_identity(&self) -> Option<cairn_protocol::message::RowIdentity> {
+        let serial = u32::try_from(self.volume_serial).ok()?;
+        (serial != 0).then_some(cairn_protocol::message::RowIdentity::Ntfs { serial })
     }
 
     pub fn set_identity(&mut self, identity: VolumeIdentity) {

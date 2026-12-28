@@ -279,6 +279,7 @@ mod tests {
         };
 
         let row = FileRowData {
+            identity: None,
             frn: 42,
             name: "clip.mp4".to_string(),
             path: r"C:\Media\clip.mp4".to_string(),
@@ -506,8 +507,8 @@ mod wire_layout {
     #[test]
     fn protocol_carries_config_revision_and_index_cursor_fields_at_the_end_of_the_payload() {
         assert_eq!(
-            PROTOCOL_VERSION, 3,
-            "index cursor and source identity fields bumped the wire protocol"
+            PROTOCOL_VERSION, 4,
+            "folder identities are carried in search rows"
         );
 
         let toml: &[u8] = b"a = 1";

@@ -13,9 +13,9 @@ use cairn_core::syntax::{MAX_CHILD_FILTERS, MAX_CONTENT_TERMS, parse_query_with}
 use cairn_protocol::framed::FramedPipeStream;
 use cairn_protocol::message::{
     ClientRequest, ERROR_CODE_CONFIG_REVISION_CONFLICT, ERROR_CODE_INVALID_REQUEST,
-    ERROR_CODE_QUERY_TOO_COMPLEX, Envelope, FileRowData, IndexCursor, MAX_SORT_KEYS,
-    PROTOCOL_VERSION, ResponsePayload, SourceId, config_revision_conflict_message,
-    folder_source_not_configured_message,
+    ERROR_CODE_QUERY_TOO_COMPLEX, Envelope, FileRowData, FolderIdentity, IndexCursor,
+    MAX_SORT_KEYS, PROTOCOL_VERSION, ResponsePayload, RowIdentity, SourceId,
+    config_revision_conflict_message, folder_source_not_configured_message,
 };
 use cairn_protocol::status::{
     ContentIndexState, ContentIndexStatus, INDEX_JOURNAL_MAX_BYTES, INDEX_JOURNAL_MAX_ENTRIES,
@@ -271,6 +271,7 @@ impl SyntheticState {
     fn new() -> Self {
         let mut rows = Vec::with_capacity(260);
         let base_ts = 1_760_000_000i64;
+        let drive = RowIdentity::Ntfs { serial: 1 };
         let special = [
             ("Cargo.toml", r"C:\Workspace\Cairn\", 4_096u64, false),
             (
@@ -284,6 +285,7 @@ impl SyntheticState {
         ];
         for (idx, (name, path, size, is_dir)) in special.into_iter().enumerate() {
             rows.push(FileRowData {
+                identity: Some(drive),
                 frn: (idx + 1) as u64,
                 name: name.to_owned(),
                 path: path.to_owned(),
@@ -297,24 +299,28 @@ impl SyntheticState {
         }
         for idx in 0..256u64 {
             let name = format!("item-{idx:03}.txt");
-            let path = if idx % 2 == 0 {
-                r"C:\Workspace\Cairn\fixtures\".to_owned()
+            let (path, source_id, identity) = if idx % 2 == 0 {
+                (r"C:\Workspace\Cairn\fixtures\", SourceId(0), drive)
             } else {
-                r"C:\Projects\Alpha\".to_owned()
+                (
+                    r"C:\Projects\Alpha\",
+                    SourceId(10_000),
+                    RowIdentity::Folder(FolderIdentity::Known {
+                        volume: 1,
+                        file_id: u128::from(100 + idx),
+                    }),
+                )
             };
             rows.push(FileRowData {
+                identity: Some(identity),
                 frn: 100 + idx,
                 name,
-                path,
+                path: path.to_owned(),
                 size: (idx + 1) * 1_024,
                 modified_ts: base_ts + (idx as i64) * 120,
                 created_ts: base_ts - 86_400 + (idx as i64) * 120,
                 is_dir: false,
-                source_id: if idx % 2 == 0 {
-                    SourceId(0)
-                } else {
-                    SourceId(10_000)
-                },
+                source_id,
                 ..FileRowData::default()
             });
         }

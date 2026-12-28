@@ -433,9 +433,20 @@ fn compact_drops_tombstones_and_excluded_subtrees_and_remaps_parents() {
     let cancel = CancellationToken::new();
     let matches = query_rows(&vol, &parse_query("notes"), &cancel);
     assert_eq!(matches, vec![2]);
-    let row = crate::sync_engine::build_file_row(&vol.view(), 2, &[], |_| Vec::new(), |_, _| None)
-        .expect("file row");
+    let row = crate::sync_engine::build_file_row(
+        &vol.view(),
+        2,
+        vol.row_identity(),
+        &[],
+        |_| Vec::new(),
+        |_, _| None,
+    )
+    .expect("file row");
     assert_eq!(row.name, "notes.txt");
+    assert_eq!(
+        row.identity,
+        Some(cairn_protocol::message::RowIdentity::Ntfs { serial: 42 })
+    );
 
     assert!(
         vol.compact_with_policy(policy).is_none(),

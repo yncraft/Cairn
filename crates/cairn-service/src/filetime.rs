@@ -26,6 +26,18 @@ pub fn system_time_to_filetime(time: io::Result<SystemTime>) -> i64 {
     }
 }
 
+pub fn creation_ticks(metadata: &std::fs::Metadata) -> i64 {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        i64::try_from(metadata.creation_time()).unwrap_or(i64::MAX)
+    }
+    #[cfg(not(windows))]
+    {
+        system_time_to_filetime(metadata.created())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

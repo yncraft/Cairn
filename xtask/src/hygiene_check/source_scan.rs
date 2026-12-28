@@ -404,6 +404,10 @@ pub(crate) const INCLUDE_SITES: &[(&str, &str)] = &[
         "../../cairn-shared/win32_wide.rs",
     ),
     (
+        "crates/cairn-service/src/sync_engine/folder_source/scan.rs",
+        "../../../../cairn-shared/file_entry.rs",
+    ),
+    (
         "crates/cairn-setup-bin/build.rs",
         "../../crates/cairn-shared/build_winres.rs",
     ),
