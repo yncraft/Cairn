@@ -1,4 +1,5 @@
-import { cleanup, effect, signal, untracked } from "nsh";
+import { createShortcutKeys } from "../components/shortcut-hint";
+import { Clipboard, cleanup, effect, signal, untracked } from "nsh";
 import { Application, currentWindow, displays, Menu, type Display } from "nsh/desktop";
 import { DesktopShell, type HotkeyEvent, type Launch, type TrayAnchor, type TrayIcon } from "cairn-native";
 import type { TrayCommand } from "./tray-menu";
@@ -20,15 +21,19 @@ type Request = TrayCommand | HotkeyEvent | Launch;
 
 export type DesktopIntegration = {
   launch: typeof DesktopShell.launch;
+  pressedShortcutKeys: typeof DesktopShell.pressedShortcutKeys;
   registerHotkey(dispatch: (event: Request) => void): void;
+  canPaste(): Promise<boolean>;
   performEdit(role: EditRole): void;
   installTray(listener: (anchor: TrayAnchor | null) => void): Promise<Pick<TrayIcon, "dispose">>;
 };
 
 export const nativeDesktop: DesktopIntegration = {
   launch: DesktopShell.launch,
+  pressedShortcutKeys: DesktopShell.pressedShortcutKeys,
   registerHotkey: DesktopShell.registerHotkey,
   installTray: DesktopShell.installTray,
+  canPaste: () => Clipboard.hasText(),
   performEdit: role => Menu.perform(role),
 };
 
@@ -75,7 +80,8 @@ export function createDesktop(settings: WindowPreferences, integration: DesktopI
       cleanup(() => { target = undefined; });
     });
   }
-  return { opening, attach, tray, closeTray, dispatch, updateLabel, performEdit: integration.performEdit };
+  const shortcuts = createShortcutKeys(integration.pressedShortcutKeys);
+  return { opening, attach, tray, closeTray, dispatch, updateLabel, shortcuts, canPaste: integration.canPaste, performEdit: integration.performEdit };
 }
 
 function bindWindow(settings: WindowPreferences, actions: WindowActions) {

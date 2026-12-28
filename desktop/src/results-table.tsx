@@ -337,7 +337,8 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       // The event point is in root coordinates; the anchor is absolute within this surface.
       const origin = (await surface?.measure())?.pagePosition;
       if (!origin || tab.awaitingViewport()) return;
-      contextMenu.set({ items, point: { x: event.x, y: event.y }, origin, outer: null });
+      const width = event.row != null ? shellLayout.menuWidth.results : shellLayout.menuWidth.navigation;
+      contextMenu.set({ items, width, point: { x: event.x, y: event.y }, origin, outer: null });
     }}
     renderHeaderCell={cell => {
       const rank = () => props.tab.sort().findIndex(item => item.column === cell.key);

@@ -1,7 +1,8 @@
 import { host, mount, signal, Text } from "nsh";
 import { Window } from "nsh/desktop";
-import { Locale, type SearchClient, type SearchRow } from "cairn-native";
+import { DesktopShell, Locale, type SearchClient, type SearchRow } from "cairn-native";
 import { recordFileCommands } from "./file-commands";
+import { createShortcutKeys, ShortcutKeys } from "../components/shortcut-hint";
 import { ResultColumns } from "../src/result-columns";
 import { ConfirmationPanel, type Confirmation } from "../components/panel";
 import { createToasts, Toaster } from "../components/ui/toast";
@@ -85,12 +86,17 @@ mount(() => {
       return true;
     },
   });
+  const shortcuts = createShortcutKeys(DesktopShell.pressedShortcutKeys);
+  const layout = new ResultColumns(!!host.params.properties);
+  if (host.params.properties) layout.hidden.set(["framerate"]);
   return <Window id="main" title="Cairn">
-    <ResultsTable files={files} trash={trash}
-      toasts={toasts} tab={tab} modes={modes} layout={new ResultColumns()} viewportWidth={content ? 1280 : 800}
-      label={label} language={language}
-      confirm={request => dialog.set({ ...request, apply: async () => { applied.update(count => count + 1); } })}
-      blocked={dialog() != null} />
+    <ShortcutKeys.Provider value={shortcuts}>
+      <ResultsTable files={files} trash={trash}
+        toasts={toasts} tab={tab} modes={modes} layout={layout} viewportWidth={content ? 1280 : 800}
+        label={label} language={language}
+        confirm={request => dialog.set({ ...request, apply: async () => { applied.update(count => count + 1); } })}
+        blocked={dialog() != null} />
+    </ShortcutKeys.Provider>
     <Toaster queue={toasts} dismissLabel={label("toast_dismiss")} blocked={dialog() != null} />
     <If when={!content}><Text testID="outcome" accessibilityLabel={"Rows " + tab.tableRowCount()}>{tab.error() || "applied=" + applied()}</Text></If>
     <If when={host.params.degraded}><Text role="button" testID="reload" onPress={() => tab.reload()}>{label("status_refresh")}</Text></If>

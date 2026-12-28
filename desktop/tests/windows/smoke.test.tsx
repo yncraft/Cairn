@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { shellLayout } from "../../lib/shell-layout";
 import { hasSelectedResult } from "../selection";
 
 const windowsOptions = { platform: "windows", width: 1280, height: 800, locale: "zh-CN" } as const;
@@ -178,12 +179,17 @@ for (const [language, excludeHidden] of [
     await app.rightClick("id:search-input");
     await app.waitFor(option);
     expect(app.menu()).toBeNull();
+    const menu = app.layout("role:menu")!;
+    expect(menu.width).toBe(shellLayout.menuWidth.search);
     expect(app.accessibility(option)?.checked).toBe("false");
     await app.press(option);
     await app.waitFor(option, { state: "gone" });
     await app.rightClick("id:search-input");
     await app.waitFor(option);
     expect(app.accessibility(option)?.checked).toBe("true");
+    const checked = app.layout("role:menu")!;
+    expect(checked.width).toBe(menu.width);
+    expect(checked.height).toBe(menu.height);
     await app.keyboard.press("Escape");
     await app.waitFor(option, { state: "gone" });
     expect(app.value("id:search-input")).toBe("x");
@@ -219,6 +225,15 @@ test("search editing keeps native history and selection across menu focus change
   await app.waitFor("role:menu", { state: "gone" });
   await app.keyboard.press("z");
   expect(app.value(field)).toBe("yz");
+  await app.keyboard.press("ctrl+f");
+  await app.keyboard.press("alt+p");
+  await app.keyboard.press("shift+f10");
+  await app.waitFor("role:menuitem[Copy]");
+  expect(app.enabled("role:menuitem[Copy]")).toBe(true);
+  await app.keyboard.press("Escape");
+  await app.waitFor("role:menu", { state: "gone" });
+  await app.keyboard.press("q");
+  expect(app.value(field)).toBe("q");
   await choose("Clear search");
   expect(app.value(field)).toBe("");
 });

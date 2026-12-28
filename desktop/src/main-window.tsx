@@ -7,7 +7,7 @@ import { MatchToggle } from "./match-toggle";
 import { IndexClient, Locale, ScrollbarSettings, UpdateClient, type Source } from "cairn-native";
 import { AppWindow, FileArchive, FileAudio, FileImage, FileText, FileVideo, Folder, LayoutGrid, Recycle, RefreshCw, X } from "../lib/icons";
 import { IconButton } from "../components/ui/button";
-import { ShortcutHint } from "../components/shortcut-hint";
+import { ShortcutHint, ShortcutKeys } from "../components/shortcut-hint";
 import { CommandMenu, createCommandMenu } from "../components/command-menu";
 import { searchInputMenu } from "./search-input-menu";
 import { ToolbarInput } from "../components/toolbar-input";
@@ -163,7 +163,9 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   function focusSearch() {
     active().clearSelection();
     searchInput?.focus();
-    searchInput?.setSelection(0, active().location().text.length);
+    const length = active().location().text.length;
+    searchInput?.setSelection(0, length);
+    selectedText = length > 0;
   }
   function showSettings() {
     active().clearSelection();
@@ -178,6 +180,8 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   const editMenu = createCommandMenu(() => [active(), inBin(), locale(), visible()]);
   const focusField = () => searchInput?.focus();
   let selectedText = false;
+  const queryText = computed(() => active().location().text);
+  effect(() => { queryText(); selectedText = false; });
   const searchBlocked = () => dialog() != null || desktop.tray() != null || brandMenu() || sourceMenu() || editMenu() != null || input.composing();
   const suspended = () => searchBlocked() || tableModes.busy();
   const shortcuts: [string, () => void][] = [
@@ -306,10 +310,13 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
             onSelectionChange={({ start, end }) => { selectedText = start !== end; }}
             onContextMenu={event => {
               if (input.composing()) return;
+              const paste = signal(false);
+              void desktop.canPaste().then(paste.set, error => console.warn("Clipboard text availability", error));
               const items = searchInputMenu(active(), preferences, {
+                canPaste: paste,
                 selected: selectedText, focus: focusField, perform: desktop.performEdit,
               });
-              editMenu.set({ items, point: event.pagePosition, origin: { x: 0, y: 0 }, outer: null });
+              editMenu.set({ items, width: shellLayout.menuWidth.search, point: event.pagePosition, origin: { x: 0, y: 0 }, outer: null });
             }}
             placeholder={label(inBin() ? "recycle_bin_filter_placeholder" : "search_placeholder")}
             accessibilityLabel={label(inBin() ? "recycle_bin_filter_label" : "search_box_label")} value={active().location().text}
@@ -362,7 +369,9 @@ export function mainWindow(integration: DesktopIntegration, files: FileCommands)
     <Window id="main" title="Cairn" defaultPosition="center" open={desktop.opening() !== null} closeOnPress={false}
       defaultSize={shellLayout.windowSize} minSize={shellLayout.windowSize}
       titleBar={{ style: "hidden", height: shellLayout.titleHeight, controlsOffset: { x: 0, y: 0 } }}>
-      {() => <If when={preferences.ready()}>{() => SearchWindow(preferences, desktop, files)}</If>}
+      {() => <ShortcutKeys.Provider value={desktop.shortcuts}>
+        <If when={preferences.ready()}>{() => SearchWindow(preferences, desktop, files)}</If>
+      </ShortcutKeys.Provider>}
     </Window>
     <If when={desktop.tray()}>{menu => <TrayWindow anchor={menu().anchor} display={menu().display} label={preferences.label}
       updateLabel={desktop.updateLabel()} choose={desktop.dispatch} close={desktop.closeTray} />}</If>

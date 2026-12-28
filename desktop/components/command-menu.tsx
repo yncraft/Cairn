@@ -1,12 +1,14 @@
+import { space } from "../lib/ui/spacing";
 import { computed, linkedSignal, pixelRatio, View, windowSize } from "nsh";
 import { ContextMenu } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { MenuCheckboxItem, MenuItem as MenuRow, menuPopup, MenuSeparator } from "./ui/menu";
 
-const menuClientInset = 8;
+const menuClientInset = space.related;
 type Point = { x: number; y: number };
 type MenuPlacement = {
   items: MenuItem[];
+  width: number;
   point: Point;
   origin: Point;
   outer: { width: number; height: number } | null;
@@ -22,7 +24,7 @@ export function CommandMenu(props: {
   onCancel?: () => void;
 }) {
   const contextMenu = props.menu;
-  const chrome = menuPopup();
+  const chrome = menuPopup({ get width() { return contextMenu()?.width; } });
   const menuItems = computed(() => contextMenu()?.items);
   const menuAnchor = computed(() => {
     const menu = contextMenu();

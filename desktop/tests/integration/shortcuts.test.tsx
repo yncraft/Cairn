@@ -138,9 +138,11 @@ test("the search menu suspends window shortcuts and omits index filters in the r
     expect(app.layout(hint)?.clipped).toBe(false);
     for (const glyph of shortcut.split("+")) expect(app.shows(hint + " >> text:" + glyph)).toBe(true);
   }
+  for (const action of ["剪切", "复制", "粘贴", "全选", "清空搜索"]) {
+    expect(app.accessibility("role:menuitem[" + action + "]")?.disabled).toBe(true);
+  }
   const plain = app.layout("role:menuitem[清空搜索]")!;
   expect(app.layout("role:menuitem[撤销]")!.height).toBe(plain.height);
-  expect(app.accessibility("role:menuitem[清空搜索]")?.disabled).toBe(true);
   await app.keyboard.press("ctrl+t");
   expect(app.shows("id:search-tab-2")).toBe(false);
   await app.keyboard.press("Escape");
@@ -183,7 +185,7 @@ test("menu focus moves the row highlight without changing shortcut text or fill"
 
 test("held modifiers fill every enabled keycap across search, tooltips and menus", async () => {
   const app = await openApp({
-    clock: {}, modules: { "cairn-native": { "DesktopShell.pressedShortcutKeys": ["Ctrl"] } },
+    clock: {}, clipboard: "Cairn", modules: { "cairn-native": { "DesktopShell.pressedShortcutKeys": ["Ctrl"] } },
   });
   const fill = (name: string) => app.viewStyle("id:key-fill-" + name)!.opacity;
   await app.waitFor(field);

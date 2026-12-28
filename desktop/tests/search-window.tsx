@@ -20,7 +20,7 @@ mount(() => {
     };
   }
   if (host.params.recordEdits) {
-    return mainWindow({ ...nativeDesktop, performEdit: role => { void Storage.setItem("edit", role); } }, files);
+    return mainWindow({ ...nativeDesktop, canPaste: async () => true, performEdit: role => { void Storage.setItem("edit", role); } }, files);
   }
   if (!host.params.tray) return mainWindow(nativeDesktop, files);
   return mainWindow({
@@ -28,7 +28,8 @@ mount(() => {
     launch: () => nativeDesktop.launch(host.params.hidden ? ["--autostart"] : []),
     registerHotkey(dispatch) { host.on<TrayCommand>("tray", dispatch); },
     async installTray(listener) {
-      host.on("trayMenu", () => {
+      host.on<{ display: string; x: number; y: number } | null>("trayMenu", anchor => {
+        if (anchor) return listener(anchor);
         const screen = displays().find(display => display.primary)!;
         const size = screen.bounds.size;
         listener({ display: screen.id, x: Math.round(size.width * screen.scaleFactor) - 30,
