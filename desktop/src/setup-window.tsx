@@ -1,4 +1,5 @@
-import { AnimatedValue, cleanup, computed, effect, keymap, List, registerFont, signal, Text, View, type InputRef, type ListRef, type ViewRef } from "nsh";
+import { space } from "../lib/ui/spacing";
+import { Animated, cleanup, computed, createAnimatedValue, effect, keymap, List, reduceMotion, registerFont, signal, Text, View, type InputRef, type ListRef, type ViewRef } from "nsh";
 import { Progress } from "nsh/base";
 import { Application, type FileDialog, Window } from "nsh/desktop";
 import { ScrollbarSettings, Setup, type SetupAction, type SetupProgress, type SetupState } from "cairn-maintenance";
@@ -10,9 +11,9 @@ import { Panel } from "../components/panel";
 import { useScrollbars } from "../components/ui/scrollbar";
 import { TitleBar } from "../components/title-bar";
 import { ToolbarInput } from "../components/toolbar-input";
-import { colors, font, shape, stroke } from "../lib/ui/theme";
+import { colors, font, motion, shape, stroke } from "../lib/ui/theme";
 import { shellLayout } from "../lib/shell-layout";
-import { fadeTiming } from "../lib/shell-motion";
+import { followProgress, statusOpacity } from "../lib/shell-motion";
 
 type Client = Pick<Setup, "state" | "title" | "label" | "percent" | "submit" | "pathError" | "uninstall" | "log" | "openInstalled">;
 type Label = (key: string) => string;
@@ -36,7 +37,7 @@ void registerFont(Setup.chineseHeadingFont());
 
 function SetupTitle(props: { subtitle: string }) {
   const descriptor = chinese.test(props.subtitle) ? chineseHeading.fontFamily : latinHeading.fontFamily;
-  return <TitleBar contentClass="flex-row items-center" contentStyle={{ gap: 8 }}
+  return <TitleBar contentClass="flex-row items-center" contentStyle={{ gap: space.related }}
     style={{ height: titleHeight, minHeight: titleHeight, backgroundColor: colors.background }}>
     <Icon icon={mark} size={20} class="text-foreground" />
     <View class="flex-row gap-2" style={{ alignItems: "baseline" }}>
@@ -59,19 +60,41 @@ function Heading(props: { text: string; log?: boolean }) {
 function TransactionProgress(props: { progress: SetupProgress; client: Client }) {
   const caption = () => props.client.label(props.progress.caption);
   const value = () => props.progress.percent;
+  const waiting = computed(() => value() == null);
+  const width = signal(0);
+  const segment = 0.25;
+  const fraction = followProgress(() => (value() ?? 0) / 100);
+  const sweep = createAnimatedValue(0);
+  effect(() => {
+    if (!waiting()) return;
+    if (reduceMotion()) {
+      sweep.set(0.5);
+      return;
+    }
+    const loop = Animated.loop(Animated.timing(sweep, {
+      toValue: 1, duration: motion.sweep.duration, easing: motion.sweep.timingFunction,
+    }));
+    void loop.start();
+    cleanup(() => loop.stop());
+  });
+  const offset = computed(() => waiting()
+    ? sweep.mul(1 + segment).sub(segment).mul(width())
+    : fraction.sub(1).mul(width()));
   return <View class="gap-2">
-    <View class="flex-row items-center justify-between">
-      <Text class="text-muted-foreground" style={copy} accessibilityLiveRegion="polite">{caption()}</Text>
-      <If when={value() != null}>
-        <Text testID="setup-percent" class="text-muted-foreground" style={{ ...copy, fontVariant: "tabular-nums" }}>
+    <View class="flex-row items-center justify-between gap-2">
+      <Text class="flex-1 min-w-0 text-muted-foreground" style={copy} accessibilityLiveRegion="polite">{caption()}</Text>
+      <If when={!waiting()}>
+        <Text testID="setup-percent" class="shrink-0 text-muted-foreground" style={{ ...copy, fontVariant: "tabular-nums" }}>
           {props.client.percent(value()!)}
         </Text>
       </If>
     </View>
-    <Progress testID="setup-progress" accessibilityLabel={caption()} indeterminate={value() == null} value={value() ?? undefined}
+    <Progress testID="setup-progress" accessibilityLabel={caption()} indeterminate={waiting()} value={value() ?? undefined}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
       trackClass="h-2 bg-muted overflow-hidden" trackStyle={{ borderRadius: shape.control }}
-      indicatorStyle={{ borderRadius: shape.control }}
-      indicatorClass={value() == null ? "h-2 w-full bg-accent" : "h-2 bg-primary"} />
+      indicatorClass="h-2 bg-primary"
+      indicatorStyle={{ width: waiting() ? `${segment * 100}%` : "100%", borderRadius: shape.control,
+        opacity: width() ? waiting() ? 0.6 : 1 : 0, transform: [{ translateX: offset() }] }} />
   </View>;
 }
 
@@ -139,7 +162,6 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
   const location = () => state().page === "location";
   let input: InputRef | undefined;
   let logButton: ViewRef | undefined;
-  const opacity = new AnimatedValue(1);
 
   function close() {
     if (busy()) return;
@@ -189,9 +211,6 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
       const result = await client.submit(folder(), update => {
         if (flow().kind === "working") publish(update);
       });
-      if (result.page === "finished" || result.page === "uninstalled") {
-        await opacity.timing(0, fadeTiming());
-      }
       folder.set(result.folder);
       flow.set({ kind: "ready", state: result });
     } catch {
@@ -206,28 +225,23 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
       if (log()) return;
       cleanup(keymap.bind("escape", close, { when: "always" }));
     });
-    effect(() => {
-      heading();
-      opacity.set(0);
-      void opacity.timing(1, fadeTiming());
-    });
-    cleanup(() => { void opacity.stop(); });
+    const opacity = statusOpacity(() => progress() ? "working" : state().page);
     return <View class="flex-1 bg-background">
       <SetupTitle subtitle={label(uninstall ? "uninstall_subtitle" : "setup_subtitle")} />
       <View class="flex-1 bg-card">
-        <View class="px-3 py-4 gap-4" style={{ opacity }}>
+        <View class="px-3 py-4 gap-3" style={{ opacity }}>
           <View class="flex-row items-center gap-2">
+            <Heading text={heading()} />
             <If when={!progress() && state().page === "failed"}>
-              <Icon icon={CircleAlert} size={16} class="text-destructive" />
+              <Icon icon={CircleAlert} size={shellLayout.iconSize} class="text-destructive" />
             </If>
             <If when={!progress() && ["maintenance", "finished", "uninstalled"].includes(state().page)}>
-              <Icon icon={CircleCheck} size={16} class="text-foreground" />
+              <Icon icon={CircleCheck} size={shellLayout.iconSize} class="text-foreground" />
             </If>
-            <Heading text={heading()} />
           </View>
           <If when={progress()} else={<View class="gap-2">
             <If when={location()}>
-              <View class="flex-row items-center gap-2">
+              <View class="flex-row items-stretch gap-2">
                 <View class="flex-1 min-w-0 flex-row items-center border rounded px-2" style={{ borderColor: pathError() ? colors.destructive : colors.input }}>
                   <ToolbarInput testID="setup-path" ref={node => { input = node; }} value={folder()} disabled={busy()}
                     style={{ fontFamily: font.sans, fontSize: copy.fontSize }}
@@ -236,7 +250,7 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
                     onChange={event => { folder.set(event.value); if (pathError()) validatePath(event.value); }} />
                 </View>
                 <DisabledHint label={label("action_browse")} disabled={busy()} reason={label("setup_busy")}>
-                  <Button {...actionSize} testID="setup-browse" variant="outline" disabled={busy()} onPress={() => void auxiliary("browse")}>
+                  <Button size="sm" style={{ flexGrow: 1 }} testID="setup-browse" variant="outline" disabled={busy()} onPress={() => void auxiliary("browse")}>
                     {label("action_browse")}
                   </Button>
                 </DisabledHint>
@@ -249,14 +263,15 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
               <Text class="text-muted-foreground" style={copy}>{notice()}</Text>
             }</Each>
             <If when={error()}>{failure =>
-              <Text testID="setup-error" role="alert" class={failure().kind === "path" ? "text-destructive" : "text-foreground"} style={copy}>
+              <Text testID="setup-error" role="alert" class="text-destructive" style={copy}>
                 {failure().message}
               </Text>
             }</If>
           </View>}>{value => <TransactionProgress client={client} progress={value()} />}</If>
         </View>
       </View>
-      <View class="flex-row items-center justify-between px-3" style={{ height: 40, borderTopColor: colors.line, borderTopWidth: stroke.hairline }}>
+      <View style={{ height: stroke.hairline, backgroundColor: colors.line }} />
+      <View class="flex-row items-center justify-between px-3" style={{ height: 40, opacity }}>
         <If when={progress()} else={<>
           <View>
             <If when={state().hasLog}>
