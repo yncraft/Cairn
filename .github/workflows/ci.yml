@@ -40,7 +40,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    runs-on: ubuntu-slim
+    runs-on: windows-latest
     timeout-minutes: 1
     outputs:
       store: ${{ github.ref == 'refs/heads/main' && !inputs.read_only && 'forge-publish' || 'forge-read' }}
@@ -54,13 +54,12 @@ jobs:
       attempt: ${{ steps.plan.outputs.attempt }}
     steps:
       - name: Fetch the workflow revision and run metadata
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git clone --quiet --depth=2 --revision="$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" . &
-          checkout=$!
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"
-          wait "$checkout"
+          git clone --quiet --depth=2 --revision="$env:GITHUB_SHA" "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git" .
+          gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID" > "$env:RUNNER_TEMP/run.json"
       - id: plan
         env:
           CAIRN_COLD_RUN: ${{ inputs.cold }}
