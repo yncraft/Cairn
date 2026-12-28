@@ -47,7 +47,10 @@ const client = {
     await pause();
     return [...sources, { id: sources.length + 1, kind: "folder", root: path, state: "synced", count: "0", watching: true }];
   },
-  removeFolder: readOnly,
+  removeFolder: async (path: string) => {
+    if (!host.params.removable || path !== sources[0].root) return readOnly();
+    return sources.slice(1);
+  },
   setJournalEnabled: readOnly,
   rescan: async (id: number) => {
     if (typeof host.params.rescan !== "boolean" || id !== sources[0].id) return readOnly();

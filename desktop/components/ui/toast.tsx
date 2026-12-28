@@ -30,9 +30,9 @@ const visibleCount = 3;
 const lifetime = { info: 4000, action: 6000, warning: 6000, error: 8000 };
 const cardHeight = 56;
 const historyHeight = 40;
-const stackMotion = () => ({
+const stackMotion = (separate = false) => ({
   duration: motion.base.duration, exitDuration: motion.fast.duration,
-  collapsedPeek: 10, collapsedScaleStep: 0.125, collapsedVisible: visibleCount, expandedGap: 4,
+  collapsedPeek: separate ? cardHeight + 4 : 10, collapsedScaleStep: separate ? 0 : 0.125, collapsedVisible: visibleCount, expandedGap: 4,
 });
 
 export type ToastMessage = {
@@ -40,7 +40,7 @@ export type ToastMessage = {
   kind: "info" | "warning" | "error";
   title: string;
   description?: string;
-  action?: { label: string; run: () => void };
+  action?: { label: string } & ({ run: () => void } | { ready?: () => boolean; onTimeout: () => void; onCancel: () => void });
   escape?: "dismiss" | "passThrough";
 };
 
@@ -52,7 +52,7 @@ function toastRole(kind: ToastMessage["kind"]): AccessibilityRole {
   return kind === "error" ? "alert" : "status";
 }
 
-export function createToasts() {
+export function createToasts(suspended?: () => boolean) {
   const manager = new ToastManager(stackMotion());
   const shown = signal<NoticeEntry[]>([]);
   const expanded = signal(false);
@@ -62,17 +62,25 @@ export function createToasts() {
   let last = performance.now();
 
   function sync() {
-    shown.set(manager.visible(visibleCount).slice(-visibleCount).map(({ id, status }) =>
-      ({ id, status, message: records.get(id)!.message })));
+    const entries = manager.entries().map(({ id, status }) => ({ id, status, message: records.get(id)!.message }));
+    const undo = entries.findIndex(item => item.status !== "ending" && item.message.action && "onTimeout" in item.message.action);
+    if (undo >= 0) entries.push(...entries.splice(undo, 1));
+    shown.set(entries.slice(-visibleCount));
   }
 
   function tick() {
     const now = performance.now();
-    const paused = expanded() || focused() !== null;
+    const action = shown().at(-1)?.message.action;
+    const preparing = action && "onTimeout" in action && action.ready && !action.ready();
+    const paused = !!preparing || expanded() || focused() !== null || !!suspended?.();
     const change = manager.advance(paused);
     if (!paused) elapsed.set(elapsed() + now - last);
     last = now;
     for (const id of change.presented) records.get(id)!.start = elapsed();
+    for (const id of change.ending) {
+      const action = records.get(id)?.message.action;
+      if (action && "onTimeout" in action) action.onTimeout();
+    }
     for (const { id } of change.removed) {
       records.delete(id);
       if (focused() === id) focused.set(null);
@@ -97,6 +105,11 @@ export function createToasts() {
     cleanup(() => cancelAnimationFrame(frame));
   });
 
+  function separate() {
+    const front = shown().at(-1);
+    return !!front && front.status !== "ending" && !!front.message.action && "onTimeout" in front.message.action;
+  }
+
   function show(message: ToastMessage) {
     const duration = message.action && message.kind === "info" ? lifetime.action : lifetime[message.kind];
     records.set(message.id, { message, duration });
@@ -104,8 +117,14 @@ export function createToasts() {
     sync();
   }
 
+  function cancel(id: string) {
+    const action = records.get(id)?.message.action;
+    if (action && "onCancel" in action) action.onCancel();
+  }
+
   function dismiss(id: string) {
     if (!manager.dismiss(id)) return false;
+    cancel(id);
     if (focused() === id) focused.set(null);
     sync();
     return true;
@@ -114,13 +133,13 @@ export function createToasts() {
   function dismissAll() {
     focused.set(null);
     expanded.set(false);
-    manager.dismissAll();
+    manager.dismissAll().forEach(cancel);
     sync();
   }
 
   function invoke(id: string) {
     const action = records.get(id)?.message.action;
-    if (action && dismiss(id)) action.run();
+    if (action && dismiss(id) && "run" in action) action.run();
   }
 
   function claimAnnouncement(id: string, label: string) {
@@ -136,8 +155,11 @@ export function createToasts() {
     return record?.start == null ? 0 : Math.min(1, (now - record.start) / record.duration);
   }
 
-  cleanup(() => manager.dispose());
-  return { show, dismiss, dismissAll, invoke, claimAnnouncement, shown, expanded, focused, progress };
+  cleanup(() => {
+    manager.dismissAll().forEach(cancel);
+    manager.dispose();
+  });
+  return { show, separate, dismiss, dismissAll, invoke, claimAnnouncement, shown, expanded, focused, progress };
 }
 
 type ToastControls = { queue: ReturnType<typeof createToasts>; dismissLabel: string };
@@ -223,7 +245,7 @@ export function Toaster(props: ToastControls & { blocked: boolean }) {
   const newest = () => queue.shown().filter(item => item.status !== "ending").at(-1);
   const draw = () => <If when={queue.shown().length > 0}>
     <Overlay style={{ pointerEvents: "box-none", right: 20, bottom: 48 }}>
-      <ToastStack testID="toast-stack" placement="bottomRight" motion={stackMotion()} style={{ width: 304 }}
+      <ToastStack testID="toast-stack" placement="bottomRight" motion={stackMotion(queue.separate())} style={{ width: 304 }}
         closeOnEscape={!props.blocked && newest()?.message.escape !== "passThrough"}
         onExpandedChange={({ expanded }) => queue.expanded.set(expanded)}
         onCancel={() => { const item = newest(); if (item) queue.dismiss(item.id); }}>
@@ -245,7 +267,7 @@ function Dismiss(props: { label: string; id: string; queue: ToastControls["queue
     boxShadow: props.stacked ? "none" : "0 1px 5px rgba(0,0,0,0.10)" }}>
     <View role="button" testID={"toast-close-" + props.id} accessibilityLabel={props.label} focusable={props.enabled}
       hitSlop={3} onPress={() => props.queue.dismiss(props.id)} hoverStyle={feedback.hoverStyle()}
-      focusVisibleStyle={feedback.hoverStyle()} activeStyle={feedback.pressStyle("ghost")}
+      focusVisibleStyle={feedback.focusRing()} activeStyle={feedback.pressStyle("ghost")}
       class="items-center justify-center" style={{ width: size(), height: size(), borderRadius: size() / 2 }}>
       <Icon icon={X} size={props.stacked ? 13 : 15} class="text-muted-foreground" />
       <ProgressRing size={size()} fraction={reduceMotion() ? 0 : props.queue.progress(props.id)} />
@@ -266,9 +288,9 @@ function Notice(props: ToastControls & { entry: NoticeEntry; front: boolean; inc
   });
   const titleInk = () => message().kind === "error" ? colors.destructive : colors.foreground;
   const ending = () => props.entry.status === "ending";
-  const detailed = () => props.front || props.incoming;
+  const detailed = () => props.front || props.incoming || queue.separate();
   const exposed = () => detailed() || queue.expanded();
-  const interactive = () => (props.front || queue.expanded()) && !ending();
+  const interactive = () => (props.front || queue.expanded() || queue.separate()) && !ending();
   const twoLines = () => detailed() && !!message().description;
   const fullHeight = () => twoLines() || (!exposed() && !!queue.shown().at(-1)?.message.description);
   const fadingOut = () => props.front && ending() && props.stacked && !queue.expanded();
@@ -323,7 +345,7 @@ function Notice(props: ToastControls & { entry: NoticeEntry; front: boolean; inc
           <If when={action()}>{button =>
             <View role="button" testID={"toast-action-" + id} focusable={interactive()} accessibilityLabel={button().label}
               class="items-center justify-center px-2 rounded" style={{ minHeight: 28, flexShrink: 0 }}
-              hoverStyle={feedback.hoverStyle()} focusVisibleStyle={feedback.hoverStyle()} activeStyle={feedback.pressStyle("ghost")}
+              hoverStyle={feedback.hoverStyle()} focusVisibleStyle={feedback.focusRing()} activeStyle={feedback.pressStyle("ghost")}
               onPress={() => { if (interactive()) queue.invoke(id); }}>
               <Text class="text-foreground" style={{ fontSize: 13 }}>{button().label}</Text>
             </View>}</If>

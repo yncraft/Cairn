@@ -1,5 +1,51 @@
 import { expect, open, test } from "nsh/test";
 
+test("removing an index source waits for undo and cancels on dialog close", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { removable: true } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:remove-1");
+  await app.press("id:remove-1");
+  await app.waitFor("id:toast-action-remove-source");
+  expect(app.shows("id:folder-source-1")).toBe(false);
+  await app.press("id:toast-action-remove-source");
+  await app.clock!.runFor(7000);
+  expect(app.shows("id:remove-1")).toBe(true);
+  await app.press("id:remove-1");
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:folders");
+  await app.clock!.runFor(7000);
+  await app.press("id:folders");
+  await app.waitFor("id:remove-1");
+  await app.press("id:remove-1");
+  await app.clock!.runFor(5000);
+  expect(app.shows("id:remove-1")).toBe(false);
+  expect(app.shows("id:toast-action-remove-source")).toBe(true);
+  await app.clock!.runFor(1800);
+  expect(app.shows("id:toast-action-remove-source")).toBe(false);
+  expect(app.shows("id:remove-1")).toBe(false);
+});
+
+test("the pending removal prevents both add and Enter without discarding the path", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { add: true, removable: true } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:remove-1");
+  await app.press("id:remove-1");
+  await app.waitFor("id:toast-action-remove-source");
+  const path = "C:\\工作资料\\" + "工程归档\\".repeat(12) + "设计稿";
+  await app.type("id:folder-path", path);
+  expect(app.enabled("id:folder-add")).toBe(false);
+  await app.keyboard.press("Enter");
+  expect(app.value("id:folder-path")).toBe(path);
+  expect(app.shows("id:folder-source-2")).toBe(false);
+  await app.press("id:toast-action-remove-source");
+  expect(app.shows("id:folder-source-1")).toBe(true);
+  expect(app.enabled("id:folder-add")).toBe(true);
+});
+
 test("disabled controls expose a named keyboard target and a reason for recovery", async () => {
   const app = await open("./management-dialogs.tsx", {
     platform: "windows", width: 1280, height: 800, host: { params: { journalError: true } },

@@ -133,8 +133,10 @@ function FolderSources(props: DialogProps) {
   const { Hint } = hints;
   const draft = signal("");
   const task = operation();
-  const toasts = createToasts();
-  const folders = computed(() => props.sources.filter(source => source.kind === "folder"));
+  const toasts = createToasts(task.busy);
+  const removing = signal<Source | null>(null);
+  const folders = computed(() => props.sources.filter(source => source.kind === "folder" &&
+    !(source.id === removing()?.id && source.root === removing()?.root)));
   const refresh = (name = "load") => task.run(() => props.client.sources(), props.updateSources, name);
   function rescan(source: Source) {
     const id = "rescan-" + source.id;
@@ -146,8 +148,25 @@ function FolderSources(props: DialogProps) {
       return props.client.sources();
     }, props.updateSources, id);
   }
-  const addBlocked = () => !draft().trim() || (task.busy() && task.action() !== "add");
-  const addReason = () => props.label(!draft().trim() ? "folder_sources_empty" : "folder_sources_busy");
+  const remove = (source: Source) => {
+    if (removing()) return;
+    const { id, root } = source;
+    removing.set(source);
+    const restore = () => removing.set(null);
+    toasts.show({
+      id: "remove-source", kind: "info", title: props.label("folder_remove_pending"), description: root,
+      action: {
+        label: props.label("toast_undo"),
+        onCancel: restore,
+        onTimeout: () => {
+          if (!props.sources.some(folder => folder.id === id && folder.root === root)) return restore();
+          void task.run(() => props.client.removeFolder(root), props.updateSources, "remove").finally(restore);
+        },
+      },
+    });
+  };
+  const addBlocked = () => !draft().trim() || !!removing() || (task.busy() && task.action() !== "add");
+  const addReason = () => props.label(removing() ? "folder_wait_removal" : !draft().trim() ? "folder_sources_empty" : "folder_sources_busy");
   const add = () => {
     const path = draft().trim();
     if (addBlocked()) return;
@@ -192,12 +211,12 @@ function FolderSources(props: DialogProps) {
                 accessibilityLabel={props.label("folder_sources_rescan")} tooltip={task.busy() ? undefined : <Hint>{props.label("folder_sources_rescan")}</Hint>}
                 onPress={() => rescan(item())} />
             </DisabledHint>
-            <DisabledHint label={props.label("folder_sources_remove")} disabled={task.busy()}
-              reason={props.label("folder_sources_busy")}>
-              <IconButton testID={"remove-" + item().id} icon={Trash2} variant="destructive" size="sm" disabled={task.busy()}
+            <DisabledHint label={props.label("folder_sources_remove")} disabled={task.busy() || !!removing()}
+              reason={props.label(removing() ? "folder_wait_removal" : "folder_sources_busy")}>
+              <IconButton testID={"remove-" + item().id} icon={Trash2} variant="destructive" size="sm" disabled={task.busy() || !!removing()}
                 accessibilityLabel={props.label("folder_sources_remove")} accessibilityHint={task.busy() ? props.label("folder_sources_busy") : undefined}
-                tooltip={task.busy() ? undefined : <Hint>{props.label("folder_sources_remove")}</Hint>}
-                onPress={() => void task.run(() => props.client.removeFolder(item().root), props.updateSources, "remove")} />
+                tooltip={task.busy() || removing() ? undefined : <Hint>{props.label("folder_sources_remove")}</Hint>}
+                onPress={() => remove(item())} />
             </DisabledHint>
           </View>
         </View>}
