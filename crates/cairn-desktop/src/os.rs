@@ -826,7 +826,7 @@ pub fn delete_to_recycle_bin(
             let fail = |reason| BinOperationError::failed(reason, vec![name.clone()]);
             validate_delete_path(target.path).map_err(fail)?;
             let item = shell_item_from_path(target.path).map_err(fail)?;
-            let sink = guard.for_item(target.identity);
+            let sink = guard.for_item(target);
             // SAFETY: the operation retains the parsed item and sink until PerformOperations.
             unsafe { operation.DeleteItem(&item, &sink) }
                 .map_err(|err| fail(format!("DeleteItem: {err}")))?;
