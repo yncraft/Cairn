@@ -1,6 +1,6 @@
 import { measureTextAt, trackTruncation } from "../lib/ui/text";
 import { space } from "../lib/ui/spacing";
-import { createRowMotion } from "../lib/ui/row-motion";
+import { createListRowMotion } from "../lib/ui/row-motion";
 import { cleanup, computed, createAnimatedValue, List, signal, split, Text, View, windowSize, type JSX } from "nsh";
 import { Checkbox, type InputProps } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
@@ -10,7 +10,7 @@ import { Icon } from "nsh-icon";
 import { Check, FolderOpen, ListFilter, Plus, RefreshCw, Search, Trash2 } from "../lib/icons";
 import { IconButton, Button } from "../components/ui/button";
 import { scrollbarWidth } from "../components/ui/scrollbar";
-import { alpha, colors, feedback } from "../lib/ui/theme";
+import { alpha, colors, controlHeight, feedback, iconSize } from "../lib/ui/theme";
 import { Panel } from "../components/panel";
 import { ToolbarInput, toolbarSecondaryInk } from "../components/toolbar-input";
 import { Menu, MenuContent, MenuRadioItem, MenuTrigger } from "../components/ui/menu";
@@ -104,7 +104,7 @@ function ManagementStatus(props: { kind: Management; error: string; message: str
 }
 
 function ManagementList<T>(props: {
-  testID: string; each: readonly T[]; rowHeight: number; fade: number;
+  testID: string; each: readonly T[]; rowHeight: number; fade: number; height?: number;
   hints: ReturnType<typeof createScrollHints>; children: (item: () => T, index: () => number) => JSX.Element;
 }) {
   const offset = createAnimatedValue(0);
@@ -116,7 +116,7 @@ function ManagementList<T>(props: {
   const edge = { left: dialogLayout.rowInset, right: scrollbarWidth, height: props.fade, pointerEvents: "none" } as const;
   return <View style={{ marginVertical: dialogLayout.listInset }}>
     <List testID={props.testID} each={props.each} scrollbar={overflow() > 0} scrollValue={offset}
-      estimatedItemSize={props.rowHeight} style={{ height: listHeight(props.each.length, props.rowHeight) }}
+      estimatedItemSize={props.rowHeight} style={{ height: props.height ?? listHeight(props.each.length, props.rowHeight) }}
       onScroll={props.hints.onScroll} onMouseMove={props.hints.onMouseMove}>
       {props.children}
     </List>
@@ -142,11 +142,13 @@ function FolderSources(props: DialogProps) {
     const pending = removing();
     return pending ? sources().filter(item => item.id !== pending.id || item.root !== pending.root) : sources();
   });
-  const rowMotion = createRowMotion("list", removing, (previous, pending) => {
-    const source = pending ?? previous;
-    if (!source) return null;
-    const index = sources().findIndex(item => item.id === source.id && item.root === source.root);
-    return index < 0 ? null : { index, direction: pending ? "remove" : "restore" };
+  const rowMotion = createListRowMotion({
+    all: sources,
+    visible: folders,
+    pending: removing,
+    same: (a, b) => a.id === b.id && a.root === b.root,
+    rowHeight: dialogLayout.folderRowHeight,
+    visibleRows: dialogLayout.visibleRows,
   });
   const refresh = (name = "load") => task.run(() => props.client.sources(), props.updateSources, name);
   function rescan(source: Source) {
@@ -205,9 +207,11 @@ function FolderSources(props: DialogProps) {
       </DisabledHint>
     </ManagementToolbar>
     <If when={folders().length > 0}>
-      <ManagementList testID="folder-list" each={folders()} hints={hints}
+      <ManagementList testID="folder-list" each={rowMotion.entries()} height={rowMotion.height()} hints={hints}
         rowHeight={dialogLayout.folderRowHeight} fade={dialogLayout.folderFade}>
-        {(item, index) => {
+        {(entry, index) => {
+          const item = () => entry().item;
+          const exiting = () => entry().exiting;
           const path = trackTruncation(() => measure()(item().root));
           const actionHint = (label: string) => <Hint>
             <View class="gap-1" style={{ maxWidth: shellLayout.hintWidth }}>
@@ -217,36 +221,50 @@ function FolderSources(props: DialogProps) {
               </If>
             </View>
           </Hint>;
-          return <View testID={"folder-source-" + item().id} style={{ height: dialogLayout.folderRowHeight, ...rowMotion(index()) }}>
-            <View class="flex-1 flex-row items-center" style={{ ...rowInsets, gap: space.related }} hoverStyle={feedback.hoverStyle()}>
+          return <View testID={exiting() ? undefined : "folder-source-" + item().id}
+            accessibilityElementsHidden={exiting()}
+            importantForAccessibility={exiting() ? "no-hide-descendants" : "auto"}
+            style={rowMotion.rowStyle(entry(), index())}>
+            <View class="flex-row items-center" style={{ height: dialogLayout.folderRowHeight, ...rowInsets, gap: space.related }} hoverStyle={exiting() ? undefined : feedback.hoverStyle()}>
               <View class="flex-1 min-w-0">
-                <Text onLayout={path.onLayout} tooltip={path.truncated() ? <Hint>{item().root}</Hint> : undefined}
+                <Text onLayout={path.onLayout} tooltip={!exiting() && path.truncated() ? <Hint>{item().root}</Hint> : undefined}
                   style={{ ...pathText, color: pathInk() }}>{item().root}</Text>
                 <Text style={{ ...dialogLayout.secondaryText, color: toolbarSecondaryInk(), fontVariant: ["tabular-nums"] }}>
                   {props.label("source_state_" + item().state)} · {item().count}
                 </Text>
               </View>
-              <Each of={[item()]} key={source => source.id}>{source => {
-                const id = "rescan-" + source().id;
-                const pending = () => task.action() === id;
-                const blocked = () => task.busy() && !pending();
-                const label = () => props.label("folder_sources_rescan");
-                return <DisabledHint label={label()} disabled={blocked()} reason={props.label("folder_sources_busy")}>
-                  <IconButton testID={id} icon={RefreshCw} size="sm"
-                    pending={pending()} pendingFailed={!!task.error()} acknowledge disabled={blocked()}
-                    accessibilityLabel={label()} accessibilityDescription={source().root}
-                    tooltip={task.busy() ? undefined : actionHint(label())}
-                    onPress={() => rescan(source())} />
-                </DisabledHint>;
-              }}</Each>
-              <DisabledHint label={props.label("folder_sources_remove")} disabled={task.busy() || !!removing()}
-                reason={props.label(removing() ? "folder_wait_removal" : "folder_sources_busy")}>
-                <IconButton testID={"remove-" + item().id} icon={Trash2} variant="destructive" size="sm" disabled={task.busy() || !!removing()}
-                  accessibilityLabel={props.label("folder_sources_remove")} accessibilityDescription={item().root}
-                  accessibilityHint={task.busy() || removing() ? props.label(removing() ? "folder_wait_removal" : "folder_sources_busy") : undefined}
-                  tooltip={task.busy() || removing() ? undefined : actionHint(props.label("folder_sources_remove"))}
-                  onPress={() => remove(item())} />
-              </DisabledHint>
+              <If when={!exiting()} else={
+                <>
+                  <View class="shrink-0 items-center justify-center" style={{ width: controlHeight.sm, height: controlHeight.sm }}>
+                    <Icon icon={RefreshCw} size={iconSize.sm} class="text-muted-foreground" />
+                  </View>
+                  <View class="shrink-0 items-center justify-center" style={{ width: controlHeight.sm, height: controlHeight.sm }}>
+                    <Icon icon={Trash2} size={iconSize.sm} class="text-destructive" />
+                  </View>
+                </>
+              }>
+                <Each of={[item()]} key={source => source.id}>{source => {
+                  const id = "rescan-" + source().id;
+                  const pending = () => task.action() === id;
+                  const blocked = () => task.busy() && !pending();
+                  const label = () => props.label("folder_sources_rescan");
+                  return <DisabledHint label={label()} disabled={blocked()} reason={props.label("folder_sources_busy")}>
+                    <IconButton testID={id} icon={RefreshCw} size="sm"
+                      pending={pending()} pendingFailed={!!task.error()} acknowledge disabled={blocked()}
+                      accessibilityLabel={label()} accessibilityDescription={source().root}
+                      tooltip={task.busy() ? undefined : actionHint(label())}
+                      onPress={() => rescan(source())} />
+                  </DisabledHint>;
+                }}</Each>
+                <DisabledHint label={props.label("folder_sources_remove")} disabled={task.busy() || !!removing()}
+                  reason={props.label(removing() ? "folder_wait_removal" : "folder_sources_busy")}>
+                  <IconButton testID={"remove-" + item().id} icon={Trash2} variant="destructive" size="sm" disabled={task.busy() || !!removing()}
+                    accessibilityLabel={props.label("folder_sources_remove")} accessibilityDescription={item().root}
+                    accessibilityHint={task.busy() || removing() ? props.label(removing() ? "folder_wait_removal" : "folder_sources_busy") : undefined}
+                    tooltip={task.busy() || removing() ? undefined : actionHint(props.label("folder_sources_remove"))}
+                    onPress={() => remove(item())} />
+                </DisabledHint>
+              </If>
             </View>
           </View>;
         }}
