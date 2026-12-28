@@ -477,12 +477,14 @@ export function MenuRadioItem(props: MenuRadioItemProps) {
 
 export function MenuSeparator(props: MenuSeparatorProps = {}) {
   const [, rest] = split(props, ["class", "style"]);
-  const look = menuSeparator();
   return (
     <BaseMenuSeparator
       {...rest}
-      class={joinClass(look.class, props.class)}
-      style={[look.rest, props.style ?? null]}
+      class={joinClass("shrink-0 bg-line", props.class)}
+      style={[
+        { height: stroke.hairline, marginTop: 4, marginBottom: 5, marginHorizontal: itemSpacing.inset },
+        props.style ?? null,
+      ]}
     />
   );
 }
@@ -703,17 +705,6 @@ export function menuPopup(o?: MenuPopupOptions) {
       return layerMaterial(popup() ? "popover" : "modal").popupWindows;
     },
   };
-}
-
-function menuSeparator() {
-  return lookClasses({
-    flexShrink: 0,
-    backgroundColor: colors.line,
-    height: stroke.hairline,
-    marginTop: 4,
-    marginBottom: 5,
-    marginHorizontal: itemSpacing.inset,
-  });
 }
 
 const ROW_GAP = 8;

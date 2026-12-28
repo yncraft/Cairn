@@ -1,11 +1,11 @@
-import { AnimatedValue, cleanup, computed, effect, keymap, linkedSignal, PanResponder, pixelRatio, reduceMotion, signal, Text, untracked, View, windowSize, type ViewRef } from "nsh";
-import { ContextMenu, type DataTableCell } from "nsh/base";
+import { AnimatedValue, cleanup, computed, effect, keymap, linkedSignal, PanResponder, reduceMotion, signal, Text, untracked, View, type ViewRef } from "nsh";
+import type { DataTableCell } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
 import { Locale, Shell, type SearchRow } from "cairn-native";
 import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronUp } from "../lib/icons";
 import { DataTable, type DataTableColumn, type DataTableRef } from "../components/ui/data-table";
-import { MenuCheckboxItem, MenuItem as MenuRow, menuPopup, MenuSeparator } from "../components/ui/menu";
+import { CommandMenu, createCommandMenu } from "../components/command-menu";
 import { ToolbarInput } from "../components/toolbar-input";
 import type { SearchTab } from "./search-tab";
 import { baseColumns, propertyColumns, type Column } from "./preferences";
@@ -26,7 +26,6 @@ import { createRejectShake } from "../lib/ui/motion";
 import { minimumWidths, type ResultColumns } from "./result-columns";
 
 type Labels = (key: string) => string;
-const menuClientInset = 8;
 const standardMetrics = searchMetrics(1);
 const tabularColumns = new Set<string>(["size", "modified", "created", "length", "dimensions", "framerate"]);
 
@@ -64,14 +63,10 @@ function ResultsReveal(props: { tab: SearchTab; top: number }) {
 }
 
 export type TableEdit = { row: SearchRow; stage: "editing" | "saving" };
-export type TableMenu = {
-  items: MenuItem[]; point: { x: number; y: number }; origin: { x: number; y: number };
-  outer: { width: number; height: number } | null;
-};
 
 export function createTableModes(reset: () => unknown) {
   const editing = linkedSignal<TableEdit | null>(() => { reset(); return null; });
-  const contextMenu = linkedSignal<TableMenu | null>(() => { reset(); return null; });
+  const contextMenu = createCommandMenu(reset);
   const busy = computed(() => editing() !== null || contextMenu() !== null);
   return { editing, contextMenu, busy };
 }
@@ -104,23 +99,6 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
   });
   const range = signal({ start: tab.firstVisibleRow, end: tab.firstVisibleRow + 40 });
   const { editing, contextMenu } = props.modes;
-  const menuItems = computed(() => contextMenu()?.items);
-  const menuAnchor = computed(() => {
-    const menu = contextMenu();
-    if (!menu) return { x: 0, y: 0 };
-    if (!menu.outer) return { x: menu.point.x - menu.origin.x, y: menu.point.y - menu.origin.y };
-    const size = windowSize();
-    const scale = pixelRatio();
-    const pixels = (value: number) => Math.round(value * scale);
-    const inset = Math.ceil(menuClientInset * scale);
-    const fit = (start: number, end: number) => Math.max(inset, Math.min(start, end)) / scale;
-    const lastX = pixels(size.width) - inset - pixels(menu.outer.width);
-    const lastY = pixels(size.height) - inset - pixels(menu.outer.height);
-    const clickY = pixels(menu.point.y);
-    const rootX = fit(pixels(menu.point.x), lastX);
-    const rootY = fit(clickY <= lastY ? clickY : clickY - pixels(menu.outer.height), lastY);
-    return { x: rootX - menu.origin.x, y: rootY - menu.origin.y };
-  });
   const isBin = () => props.tab.location().category === "bin";
   const title = (key: Column) => props.label("col_" + (isBin() && key === "path" ? "original_location" :
     isBin() && key === "modified" ? "deleted" : key));
@@ -130,7 +108,6 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     const rows = tab.rows();
     if (table && rows && untracked(() => rows.current().length)) table.scrollToOffset(tab.scrollOffset);
   });
-  const closeContextMenu = () => { contextMenu.set(null); table?.clearMenuTarget(); };
   keymap.bind("ctrl+a", () => {
     if (props.blocked || contextMenu() || editing()) return;
     const selection = props.tab.selectAllLoaded();
@@ -393,23 +370,6 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       <ResultStatus tab={props.tab} label={props.label} language={props.language} top={metrics().header} />
     </If>
     <If when={props.tab.reveal() != null}><ResultsReveal tab={props.tab} top={metrics().header} /></If>
-    <ContextMenu open={contextMenu() != null} presentation="popover" offset={0} margin={menuClientInset}
-      popupStyle={menuPopup().popupStyle} popupStartingStyle={menuPopup().popupStartingStyle}
-      backdropStyle={menuPopup().backdropStyle}
-      onOpenChange={event => { if (!event.open) closeContextMenu(); }}
-      onClose={() => table?.clearMenuTarget()}
-      onPosition={event => {
-        const menu = contextMenu();
-        if (!menu) return;
-        const { width, height } = event.bounds.size;
-        if (menu.outer?.width === width && menu.outer?.height === height) return;
-        contextMenu.set({ ...menu, outer: { width, height } });
-      }}
-      trigger={<View style={{ position: "absolute", left: menuAnchor().x, top: menuAnchor().y, width: 0, height: 0 }} />}>
-      {menuItems()?.map((item, index) => "type" in item ? <MenuSeparator /> :
-        item.checked != null ? <MenuCheckboxItem testID={"context-menu-item-" + index} accessibilityLabel={item.label} checked={item.checked} disabled={item.disabled} shortcut={item.shortcut}
-          onSelect={() => item.onSelect?.()}>{item.label}</MenuCheckboxItem> :
-        <MenuRow testID={"context-menu-item-" + index} accessibilityLabel={item.label} disabled={item.disabled} destructive={item.destructive} shortcut={item.shortcut} onSelect={() => item.onSelect?.()}>{item.label}</MenuRow>)}
-    </ContextMenu>
+    <CommandMenu menu={contextMenu} onClose={() => table?.clearMenuTarget()} />
   </View>;
 }
