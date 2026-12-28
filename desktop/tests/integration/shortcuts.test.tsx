@@ -126,3 +126,21 @@ test("sort shortcuts, zoom presets, and layered Escape behavior", async () => {
   await app.keyboard.press("Escape");
   await app.waitUntil(() => app.window("main").state()?.visible === false);
 });
+
+test("disabled back explains why it cannot run", async () => {
+  const app = await openApp({ clock: {} });
+  await app.waitFor("id:search-input");
+  await app.hover("id:nav-back-hint");
+  await app.clock!.runFor(450);
+  await app.waitFor("没有可后退的位置");
+});
+
+test("title bar navigation does not add a disabled-hint tab stop", async () => {
+  const app = await openApp({ clock: {} });
+  await app.waitFor("id:search-input");
+  for (let step = 0; step < 20; step++) {
+    await app.keyboard.press("Tab");
+    expect(app.shows("没有可后退的位置")).toBe(false);
+    expect(app.shows("没有可前进的位置")).toBe(false);
+  }
+});

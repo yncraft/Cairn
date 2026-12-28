@@ -189,6 +189,9 @@ scope_manage = 管理文件夹源
 sidebar_toggle = 显示或隐藏侧边栏
 nav_back = 后退
 nav_forward = 前进
+nav_back_unavailable = 没有可后退的位置
+nav_forward_unavailable = 没有可前进的位置
+result_retry_unavailable = 请等待当前搜索完成
 empty_index_empty_title = 索引为空，检查后台服务是否已完成扫描
 recycle_bin_empty_title = 回收站为空
 recycle_bin_no_matches_title = 没有匹配的项目，清空搜索可查看全部
@@ -301,3 +304,5 @@ folder_sources_empty = 输入路径或选择要索引的文件夹
 
 tab_scroll_left = 向左滚动标签页
 tab_scroll_right = 向右滚动标签页
+tab_scroll_left_unavailable = 已经是第一个标签页
+tab_scroll_right_unavailable = 已经是最后一个标签页

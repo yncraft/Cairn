@@ -194,6 +194,9 @@ scope_manage = Manage folder sources
 sidebar_toggle = Show or hide sidebar
 nav_back = Back
 nav_forward = Forward
+nav_back_unavailable = No previous location
+nav_forward_unavailable = No next location
+result_retry_unavailable = Wait for the current search to finish
 empty_index_empty_title = The index is empty. Check whether the scan has finished
 recycle_bin_empty_title = The Recycle Bin is empty
 recycle_bin_no_matches_title = No matches. Clear the search to see all items
@@ -310,3 +313,5 @@ folder_sources_empty = Enter a path or choose a folder to index
 
 tab_scroll_left = Scroll tabs left
 tab_scroll_right = Scroll tabs right
+tab_scroll_left_unavailable = Already at the first tab
+tab_scroll_right_unavailable = Already at the last tab
