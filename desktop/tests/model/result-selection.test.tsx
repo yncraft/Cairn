@@ -12,7 +12,7 @@ import { highlightSegments } from "../../src/highlights";
 const fictionalRow = (index: number, bin = false): SearchRow => ({
   name: "fictional-" + index + ".txt", path: "C:\\fictional", size: "0", modified: "",
   directory: false, icon: "file", snippetCount: 0, payload: bin ? "fictional-payload-" + index : null,
-  binKey: bin ? "fictional-bin-" + index : null, created: null, details: null, nameHighlights: [], pathHighlights: [],
+  indexedIdentity: null, binKey: bin ? "fictional-bin-" + index : null, created: null, details: null, nameHighlights: [], pathHighlights: [],
 });
 
 function fakeRows(total: number, held: Set<number>): ResultRows & { peekCalls: number[] } {
@@ -186,7 +186,7 @@ test("undo keeps a new selection on the same names and never overwrites a replac
   expect(names()).toEqual(["fictional-0.txt"]);
 });
 
-const actions = { files: recordFileCommands(), toasts: { show: (_message: ToastMessage) => {}, dismiss: () => {} }, language: "en-US", blocked: () => false, revealLimit: revealNotice, rename: () => {}, confirm: () => {} };
+const actions = { files: recordFileCommands(), trash: { busy: () => false, start: async () => {} }, toasts: { show: (_message: ToastMessage) => {}, dismiss: () => {} }, language: "en-US", blocked: () => false, revealLimit: revealNotice, rename: () => {}, confirm: () => {} };
 
 test("result commands refuse to run while the table is blocked", async () => {
   const tab = fictionalTab(fakeRows(1, new Set([0])));
@@ -590,7 +590,7 @@ test("publishes a fetched page as a splice without changing the preceding snapsh
   const calls: number[] = [];
   const snapshot = {
     count: 100_000, pageSize: 128, totalSize: null,
-    row: (index: number) => ({ name: String(index), path: "", directory: false, icon: "file", snippetCount: 0, size: "0", modified: "", payload: null, binKey: null, created: null, details: null, nameHighlights: [], pathHighlights: [] }),
+    row: (index: number) => ({ name: String(index), path: "", directory: false, icon: "file", snippetCount: 0, size: "0", modified: "", payload: null, indexedIdentity: null, binKey: null, created: null, details: null, nameHighlights: [], pathHighlights: [] }),
     load: async (index: number) => { calls.push(index); return true; },
     dispose() {}, [Symbol.dispose]() {},
     preview: () => [],
@@ -614,7 +614,7 @@ test("an expired session asks for one fresh query while its cached page stays vi
   let refreshes = 0;
   const snapshot = {
     count: 500, pageSize: 128, totalSize: null,
-    row: (index: number) => ({ name: String(index), path: "", directory: false, icon: "file", snippetCount: 0, size: "0", modified: "", payload: null, binKey: null, created: null, details: null, nameHighlights: [], pathHighlights: [] }),
+    row: (index: number) => ({ name: String(index), path: "", directory: false, icon: "file", snippetCount: 0, size: "0", modified: "", payload: null, indexedIdentity: null, binKey: null, created: null, details: null, nameHighlights: [], pathHighlights: [] }),
     load: async (index: number) => { calls.push(index); return false; },
     dispose() {}, [Symbol.dispose]() {},
     preview: () => [],

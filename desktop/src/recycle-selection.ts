@@ -1,0 +1,69 @@
+import { Shell, type IndexedTarget, type RecycleTarget } from "cairn-native";
+import type { ToastSink } from "../components/ui/toast";
+import type { ResultTargets, SearchTab } from "./search-tab";
+import type { Label } from "./window-chrome";
+import { resultPath, fileActionFailed } from "./file-actions";
+
+type Request = {
+  targets: ResultTargets;
+  tab: SearchTab;
+  title: string;
+  label: Label;
+  language: string;
+};
+
+type State =
+  | { kind: "preparing" }
+  | { kind: "undoable"; batch: RecycleTarget[] }
+  | { kind: "submitting" };
+
+export function createRecycleSelection(toasts: ToastSink, shell: Pick<typeof Shell, "trashTargets" | "trash"> = Shell) {
+  let active: State | undefined;
+
+  async function start({ targets, tab, title, label, language }: Request) {
+    if (active) return;
+    const items: IndexedTarget[] = targets.rows.map(row => {
+      if (!row.indexedIdentity) throw new Error(label("trash_changed"));
+      return { path: resultPath(row), indexed: row.indexedIdentity };
+    });
+    const selection = tab.hideSelection(targets);
+    if (!selection) return;
+    const preparing: State = { kind: "preparing" };
+    active = preparing;
+    const report = (error: unknown) => fileActionFailed(toasts, label, error);
+    const cancel = () => {
+      if (active?.kind === "submitting") return;
+      active = undefined;
+      selection.undo();
+    };
+    const submit = async () => {
+      if (active?.kind !== "undoable") return;
+      const { batch } = active;
+      active = { kind: "submitting" };
+      try {
+        await shell.trash(batch, language);
+      } catch (error) {
+        report(error);
+      } finally {
+        // Explorer may already have moved part of a cancelled or failed batch.
+        selection.reconcile();
+        active = undefined;
+      }
+    };
+    toasts.show({
+      id: "trash", kind: "info", title, description: items.length === 1 ? targets.rows[0].name : undefined,
+      action: { label: label("toast_undo"), ready: () => active?.kind === "undoable", onCancel: cancel, onTimeout: submit },
+    });
+    try {
+      const batch = await shell.trashTargets(items, language);
+      if (active === preparing) active = { kind: "undoable", batch };
+    } catch (error) {
+      if (active !== preparing) return;
+      toasts.dismiss("trash");
+      report(error);
+    }
+  }
+  return { busy: () => active != null, start };
+}
+
+export type RecycleSelection = ReturnType<typeof createRecycleSelection>;

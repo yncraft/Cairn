@@ -1,9 +1,10 @@
 import type { Confirmation } from "../components/panel";
 import type { ToastSink } from "../components/ui/toast";
 import type { MenuItem } from "nsh/desktop";
-import { Locale, Shell, type SearchRow } from "cairn-native";
+import { Locale, type SearchRow } from "cairn-native";
 import type { ResultTargets, SearchTab } from "./search-tab";
 import type { Label } from "./window-chrome";
+import type { RecycleSelection } from "./recycle-selection";
 import { resultPath, fileActionFailed, type FileCommands } from "./file-actions";
 
 const MAX_REVEAL_TARGETS = 8;
@@ -23,6 +24,7 @@ export function revealTargets(rows: SearchRow[]): SearchRow[] {
 export type ResultActions = {
   files: FileCommands;
   toasts: ToastSink;
+  trash: RecycleSelection;
   rename: (row: SearchRow) => void;
   confirm: (request: Confirmation) => void;
   language: string;
@@ -62,22 +64,17 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
     else actions.toasts.dismiss("copy");
   };
   const remove = () => {
-    const many = rows.length > 1;
-    const description = bin
-      ? (many ? "recycle_bin_delete_confirm_description_many" : "recycle_bin_delete_confirm_description")
-      : (many ? "delete_confirm_description_many" : "delete_confirm_description");
-    actions.confirm({
-      title: Locale.deleteTitle(actions.language, bin, rows[0].name, rows.length),
-      description: label(description),
-      action: label(bin ? "recycle_bin_delete_confirm_action" : "delete_confirm_action"), destructive: true,
-      apply: async () => {
-        if (bin) await binOperation("delete");
-        else {
-          try { await Shell.trash(rows.map(resultPath), actions.language); }
-          finally { tab.reload(); }
-        }
-      },
-    });
+    const title = Locale.deleteTitle(actions.language, bin, rows[0].name, rows.length);
+    if (bin) {
+      actions.confirm({
+        title, destructive: true,
+        description: label(rows.length > 1 ? "recycle_bin_delete_confirm_description_many" : "recycle_bin_delete_confirm_description"),
+        action: label("recycle_bin_delete_confirm_action"),
+        apply: () => binOperation("delete"),
+      });
+      return;
+    }
+    return actions.trash.start({ targets, tab, title, label, language: actions.language });
   };
   const all = (operation: "restoreAll" | "empty") => {
     const empty = operation === "empty";
@@ -118,7 +115,7 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
     properties: command(bin ? undefined : () => actions.files.properties(path)),
     copyPath: command(() => copy(bin ? item => item.path : resultPath)),
     copyName: command(() => copy(item => item.name)),
-    remove: command(remove),
+    remove: command(targets.indices.length && (bin || !actions.trash.busy()) ? remove : undefined),
     restore: command(bin ? () => binOperation("restore") : undefined),
     restoreAll: command(bin ? () => all("restoreAll") : undefined),
     empty: command(bin ? () => all("empty") : undefined),
@@ -158,7 +155,8 @@ export function resultMenu(targets: ResultTargets, tab: SearchTab, label: Label,
   const item = (key: string, command: ResultCommand, onSelect?: () => void): MenuItem => {
     const binding = resultCommandBindings[command];
     const shortcut = binding.hint ?? binding.keys[0];
-    return { label: label(key), disabled: !onSelect, onSelect, ...(shortcut !== undefined ? { shortcut } : {}) };
+    return { label: label(key), disabled: !onSelect, onSelect, destructive: command === "remove" || command === "empty",
+      ...(shortcut !== undefined ? { shortcut } : {}) };
   };
   const items = [item("ctx_open", "open", commands.open)];
   if (bin) {

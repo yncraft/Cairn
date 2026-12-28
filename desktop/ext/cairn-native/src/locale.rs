@@ -66,6 +66,7 @@ pub(super) fn file_error(language: &str, kind: BinErrorKind, names: &[String]) -
         BinErrorKind::Conflict => "bin_error_conflict",
         BinErrorKind::PathTooDeep => "bin_error_path_too_deep",
         BinErrorKind::PathTooLong => "bin_error_path_too_long",
+        BinErrorKind::SelectionChanged => "trash_changed",
         BinErrorKind::MissingItem => "bin_error_missing_item",
         BinErrorKind::OriginalLocation => "bin_error_original_location",
         BinErrorKind::NoItems => "bin_error_no_items",

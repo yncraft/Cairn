@@ -213,6 +213,7 @@ impl BinMatches {
             snippet_count: 0,
             payload: Some(item.fs_path.clone()),
             bin_key: Some(item.identity_key()),
+            indexed_identity: None,
             created: None,
             details: None,
             name_highlights: crate::char_ranges(

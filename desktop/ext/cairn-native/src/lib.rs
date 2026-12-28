@@ -342,6 +342,7 @@ pub struct SearchRow {
     pub snippet_count: u32,
     pub payload: Option<String>,
     pub bin_key: Option<String>,
+    pub indexed_identity: Option<shell::IndexedIdentity>,
     pub created: Option<String>,
     pub details: Option<PropertyCells>,
     pub name_highlights: Vec<HighlightRange>,
@@ -475,6 +476,7 @@ impl SearchSnapshot {
             snippet_count: row.snippets.len() as u32,
             payload: None,
             bin_key: None,
+            indexed_identity: shell::IndexedIdentity::from_row(row),
             created: Some(display_time(row.created_ts)),
             name_highlights: char_ranges(&row.name, &row.name_highlights),
             path_highlights: char_ranges(&row.path, &row.path_highlights),
@@ -528,9 +530,10 @@ impl SearchSnapshot {
         if rows.len() != limit {
             return Err("Incomplete search result page".into());
         }
+        let rows = prepare_page(rows);
         this.with_mut(|snapshot| {
             if let Ok(matches) = &mut snapshot.result {
-                matches.pages.insert(page, prepare_page(rows));
+                matches.pages.insert(page, rows);
             }
         });
         Ok(true)

@@ -6,6 +6,7 @@ import { ResultColumns } from "../src/result-columns";
 import { ConfirmationPanel, type Confirmation } from "../components/panel";
 import { createToasts, Toaster } from "../components/ui/toast";
 import { createTableModes, ResultsTable } from "../src/results-table";
+import { createRecycleSelection } from "../src/recycle-selection";
 import { SearchTab } from "../src/search-tab";
 
 const snippets = [
@@ -20,11 +21,11 @@ const folders = host.params.many ? Array.from({ length: 1001 }, (_, i) => "folde
 const rows: SearchRow[] = host.params.empty ? [] : folders.map(folder => ({
   name: typeof host.params.filename === "string" ? host.params.filename : "fictional-report.txt",
   path: "C:\\fictional\\" + folder, size: "0", modified: "",
-  directory: false, icon: "fileText", snippetCount: content && folder === "draft" ? snippets.length : 0, payload: null, binKey: host.params.category === "bin" ? folder : null, created: null, details: null, nameHighlights: [], pathHighlights: [],
+  directory: false, icon: "fileText", snippetCount: content && folder === "draft" ? snippets.length : 0, payload: null, indexedIdentity: { kind: "folder", identity: folder }, binKey: host.params.category === "bin" ? folder : null, created: null, details: null, nameHighlights: [], pathHighlights: [],
 }));
 
 function recoveringClient(): SearchClient {
-  const notices = host.params.degraded ? [] : ["unreachable", "contentUnreadable"] as const;
+  const notices = !host.params.recovery ? [] : ["unreachable", "contentUnreadable"] as const;
   let attempts = 0;
   return {
     async query() {
@@ -43,7 +44,7 @@ function recoveringClient(): SearchClient {
 mount(() => {
   const toasts = createToasts();
   const modes = createTableModes(() => "fixture");
-  const tab = new SearchTab(host.params.recovery || host.params.degraded ? recoveringClient() : undefined);
+  const tab = new SearchTab(recoveringClient());
   const dialog = signal<Confirmation | null>(null);
   const applied = signal(0);
   tab.location.set({ ...tab.location(), category: host.params.category === "bin" ? "bin" : "all",
@@ -60,8 +61,26 @@ mount(() => {
   host.on<number>("rowCount", count => showRows(rows.slice(0, count)));
   if (host.params.recovery || host.params.degraded) tab.reload();
   const files = recordFileCommands();
+  const trash = createRecycleSelection(toasts, {
+    async trashTargets(items) {
+      if (host.params.hold) await new Promise<void>(resolve => host.on("ready", () => resolve()));
+      if (host.params.reject === "prepare") throw new Error("Access denied");
+      return items.map(({ path }, index) => ({ path, identity: String(index) }));
+    },
+    async trash(targets) {
+      applied.update(count => count + 1);
+      if (host.params.reject === "move") throw new Error("Selection changed");
+      if (host.params.reject === "partial") {
+        const first = targets[0].path;
+        const index = rows.findIndex(row => row.path + "\\" + row.name === first);
+        rows.splice(index, 1);
+        throw new Error("Access denied");
+      }
+      return true;
+    },
+  });
   return <Window id="main" title="Cairn">
-    <ResultsTable files={files}
+    <ResultsTable files={files} trash={trash}
       toasts={toasts} tab={tab} modes={modes} layout={new ResultColumns()} viewportWidth={content ? 1280 : 800}
       label={label} language={language}
       confirm={request => dialog.set({ ...request, apply: async () => { applied.update(count => count + 1); } })}

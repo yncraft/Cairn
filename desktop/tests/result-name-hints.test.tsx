@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import { hasSelectedResult } from "./selection";
 import { shellLayout } from "../lib/shell-layout";
 
 test("scrolling results dismisses visible and pending path hints until a new hover", async () => {
@@ -153,6 +154,58 @@ const results = (category: "all" | "bin", filename = "fictional-report.txt") => 
   platform: "windows", width: 1280, height: 800, host: { params: { category, filename } },
 });
 
+test("Delete does nothing when Ctrl has cleared the selection but kept focus", async () => {
+  const app = await open("./result-name-hints.tsx", { platform: "windows", width: 1280, height: 800, clock: {} });
+  await app.press("id:result-row-0");
+  await app.keyboard.down("Control");
+  for (const index of [1, 0, 1]) await app.press("id:result-row-" + index);
+  await app.keyboard.up("Control");
+  expect(hasSelectedResult(app.accessibility("id:results-table")!)).toBe(false);
+  await app.keyboard.press("Delete");
+  expect(app.shows("id:toast-action-trash")).toBe(false);
+  await app.clock!.runFor(7000);
+  expect(app.shows("applied=0")).toBe(true);
+});
+
+test("a delayed identity check cannot consume the undo period or revive a cancelled move", async () => {
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { hold: true } }, clock: {},
+  });
+  await app.press("id:result-row-0");
+  await app.keyboard.press("Delete");
+  await app.waitFor("id:toast-action-trash");
+  await app.clock!.runFor(8000);
+  expect(app.shows("applied=0")).toBe(true);
+  await app.host.send("ready");
+  await app.clock!.runFor(5000);
+  await app.press("id:toast-action-trash");
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 2");
+  await app.press("id:result-row-1");
+  await app.keyboard.press("Delete");
+  await app.waitFor("id:toast-action-trash");
+  await app.press("id:toast-close-trash");
+  await app.host.send("ready");
+  await app.clock!.runFor(7000);
+  expect(app.shows("applied=0")).toBe(true);
+});
+
+test("a partly completed batch re-queries the remaining items and clears the old selection", async () => {
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { reject: "partial" } }, clock: {},
+  });
+  await app.press("id:result-row-0");
+  await app.keyboard.press("ctrl+a");
+  await app.keyboard.press("Delete");
+  await app.waitFor("id:toast-action-trash");
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 0");
+  await app.clock!.runFor(6800);
+  await app.waitFor("Access denied");
+  await app.waitFor("id:result-row-0");
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 1");
+  expect(app.texts()).toContain("C:\\fictional\\archive");
+  expect(hasSelectedResult(app.accessibility("id:results-table")!)).toBe(false);
+});
+
 test("only a double press on the same result opens it", async () => {
   const app = await open("./result-name-hints.tsx", {
     platform: "windows", width: 1280, height: 800, clock: {},
@@ -163,6 +216,83 @@ test("only a double press on the same result opens it", async () => {
   await app.waitUntil(() => !!app.storage().fileCommands);
   expect(JSON.parse(app.storage().fileCommands)).toEqual([{ name: "open", data: { path: "C:\\fictional\\draft\\fictional-report.txt", language: "en-US" } }]);
 });
+
+test("copy feedback stays visible above a pending move and leaves undo available", async () => {
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 1280, height: 800, clock: {},
+  });
+  await app.press("id:result-row-0");
+  await app.keyboard.press("Delete");
+  await app.waitFor("id:toast-action-trash");
+  await app.press("id:result-row-0");
+  await app.keyboard.press("ctrl+c");
+  await app.waitFor("id:toast-copy");
+  await app.waitUntil(() => !!app.storage().fileCommands);
+  expect(JSON.parse(app.storage().fileCommands)).toEqual([{ name: "writeText", data: "C:\\fictional\\archive\\fictional-report.txt" }]);
+  await app.clock!.runFor(450);
+  const copy = app.layout("id:toast-copy")!;
+  const undo = app.layout("id:toast-trash")!;
+  expect(app.layout("id:toast-stack")!.height).toBeGreaterThan(copy.height + undo.height);
+  expect(app.accessibility("id:toast-close-copy")?.name).toBe("Dismiss notification");
+  await app.press("id:toast-action-trash");
+  await app.clock!.runFor(7000);
+  expect(app.shows("applied=0")).toBe(true);
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 2");
+});
+
+test("only natural expiry releases one recycle request, including after duplicate Delete", async () => {
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 1280, height: 800, host: {}, clock: {},
+  });
+  await app.press("id:result-row-0");
+  await app.keyboard.press("Delete");
+  await app.waitFor("id:toast-action-trash");
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 1");
+  expect(app.texts()).not.toContain("C:\\fictional\\draft");
+  await app.hover("id:toast-action-trash");
+  await app.clock!.runFor(7000);
+  expect(app.shows("applied=0")).toBe(true);
+  await app.press("id:toast-action-trash");
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 2");
+  expect(app.texts()).toContain("C:\\fictional\\draft");
+  await app.clock!.runFor(7000);
+  expect(app.shows("applied=0")).toBe(true);
+  await app.press("id:result-row-0");
+  await app.keyboard.press("Delete");
+  await app.waitFor("id:toast-close-trash");
+  await app.press("id:toast-close-trash");
+  await app.clock!.runFor(7000);
+  expect(app.shows("applied=0")).toBe(true);
+  await app.press("id:result-row-0");
+  await app.keyboard.press("Delete");
+  await app.waitFor("id:toast-action-trash");
+  await app.keyboard.press("Delete");
+  await app.clock!.runFor(5000);
+  expect(app.shows("applied=0")).toBe(true);
+  await app.clock!.runFor(1800);
+  expect(app.shows("applied=1")).toBe(true);
+  expect(app.shows("id:toast-action-trash")).toBe(false);
+});
+
+for (const reject of ["prepare", "move"] as const) {
+  test("a rejected recycle request restores the original row at " + reject, async () => {
+    const app = await open("./result-name-hints.tsx", {
+      platform: "windows", width: 1280, height: 800, host: { params: { reject } }, clock: {},
+    });
+    await app.press("id:result-row-0");
+    await app.keyboard.press("Delete");
+    if (reject === "move") {
+      await app.waitFor("id:toast-action-trash");
+      expect(app.accessibility("id:outcome")?.name).toBe("Rows 1");
+      await app.clock!.runFor(6500);
+    }
+    await app.waitFor(reject === "move" ? "Selection changed" : "Access denied");
+    expect(app.accessibility("id:outcome")?.name).toBe("Rows 2");
+    expect(app.texts()).toContain("C:\\fictional\\draft");
+    await app.clock!.runFor(7000);
+    expect(app.texts()).toContain(reject === "move" ? "applied=1" : "applied=0");
+  });
+}
 
 test("F2 selects the stem and a rejected name stays editable", async () => {
   const app = await results("all", "𐐀.归档.txt");

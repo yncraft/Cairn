@@ -137,13 +137,38 @@ test("the folder toolbar restores text selection on keyboard return", async () =
   expect(app.shows("id:folders")).toBe(true);
 });
 
-for (const category of ["all", "bin"] as const) test("Delete confirms the selection and Escape cancels in " + category, async () => {
-  const app = await results(category);
+test("Delete offers undo for the exact selection and Escape cancels it", async () => {
+  const app = await results("all");
+  await app.press("id:result-row-0");
+  await app.keyboard.press("Delete");
+  await app.waitFor("id:toast-action-trash");
+  expect(app.shows("id:confirmation")).toBe(false);
+  expect(app.texts()).toContain("Moving to the Recycle Bin");
+  expect(app.texts()).toContain("fictional-report.txt");
+  expect(app.texts()).toContain("Undo");
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 1");
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:toast-trash", { state: "gone" });
+  await app.waitFor("applied=0");
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 2");
+  await app.keyboard.press("ctrl+a");
+  await app.keyboard.press("Delete");
+  await app.waitFor("id:toast-action-trash");
+  const title = app.texts().find(text => text.startsWith("Moving "))?.replace(/[\u2068\u2069]/g, "");
+  expect(title).toBe("Moving 2 items to the Recycle Bin");
+  expect(app.accessibility("id:outcome")?.name).toBe("Rows 0");
+  await app.press("id:toast-action-trash");
+  await app.waitFor("id:toast-trash", { state: "gone" });
+  await app.waitFor("applied=0");
+});
+
+test("permanent removal names the selection and requires confirmation", async () => {
+  const app = await results("bin");
   await app.press("id:result-row-0");
   await app.keyboard.press("Delete");
   await app.waitFor("id:confirmation");
   expect(app.texts().some(text => text.includes("fictional-report.txt") && text.includes("Delete"))).toBe(true);
-  if (category === "bin") expect(app.texts().includes("You can't restore this item after deletion.")).toBe(true);
+  expect(app.texts()).toContain("You can't restore this item after deletion.");
   await app.keyboard.press("Escape");
   await app.waitFor("id:confirmation", { state: "gone" });
   await app.waitFor("applied=0");
@@ -151,7 +176,7 @@ for (const category of ["all", "bin"] as const) test("Delete confirms the select
   await app.keyboard.press("Delete");
   await app.waitFor("id:confirmation");
   const title = app.texts().find(text => text.startsWith("Delete "))?.replace(/[\u2068\u2069]/g, "");
-  expect(title).toBe(category === "bin" ? "Delete 2 items permanently?" : "Delete 2 items?");
+  expect(title).toBe("Delete 2 items permanently?");
   await app.keyboard.press("Enter");
   await app.waitFor("applied=1");
   await app.waitFor("id:confirmation", { state: "gone" });

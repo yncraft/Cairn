@@ -7,6 +7,7 @@ import { AppWindow, FileArchive, FileAudio, FileImage, FileText, FileVideo, Fold
 import { IconButton } from "../components/ui/button";
 import { ShortcutHint } from "../components/shortcut-hint";
 import { ToolbarInput } from "../components/toolbar-input";
+import { createRecycleSelection } from "./recycle-selection";
 import { createToasts, Toaster } from "../components/ui/toast";
 import { tooltipBubble } from "../components/ui/tooltip";
 import { colors } from "../lib/ui/theme";
@@ -49,7 +50,8 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   const first = new SearchTab(undefined, preferences, launch.query ?? undefined);
   const tabs = signal([first]);
   const active = signal(first);
-  const toasts = createToasts();
+  const toasts = createToasts(() => suspended() || !visible());
+  const trash = createRecycleSelection(toasts);
   const brandMenu = signal(launch.settings);
   const index = new IndexClient();
   const indexSettings = createIndexSettings(index, brandMenu, label,
@@ -321,7 +323,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
           }}</Each>
         </View>
         <Each of={tables()} key={table => table.key}>{table =>
-          <ResultsTable files={files} tab={table().tab} toasts={toasts} label={label} language={table().language} layout={table().layout}
+          <ResultsTable files={files} trash={trash} tab={table().tab} toasts={toasts} label={label} language={table().language} layout={table().layout}
             viewportWidth={panelWidth()} confirm={showDialog} blocked={!visible() || searchBlocked()}
             modes={tableModes} metrics={metrics()} queryFocused={input.query()} />}</Each>
       </View>

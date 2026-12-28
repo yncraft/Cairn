@@ -9,6 +9,7 @@ const defaultModules = {
     "Shell.reveal": async () => {},
     "Shell.properties": async () => {},
     "Shell.rename": async () => true,
+    "Shell.trashTargets": async (items: { path: string }[]) => items.map(({ path }, index) => ({ path, identity: String(index) })),
     "Shell.trash": async () => true,
   },
 };

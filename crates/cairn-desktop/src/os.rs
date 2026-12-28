@@ -100,12 +100,21 @@ pub enum BinErrorKind {
     PathTooDeep,
     PathTooLong,
     MissingItem,
+    SelectionChanged,
     OriginalLocation,
     NoItems,
     Generic,
 }
 
 impl BinErrorKind {
+    pub fn identity_error(error: &std::io::Error) -> Self {
+        match error.kind() {
+            std::io::ErrorKind::NotFound => Self::SelectionChanged,
+            std::io::ErrorKind::PermissionDenied => Self::AccessDenied,
+            _ => Self::from_reason(&error.to_string()),
+        }
+    }
+
     pub fn from_reason(reason: &str) -> Self {
         let reason = reason.to_ascii_lowercase();
         if reason.contains("0x80270021") || reason.contains("0x80270022") {
@@ -723,20 +732,47 @@ pub fn empty_recycle_bin(owner: isize) -> Result<(), BinOperationError> {
     }
 }
 
-/// The caller must authorize moving these paths to the Recycle Bin.
-pub fn delete_to_recycle_bin(paths: &[String], owner: isize) -> Result<(), BinOperationError> {
+pub struct RecycleTarget<'a> {
+    pub path: &'a str,
+    pub identity: &'a str,
+}
+
+impl RecycleTarget<'_> {
+    #[cfg(windows)]
+    fn verify(&self) -> Result<(), BinOperationError> {
+        let (kind, reason) = match recycle_identity(self.path) {
+            Ok(id) if id.key() == self.identity => return Ok(()),
+            Ok(_) => (
+                BinErrorKind::SelectionChanged,
+                "file identity changed".to_string(),
+            ),
+            Err(error) => (BinErrorKind::identity_error(&error), error.to_string()),
+        };
+        Err(BinOperationError::Failed {
+            kind,
+            reason,
+            items: vec![self.path.to_owned()],
+        })
+    }
+}
+
+/// Validates the complete selection after Shell item resolution, before executing the batch.
+pub fn delete_to_recycle_bin(
+    targets: &[RecycleTarget<'_>],
+    owner: isize,
+) -> Result<(), BinOperationError> {
     #[cfg(windows)]
     {
-        if paths.is_empty() {
+        if targets.is_empty() {
             return Ok(());
         }
-        let requested: Vec<String> = paths
+        let requested: Vec<String> = targets
             .iter()
-            .map(|path| {
-                std::path::Path::new(path)
+            .map(|target| {
+                std::path::Path::new(target.path)
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .unwrap_or(path)
+                    .unwrap_or(target.path)
                     .to_string()
             })
             .collect();
@@ -769,42 +805,16 @@ pub fn delete_to_recycle_bin(paths: &[String], owner: isize) -> Result<(), BinOp
             });
         }
 
-        let mut queued_names: Vec<String> = Vec::new();
-        let mut failed_names: Vec<String> = Vec::new();
-        let mut first_error: Option<String> = None;
-        for (path, name) in paths.iter().zip(requested.iter()) {
-            if let Err(reason) = validate_delete_path(path) {
-                failed_names.push(name.clone());
-                first_error.get_or_insert(reason);
-                continue;
-            }
-            let item = match shell_item_from_path(path) {
-                Ok(item) => item,
-                Err(reason) => {
-                    failed_names.push(name.clone());
-                    first_error.get_or_insert(reason);
-                    continue;
-                }
-            };
-            // SAFETY: the item was parsed from a valid path; the native
-            // pipeline owns confirmation, progress and error UI for the batch.
-            match unsafe { operation.DeleteItem(&item, None) } {
-                Ok(()) => queued_names.push(name.clone()),
-                Err(err) => {
-                    failed_names.push(name.clone());
-                    first_error.get_or_insert(format!("DeleteItem({path}): {err}"));
-                }
-            }
+        for (target, name) in targets.iter().zip(&requested) {
+            let fail = |reason| BinOperationError::failed(reason, vec![name.clone()]);
+            validate_delete_path(target.path).map_err(fail)?;
+            let item = shell_item_from_path(target.path).map_err(fail)?;
+            // SAFETY: the operation retains the parsed item until PerformOperations.
+            unsafe { operation.DeleteItem(&item, None) }
+                .map_err(|err| fail(format!("DeleteItem: {err}")))?;
         }
-        if queued_names.is_empty() {
-            return Err(BinOperationError::failed(
-                first_error.unwrap_or_else(|| "no item could be deleted".to_string()),
-                dedup_names(if failed_names.is_empty() {
-                    requested
-                } else {
-                    failed_names
-                }),
-            ));
+        for target in targets {
+            target.verify()?;
         }
         // SAFETY: batched delete executes the operations queued above.
         match unsafe { operation.PerformOperations() } {
@@ -813,28 +823,20 @@ pub fn delete_to_recycle_bin(paths: &[String], owner: isize) -> Result<(), BinOp
                 if hresult_is_cancelled(err.code()) {
                     return Err(BinOperationError::Cancelled);
                 }
-                let mut failed = failed_names;
-                failed.extend(queued_names);
                 return Err(BinOperationError::failed(
                     format!("PerformOperations: {err}"),
-                    dedup_names(failed),
+                    dedup_names(requested),
                 ));
             }
         }
         if operation_was_aborted(&operation) {
             return Err(BinOperationError::Cancelled);
         }
-        if !failed_names.is_empty() {
-            return Err(BinOperationError::failed(
-                first_error.unwrap_or_else(|| "some items could not be deleted".to_string()),
-                dedup_names(failed_names),
-            ));
-        }
         Ok(())
     }
     #[cfg(not(windows))]
     {
-        let _ = paths;
+        let _ = (targets, owner);
         Ok(())
     }
 }
@@ -1088,7 +1090,23 @@ mod tests {
         let missing = recycle_identity(file.to_str().unwrap()).expect_err("old name is gone");
         assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
         std::fs::write(&file, b"same contents").unwrap();
-        assert_ne!(id, recycle_identity(file.to_str().unwrap()).unwrap());
+        let replacement = recycle_identity(file.to_str().unwrap()).unwrap();
+        assert_ne!(id, replacement);
+        let stale = RecycleIdentity {
+            created: replacement.created,
+            ..id
+        };
+        let target = RecycleTarget {
+            path: file.to_str().unwrap(),
+            identity: &stale.key(),
+        };
+        assert!(matches!(
+            target.verify(),
+            Err(BinOperationError::Failed {
+                kind: BinErrorKind::SelectionChanged,
+                ..
+            })
+        ));
         assert_ne!(id, recycle_identity(temp.path().to_str().unwrap()).unwrap());
     }
 
@@ -1116,7 +1134,15 @@ mod tests {
         std::fs::write(&file, b"cairn").expect("create the probe file");
         let path = file.to_string_lossy().into_owned();
 
-        delete_to_recycle_bin(std::slice::from_ref(&path), 0).expect("move the probe to the bin");
+        let identity = recycle_identity(&path).unwrap().key();
+        delete_to_recycle_bin(
+            &[RecycleTarget {
+                path: &path,
+                identity: &identity,
+            }],
+            0,
+        )
+        .expect("move the probe to the bin");
         assert!(!file.exists(), "the probe must leave its original path");
 
         let listing = list_recycle_bin().expect("list the bin");

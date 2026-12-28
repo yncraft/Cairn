@@ -63,14 +63,16 @@ test("an input method composition blocks result commands until it is cancelled",
   await app.compose("id:search-input", "husky");
   await app.keyboard.press("Delete");
   expect(app.layout("id:confirmation")).toBeNull();
+  expect(app.layout("id:toast-trash")).toBeNull();
   await app.keyboard.press("F2");
   expect(app.layout("id:rename-result")).toBeNull();
   await app.compose("id:search-input", "");
-  await app.press("id:result-row-0");
+  await app.keyboard.press("down");
+  await app.waitFor("id:selected-count");
   await app.keyboard.press("Delete");
-  await app.waitFor("id:confirmation");
-  await app.press("id:confirm-cancel");
-  await app.waitFor("id:confirmation", { state: "gone" });
+  await app.waitFor("id:toast-action-trash");
+  await app.press("id:toast-action-trash");
+  await app.waitFor("id:toast-trash", { state: "gone" });
 });
 
 test("results reveal lifecycle, sort interruption, and excess content terms notice", async () => {

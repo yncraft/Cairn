@@ -78,7 +78,7 @@ export function createTableModes(reset: () => unknown) {
 export type TableModes = ReturnType<typeof createTableModes>;
 
 export function ResultsTable(props: { tab: SearchTab; label: Labels; language: string; layout: ResultColumns; viewportWidth: number;
-  files: ResultActions["files"]; toasts: ToastSink; confirm: (request: Confirmation) => void; blocked: boolean; metrics?: SearchMetrics; modes: TableModes; queryFocused?: boolean;
+  files: ResultActions["files"]; trash: ResultActions["trash"]; toasts: ToastSink; confirm: (request: Confirmation) => void; blocked: boolean; metrics?: SearchMetrics; modes: TableModes; queryFocused?: boolean;
 }) {
   const tab = untracked(() => props.tab);
   const metrics = () => props.metrics ?? standardMetrics;
@@ -269,7 +269,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
   }
 
   const actions: ResultActions = {
-    files: props.files, rename: beginName, confirm: props.confirm, language: props.language, toasts, blocked: () => props.blocked,
+    files: props.files, trash: props.trash, rename: beginName, confirm: props.confirm, language: props.language, toasts, blocked: () => props.blocked,
     revealLimit: (count, limit) => Locale.revealLimit(props.language, count, limit),
   };
   for (const [command, binding] of Object.entries(resultCommandBindings) as [ResultCommand, (typeof resultCommandBindings)[ResultCommand]][]) {
@@ -409,7 +409,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       {menuItems()?.map((item, index) => "type" in item ? <MenuSeparator /> :
         item.checked != null ? <MenuCheckboxItem testID={"context-menu-item-" + index} accessibilityLabel={item.label} checked={item.checked} disabled={item.disabled} shortcut={item.shortcut}
           onSelect={() => item.onSelect?.()}>{item.label}</MenuCheckboxItem> :
-        <MenuRow testID={"context-menu-item-" + index} accessibilityLabel={item.label} disabled={item.disabled} shortcut={item.shortcut} onSelect={() => item.onSelect?.()}>{item.label}</MenuRow>)}
+        <MenuRow testID={"context-menu-item-" + index} accessibilityLabel={item.label} disabled={item.disabled} destructive={item.destructive} shortcut={item.shortcut} onSelect={() => item.onSelect?.()}>{item.label}</MenuRow>)}
     </ContextMenu>
   </View>;
 }
