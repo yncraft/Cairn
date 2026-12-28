@@ -48,13 +48,27 @@ test("columns, sorting, recycle bin header switch, and scrollbars", async () => 
   expect(trackFill()).toBeNull();
   await app.waitFor("id:result-row-0", { state: "gone" });
 
-  for (const column of ["时长", "作者", "标签", "尺寸"]) {
+  const status = app.layout("id:status-bar");
+  const toggle = async (column: string) => {
     await app.rightClick("id:column-size");
     await app.press("role:menuitemcheckbox[" + column + "]");
-  }
+  };
+  await toggle("时长");
+  await app.waitFor("id:column-length");
+  expect(app.layout("id:data-table-scrollbar")).toBeNull();
+  expect(app.layout("id:results-table")).toEqual(viewport);
+  for (const column of ["作者", "标签", "尺寸"]) await toggle(column);
   await app.waitFor("id:data-table-scrollbar");
+  const left = (key: string) => app.layout("id:header-fill-" + key)!.x;
+  expect(left("path") - left("name")).toBeGreaterThanOrEqual(248);
+  expect(left("size") - left("path")).toBeGreaterThanOrEqual(288);
   const strip = app.layout("id:data-table-scrollbar")!;
-  expect(strip.height).toBe(12);
+  expect(strip.height).toBeGreaterThan(0);
+  const body = app.layout("id:results-table")!;
+  expect(body.y + body.height).toBe(strip.y);
+  expect(body.y).toBe(viewport.y);
+  expect(app.layout("id:status-bar")).toEqual(status);
+  expect(app.layout(vertical)!.height).toBe(track.height - strip.height);
   const horizontal = "label:Scrollbar >> nth=1";
   await app.hover(horizontal);
   expect(app.viewStyle(horizontal)!.backgroundColor ?? null).toBeNull();
@@ -63,6 +77,10 @@ test("columns, sorting, recycle bin header switch, and scrollbars", async () => 
   await app.drag(horizontal, { x: 100 });
   expect(app.layout("id:column-modified")!.x).toBeLessThan(before);
   expect(app.layout("id:data-table-scrollbar")).toEqual(strip);
+  for (const column of ["尺寸", "标签", "作者"]) await toggle(column);
+  await app.waitFor("id:data-table-scrollbar", { state: "gone" });
+  expect(app.layout("id:results-table")).toEqual(viewport);
+  expect(app.layout(vertical)).toEqual(track);
 });
 
 test("column resize boundaries and drag-reorder persist across tab switches", async () => {

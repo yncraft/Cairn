@@ -1,13 +1,41 @@
 import { signal } from "nsh";
 import { baseColumns, defaultSort, defaultWeights, propertyColumns, type BaseColumn, type Column, type WindowPreferences } from "./preferences";
 
+const dateWidth = 132;
+const minimumBaseScale = 0.8;
+const textProperties = { author: 120, tags: 120 };
+const preferredTextWidth = 144;
+
+export function isTextProperty(key: string): key is keyof typeof textProperties {
+  return Object.hasOwn(textProperties, key);
+}
+
 export const minimumWidths: Record<Column, number> = {
-  name: 168, path: 112, size: 84, modified: 132,
-  created: 196, length: 88, author: 144, tags: 144, dimensions: 112, framerate: 96,
+  name: 168, path: 112, size: 84, modified: dateWidth,
+  created: dateWidth, length: 88, ...textProperties,
+  dimensions: 112, framerate: 96,
 };
 
 function isBase(column: Column): column is BaseColumn {
   return Object.hasOwn(defaultWeights, column);
+}
+
+function fitProperties(viewport: number, base: BaseColumn[], properties: Column[], widths: Record<Column, number>) {
+  if (!properties.length) return viewport;
+  const readingWidth = base.reduce((sum, key) =>
+    sum + Math.max(minimumWidths[key], defaultWeights[key] * minimumBaseScale), 0);
+  let room = viewport - properties.reduce((sum, key) => sum + widths[key], 0);
+  if (room <= readingWidth) return readingWidth;
+  const text = properties.filter(isTextProperty);
+  if (text.length) {
+    const share = (room - readingWidth) / text.length;
+    for (const key of text) {
+      const growth = Math.min(share, preferredTextWidth - widths[key]);
+      widths[key] += growth;
+      room -= growth;
+    }
+  }
+  return room;
 }
 
 export class ResultColumns {
@@ -51,8 +79,7 @@ export class ResultColumns {
     const widths = { ...minimumWidths };
     const visible = this.visible();
     const flexible = visible.filter(isBase);
-    let room = viewport;
-    for (const key of visible) if (!isBase(key)) room -= widths[key];
+    let room = fitProperties(viewport, flexible, visible.filter(key => !isBase(key)), widths);
     const weight = this.weights();
     let total = flexible.reduce((sum, key) => sum + weight[key], 0);
     while (flexible.length) {

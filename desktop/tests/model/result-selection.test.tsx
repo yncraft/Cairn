@@ -651,6 +651,36 @@ test("base columns share the viewport by weight until their minimum widths", () 
   expect(Math.round(name / path * 360)).toBe(310);
 });
 
+test("optional columns preserve readable names and paths before widening author and tag cells", () => {
+  const layout = new ResultColumns(true);
+  layout.hidden.set(["framerate"]);
+  const total = (room: number) => {
+    const { widths } = layout.fit(room);
+    return layout.order().filter(key => !layout.hidden().includes(key)).reduce((sum, key) => sum + widths[key], 0);
+  };
+  const minimum = total(0);
+  expect(total(minimum - 1)).toBe(minimum);
+  expect(total(minimum)).toBe(minimum);
+  const tight = layout.fit(minimum).widths;
+  const middle = layout.fit(minimum + 24).widths;
+  const ample = layout.fit(minimum + 96).widths;
+  expect(tight.created).toBe(tight.modified);
+  expect(middle.author).toBeGreaterThan(tight.author);
+  expect(middle.name).toBe(tight.name);
+  expect(middle.path).toBe(tight.path);
+  expect(middle.tags).toBe(middle.author);
+  expect(ample.tags).toBeGreaterThan(middle.tags);
+  expect(ample.path).toBeGreaterThan(middle.path);
+  expect(total(minimum + 96)).toBe(minimum + 96);
+  layout.resize("name", tight.name + 32, 1068);
+  const resized = layout.fit(1068).widths;
+  expect(resized.name).toBe(tight.name + 32);
+  expect(resized.path).toBe(tight.path - 32);
+  expect(total(1068)).toBe(minimum);
+  layout.hidden.set(["framerate", "author"]);
+  expect(layout.fit(minimum).widths.tags).toBe(ample.tags);
+});
+
 test("resizing trades width with the next visible base column and keeps the new proportions", () => {
   const layout = new ResultColumns(true);
   layout.resize("path", 380, 940);

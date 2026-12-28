@@ -4,7 +4,7 @@ import type { MenuItem } from "nsh/desktop";
 import { Locale, Shell, type RenameOutcome, type SearchRow } from "cairn-native";
 import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronUp } from "../lib/icons";
-import { DataTable, type DataTableColumn, type DataTableRef } from "../components/ui/data-table";
+import { createColumnScrollbar, DataTable, type DataTableColumn, type DataTableRef } from "../components/ui/data-table";
 import { CommandMenu, createCommandMenu } from "../components/command-menu";
 import { ToolbarInput } from "../components/toolbar-input";
 import type { SearchTab } from "./search-tab";
@@ -108,6 +108,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
   const title = (key: Column) => props.label("col_" + (isBin() && key === "path" ? "original_location" :
     isBin() && key === "modified" ? "deleted" : key));
   let table: DataTableRef | undefined;
+  const { sync: syncColumns, ColumnScrollbar } = createColumnScrollbar(() => table);
   let surface: ViewRef | undefined;
   effect(() => {
     const rows = tab.rows();
@@ -276,10 +277,8 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       }, { when: "notEditing", overFocused: true });
     }
   }
-  return <View ref={node => { surface = node; }} class="flex-1" style={{ minHeight: 0 }}
+  const body = <View ref={node => { surface = node; }} class="flex-1" style={{ minHeight: 0 }}
     onLayout={() => syncDegraded(tab.rows())}
-    onWheel={onScroll} onMouseMove={onMouseMove}
-    onTouchStart={event => event.stopPropagation()}
     onMouseUp={event => {
       if (event.button !== "left" || contextMenu()) return;
       const y = event.position.y;
@@ -297,7 +296,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     style={{ borderWidth: 0 }} fontSize={metrics().label} rowCount={tab.tableRowCount()} dataStart={range().start}
     data={visible()} rowClasses={visible().map((_, offset) => props.tab.hasSelected(range().start + offset) ? "bg-accent" : "")}
     rowHeight={metrics().row} headerHeight={metrics().header} rowSelectable columnSelectable={false}
-    cellSelectable={false} selectOnModifierPress={false} stripe={false} resizableColumns={false} scrollbar
+    cellSelectable={false} selectOnModifierPress={false} stripe={false} resizableColumns={false} horizontalScrollbar={false}
     movableColumns sort={{ key: props.tab.sort()[0].column, direction: props.tab.sort()[0].descending ? "descending" : "ascending" }}
     onColumnPress={({ column, shift }) => props.tab.order(props.layout.order()[column], shift)}
     onColumnResize={({ key, width }) => {
@@ -372,8 +371,10 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     renderCell={cell => <View class="flex-1 min-w-0 flex-row items-center" style={{ height: metrics().row, ...rowMotion(cell.row) }}>
       {cellLabel(cell)}
     </View>}
-    onScroll={({ offset }) => {
+    onScroll={event => {
+      syncColumns(event);
       if (!tab.rows()) return;
+      const { offset } = event;
       if (offset.x !== tab.scrollOffset.x || offset.y !== tab.scrollOffset.y) onScroll();
       tab.scrollOffset = offset;
     }}
@@ -390,5 +391,10 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     </If>
     <If when={props.tab.reveal() != null}><ResultsReveal tab={props.tab} top={metrics().header} /></If>
     <CommandMenu menu={contextMenu} onClose={() => table?.clearMenuTarget()} />
+  </View>;
+  return <View class="flex-1 min-h-0" onTouchStart={event => event.stopPropagation()}
+    onWheel={onScroll} onMouseMove={onMouseMove}>
+    {body}
+    <ColumnScrollbar />
   </View>;
 }

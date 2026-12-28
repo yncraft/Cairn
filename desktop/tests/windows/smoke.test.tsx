@@ -45,6 +45,37 @@ test("tray restore hides and restores the exact vertical position after paging a
   expect(app.layout(anchor)!.y).toBe(partial);
 });
 
+test("a restored horizontal scrollbar follows the table without resetting either axis", async () => {
+  const app = await open("../search-window.tsx", {
+    ...windowsOptions, storage: { preferences: JSON.stringify({ table: { hidden: ["framerate"] } }) },
+  });
+  const table = "id:results-table";
+  const row = "id:result-row-10";
+  const x = () => app.layout("id:column-modified")!.x;
+  const y = () => app.layout(row)!.y;
+  await app.waitFor(row);
+  await app.waitFor("id:data-table-scrollbar");
+  const start = { x: x(), y: y() };
+  await app.scroll(table, 70);
+  await app.wheel(table, { x: 44, y: 0 });
+  await app.waitUntil(() => x() < start.x && y() < start.y);
+  const scrolled = { x: x(), y: y() };
+  await app.keyboard.press("ctrl+t");
+  await app.waitFor("id:search-tab-2");
+  await app.keyboard.press("ctrl+w");
+  await app.waitFor(row);
+  await app.waitFor("id:data-table-scrollbar");
+  const bar = "label:Scrollbar >> nth=1";
+  await app.hover(bar);
+  expect({ x: x(), y: y() }).toEqual(scrolled);
+  await app.press(row);
+  await app.waitFor("id:selected-count");
+  await app.drag(bar, { x: 34 });
+  expect(app.shows("id:selected-count")).toBe(true);
+  expect(x()).toBeLessThan(scrolled.x);
+  expect(y()).toBe(scrolled.y);
+});
+
 test("the first tray command opens its destination while the main window is hidden", async () => {
   const app = await open("../search-window.tsx", { ...windowsOptions, host: { params: { tray: true } } });
   const window = app.window("main");
