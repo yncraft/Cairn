@@ -112,11 +112,9 @@ export function createUpdates(updater: Updater, events: {
     return status?.version ? { kind: status.kind, version: status.version, size: status.size } : null;
   });
   const transferred = () => {
-    const active = download();
-    const received = active?.progress()?.received;
-    if (!received) return "";
-    const total = active?.size || active?.progress()?.total;
-    return total ? received + " / " + total : received;
+    const progress = download()?.progress();
+    if (!progress) return "";
+    return progress.total ? progress.received + " / " + progress.total : progress.received;
   };
 
   function statusOf(outcome: Outcome, extra?: Partial<Status>): Status {

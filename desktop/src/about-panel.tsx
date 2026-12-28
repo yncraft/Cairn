@@ -1,4 +1,6 @@
-import { computed, fontScale, Image, OffscreenCanvas, openUrl, signal, Text, View, type TextStyle, type ViewRef } from "nsh";
+import { measureTextAt } from "../lib/ui/text";
+import { space } from "../lib/ui/spacing";
+import { computed, Image, openUrl, signal, Text, View, type TextStyle, type ViewRef } from "nsh";
 import { Brand } from "cairn-native";
 import { Icon } from "nsh-icon";
 import { ArrowRight, ArrowUpRight, Check, CircleAlert, Download, RefreshCw, RotateCw } from "../lib/icons";
@@ -6,7 +8,8 @@ import { IconButton, iconButtonGlyph } from "../components/ui/button";
 import { Panel } from "../components/panel";
 import { ProgressRing } from "../components/progress-ring";
 import { TooltipContent, tooltipBubble } from "../components/ui/tooltip";
-import { colors, feedback, isDark } from "../lib/ui/theme";
+import { activeSpec, colors, feedback, isDark } from "../lib/ui/theme";
+import { followProgress, statusOpacity } from "../lib/shell-motion";
 import { shellLayout } from "../lib/shell-layout";
 import type { Updates } from "./updates";
 import type { Label } from "./window-chrome";
@@ -16,16 +19,14 @@ const appIcon = "data:image/svg+xml," + encodeURIComponent(Brand.appIcon());
 
 type AboutProps = { updates: Updates; label: Label; close: () => void };
 
-const panelLayout = { width: 296, padding: 16 };
+const panelLayout = { width: 296, padding: space.section };
 const numericText = { fontSize: 12, lineHeight: 16, fontVariant: ["tabular-nums"] } satisfies TextStyle;
 const numbers = { ...numericText, numberOfLines: 1 };
 const DOUBLE_CLICK_MS = 500;
 const percentOf = (fraction: number) => Math.floor(fraction * 100);
 
 function versionDetails(version: string, width: number, detail: string | null | undefined, ready: string | null) {
-  const context = new OffscreenCanvas(1, 1).getContext("2d");
-  context.font = `${numbers.fontSize * fontScale()}px system-ui`;
-  const measure = (text: string) => context.measureText(text).width;
+  const measure = measureTextAt(numbers.fontSize);
   const available = width - measure(version);
   const fits = (note: string) => measure(note) + measure("·") + 2 * shellLayout.panelInset <= available;
   if (ready) return { note: ready, hint: fits(ready) ? "" : version };
@@ -81,7 +82,8 @@ function VersionLine(props: AboutProps) {
     if (outcome() === "current" || outcome() === "updated" || outcome() === "cancelled") return status();
     return version;
   };
-  return <View testID="version-line" class="flex-row items-center gap-1 min-w-0 rounded"
+  const opacity = statusOpacity(updates.title);
+  return <View testID="version-line" style={{ opacity }} class="flex-row items-center gap-1 min-w-0 rounded"
     focusable={!!hint()} focusVisibleStyle={feedback.focusRing()}
     tooltip={<TooltipContent disabled={!hint()} side="bottom" style={{ maxWidth: panelLayout.width - 2 * panelLayout.padding }}>
       <Text style={{ ...numericText, flexShrink: 1 }}>{hint()}</Text>
@@ -90,7 +92,9 @@ function VersionLine(props: AboutProps) {
     <Text testID={updates.title() ? "update-status" : "about-version"} accessibilityLiveRegion={updates.busy() === "download" ? "none" : "polite"}
       accessibilityLabel={accessibleSummary()} class="text-muted-foreground" style={{ ...numbers, flexShrink: target() ? 0 : 1 }}>{line()}</Text>
     <If when={target()}>{next => <>
-      <Icon icon={ArrowRight} class="text-muted-foreground shrink-0" size={shellLayout.iconSize} />
+      <If when={!activeDownload()}>
+        <Icon icon={ArrowRight} class="text-muted-foreground shrink-0" size={shellLayout.iconSize} />
+      </If>
       <View class="flex-row flex-1 min-w-0 items-center" style={{ gap: shellLayout.panelInset }} onLayout={({ bounds }) => width.set(bounds.size.width)}>
         <Text testID="update-detail" class="text-foreground min-w-0" style={{ ...numbers, flexShrink: 1, textOverflow: "ellipsis-middle" }}>
           {next()}
@@ -123,7 +127,6 @@ function UpdateControl(props: AboutProps & { buttonRef: (node: ViewRef) => void 
     const next = action();
     if (next) return actionIcons[next];
     const current = busy();
-    if (current === "download") return Download;
     return current === "restart" || current === "install" ? RotateCw : RefreshCw;
   };
   const name = () => {
@@ -133,48 +136,41 @@ function UpdateControl(props: AboutProps & { buttonRef: (node: ViewRef) => void 
     return title ? label(title) : "";
   };
   const fraction = () => progress()?.fraction ?? 0;
+  const ring = followProgress(fraction);
   const percent = () => percentOf(fraction());
-  const progressHint = () => progress()?.fraction == null
-    ? progress()?.received ?? ""
-    : [percent() + "%", progress()?.received].filter(Boolean).join(" · ");
   const value = () => {
     const text = updates.transferred();
     if (!knownSize()) return { text };
     const now = percent();
     return { min: 0, max: 100, now, text: now + "%" + (text ? " · " + text : "") };
   };
-  const buttonTestID = () => {
-    const next = action();
-    if (downloading()) return "update-progress";
-    if (next) return "update-" + next;
-    return busy() ? "update-busy" : undefined;
-  };
+  const focus = activeSpec().feedback.focus;
+  const diameter = control.style.width + 2 * (focus.width + focus.offset);
   let lastActivation = -Infinity;
   return <View testID="update-slot" class="items-center justify-center shrink-0" style={control.style}
-    tooltip={downloading()
-      ? <TooltipContent disabled={!progress()?.received || !knownSize()}>
-        <Text style={numbers}>{progressHint()}</Text>
-      </TooltipContent>
-      : tooltipBubble(name())}>
-    <IconButton ref={props.buttonRef} variant="ghost" size="sm" {...control}
-      testID={buttonTestID()}
-      pending={!!busy() && !downloading()} acknowledge={false}
-      accessibilityLabel={name()}
-      role={downloading() ? "progressbar" : undefined}
-      accessibilityValue={downloading() ? value() : undefined}
-      onPress={() => {
-        const next = action();
-        if (!next) return;
-        const now = performance.now();
-        if (now - lastActivation < DOUBLE_CLICK_MS) return;
-        lastActivation = now;
-        void updates.perform(next);
-      }}>
-      <Icon icon={icon()} size={glyph.size} class="text-muted-foreground" />
-    </IconButton>
-    <If when={downloading()}>
-      <View class="absolute inset-0 items-center justify-center" style={{ pointerEvents: "none" }}>
-        <ProgressRing size={control.style.width} fraction={fraction()} stroke={colors.ring} />
+    tooltip={action() ? tooltipBubble(name()) : undefined}>
+    <If when={downloading()} else={
+      <IconButton ref={props.buttonRef} variant="ghost" size="sm" {...control}
+        testID={action() ? "update-" + action() : "update-busy"}
+        pending={!!busy()} acknowledge={false} accessibilityLabel={name()}
+        onPress={() => {
+          const next = action();
+          if (!next) return;
+          const now = performance.now();
+          if (now - lastActivation < DOUBLE_CLICK_MS) return;
+          lastActivation = now;
+          void updates.perform(next);
+        }}>
+        <Icon icon={icon()} size={glyph.size} class="text-muted-foreground" />
+      </IconButton>
+    }>
+      <View testID="update-progress" role="progressbar" accessibilityLabel={name()} accessibilityValue={value()}
+        class="items-center justify-center shrink-0" style={{ width: diameter, height: diameter }}
+        tooltip={<TooltipContent disabled={progress()?.fraction == null}>
+          <Text style={numbers}>{updates.transferred()}</Text>
+        </TooltipContent>}>
+        <Icon icon={Download} size={glyph.size} class="text-muted-foreground" />
+        <ProgressRing size={diameter} fraction={ring} />
       </View>
     </If>
   </View>;
