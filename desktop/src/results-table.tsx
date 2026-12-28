@@ -362,8 +362,9 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     onRowPress={({ row, control, shift, clicks }) => {
       const result = source()?.at(row).result;
       const path = result ? result.binKey ?? resultPath(result) : undefined;
-      const activate = clicks === 2 && path != null && path === pressedPath && props.tab.hasSelected(row);
-      pressedPath = clicks === 1 ? path : undefined;
+      const plain = !control && !shift;
+      const activate = plain && clicks === 2 && path != null && path === pressedPath && props.tab.hasSelected(row);
+      pressedPath = plain && clicks === 1 ? path : undefined;
       props.tab.pressRow(row, control, shift);
       if (activate) open(row);
     }}

@@ -235,6 +235,22 @@ test("only a double press on the same result opens it", async () => {
   expect(JSON.parse(app.storage().fileCommands)).toEqual([{ name: "open", data: { path: "C:\\fictional\\draft\\fictional-report.txt", language: "en-US" } }]);
 });
 
+test("Ctrl or Shift double press adjusts selection without opening a result", async () => {
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 1280, height: 800, clock: {},
+  });
+  await app.keyboard.down("Control");
+  await app.press("id:result-row-0");
+  await app.press("id:result-row-0");
+  await app.keyboard.up("Control");
+  expect(app.storage().fileCommands).toBeUndefined();
+  await app.keyboard.down("Shift");
+  await app.press("id:result-row-1");
+  await app.press("id:result-row-1");
+  await app.keyboard.up("Shift");
+  expect(app.storage().fileCommands).toBeUndefined();
+});
+
 test("copy feedback stays visible above a pending move and leaves undo available", async () => {
   const app = await open("./result-name-hints.tsx", {
     platform: "windows", width: 1280, height: 800, clock: {},
