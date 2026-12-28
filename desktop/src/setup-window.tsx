@@ -1,13 +1,13 @@
 import { AnimatedValue, cleanup, computed, effect, keymap, List, registerFont, signal, Text, View, type InputRef, type ListRef, type ViewRef } from "nsh";
 import { Progress } from "nsh/base";
 import { Application, type FileDialog, Window } from "nsh/desktop";
-import { Setup, type SetupAction, type SetupProgress, type SetupState } from "cairn-maintenance";
+import { ScrollbarSettings, Setup, type SetupAction, type SetupProgress, type SetupState } from "cairn-maintenance";
 import { Icon } from "nsh-icon";
 import { CircleAlert, CircleCheck, X } from "../lib/icons";
 import { Button, IconButton } from "../components/ui/button";
 import { DisabledHint } from "../components/ui/disabled-hint";
 import { Panel } from "../components/panel";
-import { Scrollbar } from "../components/ui/scrollbar";
+import { useScrollbars } from "../components/ui/scrollbar";
 import { TitleBar } from "../components/title-bar";
 import { ToolbarInput } from "../components/toolbar-input";
 import { colors, font, shape, stroke } from "../lib/ui/theme";
@@ -33,7 +33,6 @@ const chineseHeading = { fontFamily: "Noto Serif SC", fontWeight: 400 } as const
 void registerFont(Setup.wordmarkFont());
 void registerFont(Setup.descriptorFont());
 void registerFont(Setup.chineseHeadingFont());
-Scrollbar.setTheme();
 
 function SetupTitle(props: { subtitle: string }) {
   const descriptor = chinese.test(props.subtitle) ? chineseHeading.fontFamily : latinHeading.fontFamily;
@@ -98,11 +97,10 @@ function SetupLog(props: { lines: string[]; label: Label; close: () => void }) {
         accessibilityLabel={props.label("window_close")} onPress={props.close} />
     </View>
     <View selectable class="mb-3">
-      <List testID="setup-log" ref={node => { list = node; }} each={props.lines} scrollbar={false}
+      <List testID="setup-log" ref={node => { list = node; }} each={props.lines} scrollbar
         onScroll={event => { offset = event.offset.y; }} estimatedItemSize={rowHeight} style={{ height: viewport }}>
         {line => <Text class="text-foreground px-3" style={{ fontFamily: "Consolas", fontSize: copy.fontSize, lineHeight: rowHeight }}>{line()}</Text>}
       </List>
-      <Scrollbar scroll={list} />
     </View>
   </Panel>;
 }
@@ -201,6 +199,7 @@ export function SetupWindow(props: { client: Client; openFolder: typeof FileDial
   }
 
   function content() {
+    useScrollbars(ScrollbarSettings.autoHide);
     effect(() => {
       if (log()) return;
       cleanup(keymap.bind("escape", close, { when: "always" }));

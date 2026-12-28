@@ -1,18 +1,19 @@
 import { host, mount, signal } from "nsh";
 import { Window } from "nsh/desktop";
-import { Locale } from "cairn-native";
+import { Locale, ScrollbarSettings } from "cairn-native";
 import { Button } from "../components/ui/button";
-import { Scrollbar } from "../components/ui/scrollbar";
+import { useScrollbars } from "../components/ui/scrollbar";
 import { ManagementPanel } from "../src/management-dialog";
 import type { Management } from "../src/window-chrome";
 
 const root = "C:\\工作资料\\" + "工程归档\\".repeat(12) + "设计稿";
 const empty = host.params.empty === true;
 const directories = ["设计稿", "手册", "摄影", "合同", "音效", "字体", "模型", "素材", "剪辑", "报告", "原型", "存档"];
-const roots = empty ? [] : host.params.overflow ? directories.map(name => "D:\\工作资料\\" + name) : [root];
+const count = host.params.sourceCount;
+const roots = empty ? [] : typeof count === "number" ? directories.slice(0, count).map(name => "D:\\工作资料\\" + name) : [root];
 const sources = roots.map((root, index) => ({ id: index + 1, kind: "folder", root, state: "synced", count: "12,438", watching: true }));
 const record = { source: 1, timestamp: "2026.12.11 18:30", path: root + "\\成品.pdf" };
-const entries = empty ? [] : host.params.overflow ? sources.map(source => ({
+const entries = empty ? [] : typeof count === "number" ? sources.map(source => ({
   ...record, seq: String(sources.length + 1 - source.id), source: source.id, kind: "created", path: source.root + "\\目录.md",
 })) : [
   ...(host.params.history ? [
@@ -58,9 +59,8 @@ const client = {
   },
 };
 
-Scrollbar.setTheme();
-
 mount(() => <Window id="main" title="Cairn">{() => {
+  useScrollbars(ScrollbarSettings.autoHide);
   const panel = signal<Management | null>(null);
   const listed = signal(sources);
   return <>

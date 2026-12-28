@@ -443,6 +443,7 @@ dependencies = [
  "cairn-setup",
  "nsh-core",
  "tokio",
+ "windows 0.101.0",
 ]
 
 [[package]]
@@ -457,6 +458,7 @@ dependencies = [
  "fluent-bundle",
  "nsh-core",
  "tokio",
+ "windows 0.101.0",
 ]
 
 [[package]]

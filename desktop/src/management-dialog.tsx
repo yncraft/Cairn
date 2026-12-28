@@ -1,4 +1,4 @@
-import { cleanup, computed, createAnimatedValue, fontScale, List, OffscreenCanvas, signal, split, Text, View, windowSize, type JSX, type ListRef } from "nsh";
+import { cleanup, computed, createAnimatedValue, fontScale, List, OffscreenCanvas, signal, split, Text, View, windowSize, type JSX } from "nsh";
 import { Checkbox, type InputProps } from "nsh/base";
 import { FileDialog } from "nsh/desktop";
 import { IndexClient, Locale, type JournalEntry, type JournalPage, type Source } from "cairn-native";
@@ -6,9 +6,9 @@ import { createToasts, Toaster } from "../components/ui/toast";
 import { Icon } from "nsh-icon";
 import { Check, FolderOpen, ListFilter, Plus, RefreshCw, Search, Trash2 } from "../lib/icons";
 import { IconButton, Button } from "../components/ui/button";
+import { scrollbarWidth } from "../components/ui/scrollbar";
 import { alpha, colors, feedback } from "../lib/ui/theme";
 import { Panel } from "../components/panel";
-import { Scrollbar } from "../components/ui/scrollbar";
 import { ToolbarInput, toolbarSecondaryInk } from "../components/toolbar-input";
 import { Menu, MenuContent, MenuRadioItem, MenuTrigger } from "../components/ui/menu";
 import type { Label, Management } from "./window-chrome";
@@ -32,7 +32,7 @@ const divider = () => alpha(colors.foreground, 0.065);
 const toolbarGap = 6;
 const contentInsets = {
   paddingLeft: shellLayout.contentInset + shellLayout.iconSize + toolbarGap,
-  paddingRight: shellLayout.contentInset,
+  paddingRight: scrollbarWidth,
 };
 const rowInsets = {
   marginHorizontal: dialogLayout.rowInset,
@@ -104,16 +104,15 @@ function ManagementList<T>(props: {
   testID: string; each: readonly T[]; rowHeight: number; fade: number;
   hints: ReturnType<typeof createScrollHints>; children: (item: () => T) => JSX.Element;
 }) {
-  let list: ListRef | undefined;
   const offset = createAnimatedValue(0);
   const overflow = computed(() => Math.max(0, props.each.length - dialogLayout.visibleRows) * props.rowHeight);
   const top = offset.interpolate({ inputRange: [0, props.rowHeight], outputRange: [0, 1] });
   const bottom = computed(() => offset.interpolate({
     inputRange: [overflow() - props.rowHeight, overflow()], outputRange: [1, 0],
   }));
-  const edge = { left: dialogLayout.rowInset, right: dialogLayout.rowInset, height: props.fade, pointerEvents: "none" } as const;
+  const edge = { left: dialogLayout.rowInset, right: scrollbarWidth, height: props.fade, pointerEvents: "none" } as const;
   return <View style={{ marginVertical: dialogLayout.listInset }}>
-    <List ref={node => { list = node; }} testID={props.testID} each={props.each} scrollbar={false} scrollValue={offset}
+    <List testID={props.testID} each={props.each} scrollbar={overflow() > 0} scrollValue={offset}
       estimatedItemSize={props.rowHeight} style={{ height: listHeight(props.each.length, props.rowHeight) }}
       onScroll={props.hints.onScroll} onMouseMove={props.hints.onMouseMove}>
       {props.children}
@@ -123,7 +122,6 @@ function ManagementList<T>(props: {
         transform: [{ scaleY: top }], maskImage: "linear-gradient(to bottom, black, transparent)" }} />
       <View accessible={false} class="absolute bottom-0 bg-popover" style={{ ...edge, transformOrigin: "50% 100%",
         transform: [{ scaleY: bottom() }], maskImage: "linear-gradient(to top, black, transparent)" }} />
-      <Scrollbar scroll={list} />
     </If>
   </View>;
 }

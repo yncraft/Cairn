@@ -3,7 +3,7 @@ import { Application, currentWindow, Window } from "nsh/desktop";
 import type { FileCommands } from "./file-actions";
 import { TrayWindow } from "./tray-menu";
 import { MatchToggle } from "./match-toggle";
-import { IndexClient, Locale, UpdateClient, type Source } from "cairn-native";
+import { IndexClient, Locale, ScrollbarSettings, UpdateClient, type Source } from "cairn-native";
 import { AppWindow, FileArchive, FileAudio, FileImage, FileText, FileVideo, Folder, LayoutGrid, Recycle, RefreshCw, X } from "../lib/icons";
 import { IconButton } from "../components/ui/button";
 import { ShortcutHint } from "../components/shortcut-hint";
@@ -31,10 +31,8 @@ import { createDesktop, type DesktopIntegration } from "./desktop";
 import { bindLiveIndex } from "./live-index";
 import { createIndexSettings } from "./index-settings";
 import { searchMetrics, shellLayout } from "../lib/shell-layout";
-import { Scrollbar } from "../components/ui/scrollbar";
+import { useScrollbars } from "../components/ui/scrollbar";
 import { sidebarMotion } from "../lib/shell-motion";
-
-Scrollbar.setTheme();
 
 const categoryIcons = { all: LayoutGrid, doc: FileText, image: FileImage, audio: FileAudio,
   video: FileVideo, zip: FileArchive, exe: AppWindow, folder: Folder };
@@ -45,6 +43,7 @@ const switches: { flag: MatchFlag; key: string; text: string; shortcut?: string 
 ];
 
 function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof createDesktop>, files: FileCommands) {
+  useScrollbars(ScrollbarSettings.autoHide);
   const launch = desktop.opening()!;
   const { label, locale } = preferences;
   const metrics = computed(() => searchMetrics(preferences.zoom()));

@@ -21,5 +21,8 @@ fluent-bundle.workspace = true
 nsh-core.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "net"] }
 
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["UI_ViewManagement"] }
+
 [lints]
 workspace = true

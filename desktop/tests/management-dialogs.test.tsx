@@ -272,7 +272,7 @@ test("journal dates retain full details and changing filter kind keeps the toolb
 
 test("scrollbars follow the two list viewports and leave when a journal filter fits", async () => {
   const app = await open("./management-dialogs.tsx", {
-    platform: "windows", width: 1280, height: 800, host: { params: { overflow: true } },
+    platform: "windows", width: 1280, height: 800, host: { params: { sourceCount: 12 } },
   });
   for (const [panel, list, last] of [
     ["folders", "folder-list", "folder-source-12"],
@@ -281,7 +281,12 @@ test("scrollbars follow the two list viewports and leave when a journal filter f
     await app.press("id:" + panel);
     await app.waitFor("label:Scrollbar");
     const viewport = app.layout("id:" + list)!;
-    expect(app.layout("label:Scrollbar")).toMatchObject({ y: viewport.y, height: viewport.height });
+    const track = app.layout("label:Scrollbar")!;
+    expect(track).toMatchObject({ y: viewport.y, height: viewport.height });
+    if (panel === "folders") {
+      const remove = app.layout("id:remove-1")!;
+      expect(remove.x + remove.width).toBeLessThanOrEqual(track.x);
+    }
     await app.scroll("id:" + list, viewport.height / 2);
     await app.drag("label:Scrollbar", { y: viewport.height });
     const end = app.layout("id:" + last)!;
@@ -299,6 +304,22 @@ test("scrollbars follow the two list viewports and leave when a journal filter f
   await app.keyboard.press("Backspace");
   await app.waitFor("label:Scrollbar");
   expect(app.layout("id:journal-entry-12")!.y).toBe(top);
+});
+
+test("one extra folder remains reachable with the shortest scrollbar travel", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { sourceCount: 7 } },
+    modules: { "cairn-native": { "ScrollbarSettings.autoHide": false } },
+  });
+  await app.press("id:folders");
+  await app.waitFor("label:Scrollbar");
+  const viewport = app.layout("id:folder-list")!;
+  const row = app.layout("id:folder-source-1")!;
+  await app.drag("label:Scrollbar", { y: row.height });
+  const last = app.layout("id:folder-source-7")!;
+  expect(last.y + last.height).toBe(viewport.y + viewport.height);
+  await app.drag("label:Scrollbar", { y: -row.height });
+  expect(app.layout("id:folder-source-1")).toEqual(row);
 });
 
 test("empty sources and journal share the toolbar inset and keep one line of space", async () => {

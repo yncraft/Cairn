@@ -32,9 +32,20 @@ test("columns, sorting, recycle bin header switch, and scrollbars", async () => 
   await app.waitFor("id:column-created");
 
   await app.waitFor("id:result-row-0 >> nth=0");
-  expect(app.layout("label:Scrollbar >> nth=0")).not.toBeNull();
-  expect(app.viewStyle("label:Scrollbar >> nth=0")?.backgroundColor ?? null).toBeNull();
-  await app.drag("label:Scrollbar >> nth=0", { y: 240 });
+  const vertical = "label:Scrollbar >> nth=0";
+  const track = app.layout(vertical)!;
+  const viewport = app.layout("id:results-table")!;
+  expect(track.x + track.width).toBe(viewport.x + viewport.width);
+  const trackFill = () => app.viewStyle(vertical)!.backgroundColor ?? null;
+  expect(trackFill()).toBeNull();
+  await app.hover(vertical);
+  expect(trackFill()).toBeNull();
+  expect(app.layout(vertical)).toEqual(track);
+  await app.dragAndHold(vertical, { y: 240 });
+  expect(trackFill()).toBeNull();
+  await app.drop();
+  await app.hover("id:search-input");
+  expect(trackFill()).toBeNull();
   await app.waitFor("id:result-row-0", { state: "gone" });
 
   for (const column of ["时长", "作者", "标签", "尺寸"]) {
@@ -42,10 +53,16 @@ test("columns, sorting, recycle bin header switch, and scrollbars", async () => 
     await app.press("role:menuitemcheckbox[" + column + "]");
   }
   await app.waitFor("id:data-table-scrollbar");
-  expect(app.layout("id:data-table-scrollbar")!.height).toBe(12);
+  const strip = app.layout("id:data-table-scrollbar")!;
+  expect(strip.height).toBe(12);
+  const horizontal = "label:Scrollbar >> nth=1";
+  await app.hover(horizontal);
+  expect(app.viewStyle(horizontal)!.backgroundColor ?? null).toBeNull();
+  expect(strip.y + strip.height).toBe(viewport.y + viewport.height);
   const before = app.layout("id:column-modified")!.x;
-  await app.drag("label:Scrollbar >> nth=1", { x: 100 });
+  await app.drag(horizontal, { x: 100 });
   expect(app.layout("id:column-modified")!.x).toBeLessThan(before);
+  expect(app.layout("id:data-table-scrollbar")).toEqual(strip);
 });
 
 test("column resize boundaries and drag-reorder persist across tab switches", async () => {

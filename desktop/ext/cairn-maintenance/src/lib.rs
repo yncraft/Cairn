@@ -4,6 +4,10 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "../../scrollbars.rs"]
+mod scrollbars;
+pub use scrollbars::ScrollbarSettings;
+
 use cairn_setup::maintenance::{self, Action, I18n, Launch, Screen, Session};
 use nsh_core::prelude::*;
 use std::sync::OnceLock;
@@ -22,7 +26,7 @@ pub fn run(launch: Launch, host: impl FnOnce()) {
 
 #[native_module("cairn-maintenance")]
 fn native(registry: &mut Registry) {
-    registry.class::<Setup>();
+    registry.module::<ScrollbarSettings>().class::<Setup>();
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]

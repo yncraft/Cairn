@@ -17,5 +17,8 @@ cairn-setup = { workspace = true, features = ["gui"] }
 nsh-core.workspace = true
 tokio.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["UI_ViewManagement"] }
+
 [lints]
 workspace = true

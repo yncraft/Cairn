@@ -4,6 +4,10 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "../../scrollbars.rs"]
+mod scrollbars;
+pub use scrollbars::ScrollbarSettings;
+
 use cairn_client::{ClientError, ServiceSession};
 use cairn_desktop::results::{
     prepare_snippets, query_content_highlight_terms, snippet_highlight_ranges,
@@ -30,6 +34,7 @@ const PAGE_SIZE: usize = 128;
 #[native_module("cairn-native")]
 fn native(registry: &mut Registry) {
     registry
+        .module::<ScrollbarSettings>()
         .module::<Brand>()
         .module::<desktop::DesktopShell>()
         .class::<desktop::TrayIcon>()
