@@ -109,4 +109,5 @@ $desktopJobs = @(
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
 "desktop=$(ConvertTo-Json -InputObject $desktop -Compress)"
 "desktop_jobs=$(ConvertTo-Json -InputObject $desktopJobs -Compress)"
+"wrapper=$(if ($reference -and $rust) { 'true' } else { 'false' })"
 "cache=$(if ($cold) { 'cold' } else { 'warm' })"

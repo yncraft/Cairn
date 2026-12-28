@@ -62,6 +62,7 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             }
             $warm = Get-Plan @('desktop/src/results-table.tsx')
             if ($warm.cache -cne 'warm') { throw 'Source changes must keep the warm budget' }
+            if ($warm.wrapper -cne 'true') { throw 'Pull requests must run the wrapper check' }
             $workloads = @($warm.desktop | ConvertFrom-Json)
             if ($workloads.Count -ne 1 -or $workloads[0].stage -cne 'ui') { throw 'Desktop workloads must stay one UI suite' }
             $jobs = Get-Jobs $warm
