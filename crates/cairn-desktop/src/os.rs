@@ -4,6 +4,8 @@
 
 //! Windows Shell file operations and Recycle Bin access.
 
+#[cfg(windows)]
+mod recycle_guard;
 mod recycle_identity;
 pub use recycle_identity::{RecycleIdentity, recycle_identity};
 mod explorer;
@@ -805,19 +807,23 @@ pub fn delete_to_recycle_bin(
             });
         }
 
+        let guard = recycle_guard::RecycleGuard::default();
         for (target, name) in targets.iter().zip(&requested) {
             let fail = |reason| BinOperationError::failed(reason, vec![name.clone()]);
             validate_delete_path(target.path).map_err(fail)?;
             let item = shell_item_from_path(target.path).map_err(fail)?;
-            // SAFETY: the operation retains the parsed item until PerformOperations.
-            unsafe { operation.DeleteItem(&item, None) }
+            let sink = guard.for_item(target.identity);
+            // SAFETY: the operation retains the parsed item and sink until PerformOperations.
+            unsafe { operation.DeleteItem(&item, &sink) }
                 .map_err(|err| fail(format!("DeleteItem: {err}")))?;
         }
         for target in targets {
             target.verify()?;
         }
         // SAFETY: batched delete executes the operations queued above.
-        match unsafe { operation.PerformOperations() } {
+        let result = unsafe { operation.PerformOperations() };
+        guard.check()?;
+        match result {
             Ok(()) => {}
             Err(err) => {
                 if hresult_is_cancelled(err.code()) {
