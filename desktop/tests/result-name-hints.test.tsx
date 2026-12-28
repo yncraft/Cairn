@@ -4,10 +4,11 @@ import { hasSelectedResult } from "./selection";
 import { shellLayout } from "../lib/shell-layout";
 
 test("scrolling results dismisses visible and pending path hints until a new hover", async () => {
+  const parent = "C:\\fictional\\Engineering\\Desktop\\Search\\Test files\\Reference materials\\2026";
   const app = await open("./result-name-hints.tsx", {
-    platform: "windows", width: 1280, height: 800, host: { params: { many: true } }, clock: {},
+    platform: "windows", width: 1280, height: 800, host: { params: { many: true, parent } }, clock: {},
   });
-  const path = (row: number) => "C:\\fictional\\folder-" + row;
+  const path = (row: number) => parent + "\\folder-" + row;
   const y = () => app.layout("id:result-name-7")!.y;
   await app.waitFor(path(7));
   const start = y();
@@ -34,12 +35,45 @@ test("scrolling results dismisses visible and pending path hints until a new hov
   expect(app.count(path(9))).toBe(1);
 });
 
+test("fully visible result names and paths do not repeat on hover", async () => {
+  const app = await open("./result-name-hints.tsx", { platform: "windows", width: 1280, height: 800, clock: {} });
+  await app.waitFor("id:result-row-0");
+  for (const column of ["name", "path"]) {
+    const id = "id:result-" + column + "-0";
+    const text = "text:" + app.accessibility(id)!.name;
+    const count = app.count(text);
+    await app.hover(id);
+    await app.clock!.runFor(700);
+    expect(app.count(text)).toBe(count);
+  }
+});
+
+test("only truncated authors and tags show their full text on hover", async () => {
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { properties: true } }, clock: {},
+  });
+  await app.waitFor("id:result-author-0");
+  for (const column of ["author", "tags"]) {
+    for (const row of [0, 1]) {
+      const id = "id:result-" + column + "-" + row;
+      const text = "text:" + app.accessibility(id)!.name;
+      expect(app.count(text)).toBe(1);
+      await app.hover(id);
+      await app.clock!.runFor(700);
+      expect(app.count(text)).toBe(row === 0 ? 2 : 1);
+    }
+  }
+});
+
 test("renaming one result keeps the name hint on a namesake in another folder", async () => {
-  const app = await open("./result-name-hints.tsx", { platform: "windows", width: 800, height: 600, clock: {} });
+  const filename = "Engineering reference materials for desktop search and accessibility.pdf";
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 800, height: 600, clock: {}, host: { params: { filename } },
+  });
   await app.rightClick("id:result-row-0");
   await app.press("role:menuitem[Rename]");
   await app.waitFor("id:rename-result");
-  const name = "text:fictional-report.txt";
+  const name = "text:" + filename;
   const before = app.count(name);
   await app.hover("id:rename-result");
   await app.clock!.runFor(700);

@@ -18,10 +18,16 @@ const content = host.params.content === true;
 const language = content || host.params.degraded || host.params.many ? "zh-CN" : "en-US";
 const label = (key: string) => Locale.text(language, key);
 const folders = host.params.many ? Array.from({ length: 1001 }, (_, i) => "folder-" + i) : ["draft", "archive"];
+const parent = typeof host.params.parent === "string" ? host.params.parent : "C:\\fictional";
 const rows: SearchRow[] = host.params.empty ? [] : folders.map(folder => ({
   name: typeof host.params.filename === "string" ? host.params.filename : "fictional-report.txt",
-  path: "C:\\fictional\\" + folder, size: "0", modified: "",
-  directory: false, icon: "fileText", snippetCount: content && folder === "draft" ? snippets.length : 0, payload: null, indexedIdentity: { kind: "folder", identity: folder }, binKey: host.params.category === "bin" ? folder : null, created: null, details: null, nameHighlights: [], pathHighlights: [],
+  path: parent + "\\" + folder, size: "0", modified: "",
+  directory: false, icon: "fileText", snippetCount: content && folder === "draft" ? snippets.length : 0, payload: null, indexedIdentity: { kind: "folder", identity: folder }, binKey: host.params.category === "bin" ? folder : null, created: null,
+  details: host.params.properties ? {
+    author: folder === "draft" ? "Alexandra Henderson" : "Chen",
+    tags: folder === "draft" ? "Architecture, Design, Research" : "Design",
+    length: "", dimensions: "", framerate: "",
+  } : null, nameHighlights: [], pathHighlights: [],
 }));
 
 function recoveringClient(): SearchClient {

@@ -20,12 +20,13 @@ import { openResult, resultCommandBindings, resultCommands, resultMenu, type Res
 import { ContentPreview, createPreview } from "./content-preview";
 import { resultIcons } from "./result-icon";
 import { highlightSegments } from "./highlights";
+import { measureTextAt, trackTruncation } from "../lib/ui/text";
 import { createScrollHints, TooltipContent } from "../components/ui/tooltip";
 import { createRejectShake } from "../lib/ui/motion";
 import { createRowMotion } from "../lib/ui/row-motion";
 import { RemainingRows } from "./search-rows";
 
-import { minimumWidths, type ResultColumns } from "./result-columns";
+import { isTextProperty, minimumWidths, type ResultColumns } from "./result-columns";
 
 type Labels = (key: string) => string;
 const standardMetrics = searchMetrics(1);
@@ -206,21 +207,27 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     editing.set({ row: request.row, stage: "editing", failure: outcome });
     renameShake.play();
   };
+  const measure = computed(() => measureTextAt(metrics().label));
+  const measureMatch = computed(() => measureTextAt(metrics().label, 600));
   function cellLabel(cell: DataTableCell) {
     const searchable = cell.key === "name" || cell.key === "path";
-    const text = () => {
-      if (!searchable) return cell.text;
+    const segments = computed(() => {
+      if (!searchable) return;
       const row = visible()[cell.row - range().start];
       const ranges = cell.key === "name" ? row?.nameHighlights : row?.pathHighlights;
-      if (!ranges?.length) return cell.text;
-      return highlightSegments(cell.text, ranges).map(segment => segment.match
-        ? <Text class="text-foreground" style={{ fontWeight: "600" }}>{segment.text}</Text> : segment.text);
-    };
-    return <Text testID={searchable && cell.text ? "result-" + cell.key + "-" + cell.row : undefined}
-      tooltip={searchable && cell.text && !preview.active() ? <Hint>{cell.text}</Hint> : undefined}
+      return ranges?.length ? highlightSegments(cell.text, ranges) : undefined;
+    });
+    const overflow = searchable || isTextProperty(cell.key) ? trackTruncation(() => segments()?.reduce((width, part) =>
+      width + (part.match ? measureMatch() : measure())(part.text), 0) ?? measure()(cell.text)) : undefined;
+    return <Text testID={overflow && cell.text ? "result-" + cell.key + "-" + cell.row : undefined}
+      onLayout={overflow?.onLayout}
+      tooltip={overflow && cell.text && !preview.active() ? <Hint when={overflow.truncated}>{cell.text}</Hint> : undefined}
       class={cell.selected ? "flex-1 min-w-0 text-foreground" : "flex-1 min-w-0 text-muted-foreground"}
       style={{ fontSize: metrics().label, numberOfLines: 1, textOverflow: "ellipsis",
-        ...(tabularColumns.has(cell.key) ? { fontVariant: ["tabular-nums"] } : {}) }}>{text()}</Text>;
+        ...(tabularColumns.has(cell.key) ? { fontVariant: ["tabular-nums"] } : {}) }}>
+      {segments()?.map(part => part.match
+        ? <Text class="text-foreground" style={{ fontWeight: "600" }}>{part.text}</Text> : part.text) ?? cell.text}
+    </Text>;
   }
 
   function nameCell(cell: DataTableCell) {
