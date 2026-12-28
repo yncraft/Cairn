@@ -1,3 +1,4 @@
+import { computed } from "nsh";
 import { recordFileCommands } from "../file-commands";
 import { expect, test } from "nsh/test";
 import type { SearchClient, SearchRow, SearchSnapshot } from "cairn-native";
@@ -303,6 +304,65 @@ function pagedSnapshot(calls: number[]) {
     indexVersion: "1:1", notice: null, propertyIndexDisabled: false,
   } satisfies SearchSnapshot;
 }
+
+test("a pending move follows its file through sorting and late pages without hiding a namesake", async () => {
+  const pages: number[] = [];
+  const tab = new SearchTab({
+    async query() {
+      return { ...pagedSnapshot(pages), row: index => {
+        if (index === 129) return fictionalRow(1);
+        if (index === 1) return { ...fictionalRow(1), path: "C:\\other" };
+        return fictionalRow(index);
+      } };
+    },
+    async cancel() {}, release() {}, dispose() {}, [Symbol.dispose]() {},
+  });
+  tab.result.set(fakeRows(3, new Set([0, 1, 2])));
+  tab.plainSelect(1);
+  const move = tab.hideSelection(tab.selectionTargets()!)!;
+  const sorted = new Promise(resolve => tab.onResult(resolve));
+  tab.order("size");
+  await sorted;
+  expect(tab.rows()!.peek(1)?.path).toBe("C:\\other");
+  expect(pages).toEqual([]);
+  tab.rows()!.current().at(129);
+  await Promise.resolve();
+  expect(pages).toEqual([128]);
+  expect(tab.rows()!.peek(129)?.name).toBe("fictional-130.txt");
+  tab.plainSelect(129);
+  move.undo();
+  expect(tab.rows()!.peek(129)?.name).toBe("fictional-1.txt");
+  expect(tab.selectionTargets()!.target.name).toBe("fictional-130.txt");
+  tab.close();
+});
+
+test("a late last row cannot leave a hidden focus or shift anchor, and undo resumes live refresh", async () => {
+  const tab = new SearchTab({
+    async query() { return pagedSnapshot([]); },
+    async cancel() {}, release() {}, dispose() {}, [Symbol.dispose]() {},
+  });
+  tab.result.set(fakeRows(300, new Set([299])));
+  tab.plainSelect(299);
+  const move = tab.hideSelection(tab.selectionTargets()!)!;
+  const sorted = new Promise(resolve => tab.onResult(resolve));
+  tab.order("size");
+  await sorted;
+  const refreshable = computed(() => tab.canRefresh());
+  expect(refreshable()).toBe(false);
+  tab.rows()!.current().at(299);
+  tab.plainSelect(299);
+  await Promise.resolve();
+  expect(tab.tableRowCount()).toBe(299);
+  expect(tab.selected()).toBe(-1);
+  expect(tab.selectedCount()).toBe(0);
+  tab.pressRow(298, false, true);
+  expect(selectedList(tab)).toEqual([298]);
+  tab.clearSelection();
+  move.undo();
+  expect(refreshable()).toBe(true);
+  expect(tab.tableRowCount()).toBe(300);
+  tab.close();
+});
 
 test("a live refresh prepares only the pages intersecting a deep viewport", async () => {
   const calls: number[] = [];

@@ -79,6 +79,10 @@ function isRefreshFailure(notice: ResultNotice): notice is keyof typeof refreshF
   return notice in refreshFailureLabels;
 }
 
+function rowKey(row: SearchRow) {
+  return JSON.stringify([row.path, row.name, row.indexedIdentity]);
+}
+
 type UnloadedViewport = { rowCount: number };
 type QueryState = { kind: "ready" } | { kind: "scheduled"; timer: ReturnType<typeof setTimeout> } |
   { kind: "readingBin" | "startingService" } | { kind: "running" | "refreshing"; id: number } | { kind: "suspended" } | { kind: "closed" };
@@ -104,6 +108,7 @@ export class SearchTab {
     this.resultListeners.add(listener);
     return () => { this.resultListeners.delete(listener); };
   }
+  private readonly moving = signal<ReadonlySet<string> | null>(null);
   private readonly remaining = signal<RemainingRows | null>(null);
   rows() {
     const result = this.result();
@@ -414,34 +419,66 @@ export class SearchTab {
       target, rows: held.length ? held.map(entry => entry.row) : [target], renameTarget };
   }
 
+  private excludeMoving(rows: ResultRows, start: number, end: number) {
+    const moving = this.moving();
+    if (!moving || this.result() !== rows) return;
+    const found: number[] = [];
+    for (let index = start; index < end; index++) {
+      const row = rows.peek(index);
+      if (row && moving.has(rowKey(row))) found.push(index);
+    }
+    if (!found.length) return;
+    const prior = this.remaining();
+    const removed = prior ? [...prior.removed, ...found].sort((a, b) => a - b) : found;
+    const view = new RemainingRows(rows, removed);
+    if (this.selected() >= 0) {
+      const project = (index: number) => view.rank(prior ? prior.original(index) : index);
+      const visible = (index: number) => project(index) === project(index + 1) ? null : project(index);
+      const intervals = this.selectedIntervals().flatMap(([lo, hi]) => {
+        const first = project(lo), after = project(hi + 1);
+        return first < after ? [[first, after - 1] as const] : [];
+      });
+      this.selectedIntervals.set(intervals);
+      this.selected.set(visible(this.selected()) ?? intervals[0]?.[0] ?? -1);
+      if (this.anchor != null) this.anchor = visible(this.anchor);
+    }
+    this.remaining.set(view);
+  }
+
   hideSelection(targets: ResultTargets) {
-    if (!targets.indices.length || targets.source !== this.rows() || targets.source instanceof RemainingRows) return;
-    const revision = this.revision;
-    const view = new RemainingRows(targets.source, targets.indices);
+    if (this.moving() || !targets.indices.length || targets.source !== this.rows() || targets.source instanceof RemainingRows) return;
+    const moving = new Set(targets.rows.map(rowKey));
+    const original = new RemainingRows(targets.source, targets.indices);
     const selected = this.selected(), intervals = this.selectedIntervals(), anchor = this.anchor;
     batch(() => {
       this.clearSelection();
-      this.remaining.set(view);
+      this.moving.set(moving);
+      this.remaining.set(original);
     });
     const undo = () => {
-      if (this.rows() !== view) return;
+      if (this.moving() !== moving) return;
       batch(() => {
+        this.moving.set(null);
+        const view = this.remaining();
+        if (!view || view.source !== this.result()) return;
         this.remaining.set(null);
-        if (this.selected() === -1) {
-          this.selected.set(selected);
-          this.selectedIntervals.set(intervals);
-          this.anchor = anchor;
-        } else {
+        if (this.selected() >= 0) {
           this.selected.set(view.original(this.selected()));
           if (this.anchor != null) this.anchor = view.original(this.anchor);
           this.selectedIntervals.set(this.selectedIntervals().flatMap(([start, end]) => view.originalSpans(start, end)));
+        } else if (view === original) {
+          this.selected.set(selected);
+          this.selectedIntervals.set(intervals);
+          this.anchor = anchor;
         }
       });
     };
     const reconcile = () => {
-      if (this.rows() !== view || revision !== this.revision) return;
-      this.clearSelection();
-      this.schedule("renew");
+      if (this.moving() !== moving) return;
+      batch(() => {
+        this.moving.set(null);
+        if (this.location().category !== "bin") this.schedule("renew");
+      });
     };
     return { undo, reconcile };
   }
@@ -486,6 +523,9 @@ export class SearchTab {
       this.firstVisibleRow = change === "renew" ? Math.min(this.firstVisibleRow, Math.max(0, count - 1)) : 0;
       this.remaining.set(null);
       this.result.set(result);
+      if (this.moving() && result instanceof SearchRows) {
+        for (const { start, end } of result.loadedRanges()) this.excludeMoving(result, start, end);
+      }
       this.error.set("");
       if (change === "replace") this.reveal.set(this.revision);
     });
@@ -524,7 +564,7 @@ export class SearchTab {
   }
 
   canRefresh() {
-    return this.state().kind === "ready" && !this.remaining() && this.location().category !== "bin" &&
+    return this.state().kind === "ready" && !this.moving() && this.location().category !== "bin" &&
       (this.rows() != null || this.notice() === "unreachable" || this.notice() === "timeout");
   }
 
@@ -545,7 +585,8 @@ export class SearchTab {
     if (notice) { snapshot.dispose(); return notice; }
     const rows = new SearchRows(snapshot,
       message => { if (this.result() === rows) this.error.set(message); },
-      () => { if (this.result() === rows && this.state().kind === "ready") this.schedule("renew"); });
+      () => { if (this.result() === rows && this.state().kind === "ready") this.schedule("renew"); },
+      (source, start, end) => this.excludeMoving(source, start, end));
     if (change !== "renew" || !this.visibleRowCount) return rows;
     const start = this.firstVisibleRow;
     try {

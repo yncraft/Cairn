@@ -1,4 +1,4 @@
-import { signal, type ReadonlyListSource } from "nsh";
+import { batch, signal, type ReadonlyListSource } from "nsh";
 import type { BinMatches, ContentSnippet, SearchSnapshot } from "cairn-native";
 
 export type VisibleRow = { index: number; result: ReturnType<SearchSnapshot["row"]> };
@@ -21,7 +21,7 @@ export interface ResultRows {
 
 /** A sparse selection changes display ranks, without fetching any additional pages. */
 export class RemainingRows implements ResultRows {
-  constructor(readonly source: ResultRows, private removed: readonly number[]) {}
+  constructor(readonly source: ResultRows, readonly removed: readonly number[]) {}
 
   private countBefore(index: number, visible: boolean) {
     let lo = 0, hi = this.removed.length;
@@ -48,7 +48,7 @@ export class RemainingRows implements ResultRows {
     return spans;
   }
 
-  private rank(index: number) { return index - this.countBefore(index, false); }
+  rank(index: number) { return index - this.countBefore(index, false); }
   get propertyIndexDisabled() { return this.source.propertyIndexDisabled; }
   get indexVersion() { return this.source.indexVersion; }
   get loadedCount() { return this.source.loadedCount - this.removed.length; }
@@ -120,7 +120,8 @@ export class SearchRows {
   private revision = 0;
   private state: "active" | "expired" | "disposed" = "active";
 
-  constructor(private snapshot: SearchSnapshot, private onError: (message: string) => void, private onExpired: () => void) {
+  constructor(private snapshot: SearchSnapshot, private onError: (message: string) => void, private onExpired: () => void,
+    private onPage?: (rows: SearchRows, start: number, end: number) => void) {
     this.indexVersion = snapshot.indexVersion;
     this.propertyIndexDisabled = snapshot.propertyIndexDisabled;
     this.pageSize = snapshot.pageSize;
@@ -160,7 +161,11 @@ export class SearchRows {
         return;
       }
       this.available.set(page, ++this.revision);
-      this.current.set(new RowSource(this.snapshot.count, this.revision, this, page));
+      const start = page * this.pageSize;
+      batch(() => {
+        this.onPage?.(this, start, Math.min(start + this.pageSize, this.snapshot.count));
+        this.current.set(new RowSource(this.snapshot.count, this.revision, this, page));
+      });
     } catch (error) {
       if (this.state === "active") this.onError(String(error));
     } finally {
