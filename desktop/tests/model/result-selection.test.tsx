@@ -149,13 +149,50 @@ test("a shift span over four million rows stays spans and the menu reads only he
   expect(tab.selectedIntervals()).toEqual([[0, 4_000_127]]);
 });
 
+test("hiding sparse results maps cached rows and restores the selection across page gaps", () => {
+  const rows = fakeRows(4_000_000, new Set([0, 1, 3_999_997, 3_999_998, 3_999_999]));
+  const tab = fictionalTab(rows);
+  tab.plainSelect(1);
+  tab.pressRow(3_999_997, false, true);
+  const removal = tab.hideSelection(tab.selectionTargets()!)!;
+  expect(rows.peekCalls).toEqual([1, 3_999_997]);
+  expect(tab.tableRowCount()).toBe(3_999_998);
+  expect(tab.rows()!.loadedCount).toBe(3);
+  expect(tab.rows()!.loadedIndices(3)).toEqual([0, 3_999_996, 3_999_997]);
+  expect(tab.rows()!.current().at(3_999_996).result?.name).toBe("fictional-3999998.txt");
+  expect(tab.selectionTargets()).toBe(undefined);
+  removal.undo();
+  expect(tab.tableRowCount()).toBe(4_000_000);
+  expect(tab.selectedIntervals()).toEqual([[1, 3_999_997]]);
+  expect(tab.selected()).toBe(3_999_997);
+});
+
+test("undo keeps a new selection on the same names and never overwrites a replacement query", () => {
+  const tab = fictionalTab(fakeRows(6, new Set([0, 1, 2, 3, 4, 5])));
+  tab.selectRangeRows(1, 2, 2);
+  tab.pressRow(4, true, false);
+  const removal = tab.hideSelection(tab.selectionTargets()!)!;
+  tab.selectAllLoaded();
+  const names = () => tab.selectionTargets()!.rows.map(row => row.name);
+  expect(names()).toEqual(["fictional-0.txt", "fictional-3.txt", "fictional-5.txt"]);
+  removal.undo();
+  expect(names()).toEqual(["fictional-0.txt", "fictional-3.txt", "fictional-5.txt"]);
+  const stale = tab.hideSelection(tab.selectionTargets()!)!;
+  tab.result.set(fakeRows(1, new Set([0])));
+  tab.plainSelect(0);
+  stale.undo();
+  stale.reconcile();
+  expect(tab.tableRowCount()).toBe(1);
+  expect(names()).toEqual(["fictional-0.txt"]);
+});
+
 const actions = { files: recordFileCommands(), toasts: { show: (_message: ToastMessage) => {}, dismiss: () => {} }, language: "en-US", blocked: () => false, revealLimit: revealNotice, rename: () => {}, confirm: () => {} };
 
 test("result commands refuse to run while the table is blocked", async () => {
   const tab = fictionalTab(fakeRows(1, new Set([0])));
   const row = fictionalRow(0);
   const confirmations: Confirmation[] = [];
-  const commands = resultCommands({ target: row, rows: [row] }, tab, key => key, {
+  const commands = resultCommands({ source: tab.rows()!, indices: [0], target: row, rows: [row] }, tab, key => key, {
     ...actions, blocked: () => true, confirm: request => confirmations.push(request),
   });
   commands.remove!();
@@ -189,12 +226,12 @@ test("result menu advertises the primary shortcut of each bound command", () => 
   const shortcuts = (items: ReturnType<typeof resultMenu>) => Object.fromEntries(items.flatMap(item =>
     "label" in item && item.shortcut ? [[item.label, item.shortcut]] : []));
   const row = fictionalRow(0);
-  expect(shortcuts(resultMenu({ target: row, rows: [row] }, tab, label, actions))).toEqual({
+  expect(shortcuts(resultMenu({ source: tab.rows()!, indices: [0], target: row, rows: [row] }, tab, label, actions))).toEqual({
     ctx_open: "enter", ctx_rename: "f2", ctx_open_path: "ctrl+enter", ctx_copy_path: "ctrl+c",
     ctx_copy_name: "ctrl+shift+n", ctx_delete: "delete", ctx_properties: "alt+enter",
   });
   const trashed = fictionalRow(0, true);
-  expect(shortcuts(resultMenu({ target: trashed, rows: [trashed] }, tab, label, actions))).toEqual({
+  expect(shortcuts(resultMenu({ source: tab.rows()!, indices: [0], target: trashed, rows: [trashed] }, tab, label, actions))).toEqual({
     ctx_open: "enter", ctx_copy_original_location: "ctrl+c", ctx_copy_name: "ctrl+shift+n", ctx_delete_permanently: "delete",
   });
 });
@@ -212,7 +249,7 @@ test("reveal over the folder cap opens nothing and reports the limit", async () 
   }));
   const tab = fictionalTab(fakeRows(9, new Set(rows.map((_, i) => i))));
   const messages: ToastMessage[] = [];
-  const menu = resultMenu({ target: rows[0], rows }, tab, key => key, {
+  const menu = resultMenu({ source: tab.rows()!, indices: rows.map((_, index) => index), target: rows[0], rows }, tab, key => key, {
     ...actions, toasts: { ...actions.toasts, show: message => messages.push(message) },
   });
   const item = menu.find(entry => "label" in entry && entry.label === "ctx_open_path") as { onSelect?: () => void };
@@ -228,7 +265,7 @@ test("a recycle bin toast reports unfinished items after a write and clears on s
   const row = fictionalRow(0, true);
   const notices = new Map<string, ToastMessage>();
   const confirmations: Confirmation[] = [];
-  const commands = resultCommands({ target: row, rows: [row] }, tab, key => key, {
+  const commands = resultCommands({ source: tab.rows()!, indices: [0], target: row, rows: [row] }, tab, key => key, {
     ...actions, confirm: request => confirmations.push(request),
     toasts: { show: message => notices.set(message.id, message), dismiss: id => notices.delete(id) },
   });

@@ -19,6 +19,64 @@ export interface ResultRows {
   dispose(): void;
 }
 
+/** A sparse selection changes display ranks, without fetching any additional pages. */
+export class RemainingRows implements ResultRows {
+  constructor(readonly source: ResultRows, private removed: readonly number[]) {}
+
+  private countBefore(index: number, visible: boolean) {
+    let lo = 0, hi = this.removed.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const before = visible ? this.removed[mid] - mid <= index : this.removed[mid] < index;
+      if (before) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+
+  original(index: number) { return index + this.countBefore(index, true); }
+  get firstRemoved() { return this.removed[0]; }
+  originalSpans(first: number, last: number): (readonly [number, number])[] {
+    const spans: [number, number][] = [];
+    let start = this.original(first);
+    const end = this.original(last);
+    for (let i = start - first; i < this.removed.length && this.removed[i] < end; i++) {
+      const gap = this.removed[i];
+      if (start < gap) spans.push([start, gap - 1]);
+      start = gap + 1;
+    }
+    spans.push([start, end]);
+    return spans;
+  }
+
+  private rank(index: number) { return index - this.countBefore(index, false); }
+  get propertyIndexDisabled() { return this.source.propertyIndexDisabled; }
+  get indexVersion() { return this.source.indexVersion; }
+  get loadedCount() { return this.source.loadedCount - this.removed.length; }
+  readonly totalSize = null;
+  current(): ReadonlyListSource<VisibleRow> {
+    const base = this.source.current();
+    return {
+      length: base.length - this.removed.length,
+      at: index => ({ index, result: base.at(this.original(index)).result }),
+    };
+  }
+  preview(index: number) { return this.source.preview?.(this.original(index)) ?? []; }
+  peek(index: number) { return this.source.peek(this.original(index)); }
+  loadedRanges() {
+    return this.source.loadedRanges().map(({ start, end }) => ({ start: this.rank(start), end: this.rank(end) }))
+      .filter(range => range.start < range.end);
+  }
+  loadedIndices(limit: number) {
+    const out: number[] = [];
+    for (const { start, end } of this.loadedRanges()) {
+      for (let i = start; i < end && out.length < limit; i++) out.push(i);
+      if (out.length === limit) break;
+    }
+    return out;
+  }
+  dispose() { this.source.dispose(); }
+}
+
 export function binRows(matches: BinMatches): ResultRows {
   const source: ReadonlyListSource<VisibleRow> = {
     length: matches.count,
