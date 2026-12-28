@@ -103,7 +103,7 @@ jobs:
     uses: ./.github/workflows/bytecode.yml # zizmor: ignore[self-repository]
     with:
       revision: ${{ needs.tag.outputs.revision }}
-    secrets: &store-secrets
+    secrets:
       FORGE_STORE_S3_BUCKET: ${{ secrets.FORGE_STORE_S3_BUCKET }}
       FORGE_STORE_S3_ENDPOINT: ${{ secrets.FORGE_STORE_S3_ENDPOINT }}
       FORGE_STORE_S3_ACCESS_KEY_ID: ${{ secrets.FORGE_STORE_S3_ACCESS_KEY_ID }}
@@ -111,14 +111,41 @@ jobs:
       FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
 
   binaries:
+    name: Release / ${{ matrix.group }}
     needs: tag
     permissions:
       contents: read
       actions: read
-    uses: ./.github/workflows/binaries.yml # zizmor: ignore[self-repository]
-    with:
-      revision: ${{ needs.tag.outputs.revision }}
-    secrets: *store-secrets
+    runs-on: windows-latest
+    environment: ${{ (github.ref == 'refs/heads/main' || github.ref_type == 'tag') && 'forge-publish' || 'forge-read' }}
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [engine, desktop]
+    steps:
+      - name: Check out the selected commit
+        env:
+          REVISION: ${{ needs.tag.outputs.revision }}
+        run: git clone --quiet --depth=1 --revision="$env:REVISION" "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git" .
+      - id: rust
+        uses: ./.github/actions/setup-windows-rust # zizmor: ignore[self-repository]
+        with:
+          cache-lineage: release-${{ matrix.group }}
+      - uses: ./.github/actions/release-programs # zizmor: ignore[self-repository]
+        with:
+          group: ${{ matrix.group }}
+          read-only: ${{ github.ref != 'refs/heads/main' && github.ref_type != 'tag' }}
+          FORGE_STORE_S3_BUCKET: ${{ secrets.FORGE_STORE_S3_BUCKET }}
+          FORGE_STORE_S3_ENDPOINT: ${{ secrets.FORGE_STORE_S3_ENDPOINT }}
+          FORGE_STORE_S3_ACCESS_KEY_ID: ${{ secrets.FORGE_STORE_S3_ACCESS_KEY_ID }}
+          FORGE_STORE_S3_SECRET_ACCESS_KEY: ${{ secrets.FORGE_STORE_S3_SECRET_ACCESS_KEY }}
+          FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
+      - name: Save Forge L1 cache
+        if: success() && github.ref == 'refs/heads/main'
+        uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
+        with:
+          snapshot: ${{ steps.rust.outputs.snapshot }}
 
   package-and-publish:
     name: Package and Publish Release

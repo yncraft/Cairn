@@ -160,11 +160,7 @@ jobs:
               throw "Package requires $name $needed but the shipped app links $linked; ship a full release instead"
             }
           }
-          $runtimePin = Select-String -LiteralPath 'baseline\Cargo.toml' -Pattern '^\s*nsh-core\s*=\s*"=([^"]+)"\s*$' | Select-Object -First 1
-          if (-not $runtimePin) {
-            throw 'baseline Cargo.toml does not pin nsh-core'
-          }
-          $shippedRuntime = $runtimePin.Matches[0].Groups[1].Value
+          $shippedRuntime = ./scripts/nsh-version.ps1 -Workspace baseline
           if ([version]$manifest.package.minRuntime -gt [version]$shippedRuntime) {
             throw "Package needs runtime $($manifest.package.minRuntime) but $env:RELEASE_TAG ships $shippedRuntime; ship a full release instead"
           }
