@@ -1,4 +1,4 @@
-import { effect, signal } from "nsh";
+import { computed, effect, linkedSignal, signal } from "nsh";
 import { expect, test } from "nsh/test";
 import { createDesktop } from "../../src/desktop";
 import { createSearchInputMode } from "../../src/search-input-mode";
@@ -58,4 +58,23 @@ test("searchInputMenu cut and copy stay reactive to late selection updates", () 
   selected.set(true);
   expect(cut && "disabled" in cut && cut.disabled).toBe(false);
   expect(copy && "disabled" in copy && copy.disabled).toBe(false);
+});
+
+test("search selection survives category navigation without clearing when query text is unchanged", () => {
+  const active = signal({ id: "1", location: signal({ category: "all" as "all" | "doc", text: "yz", source: null }) });
+  const scope = computed(() => `${active().id}\0${active().location().text}`);
+  const selected = linkedSignal(() => { scope(); return false; });
+
+  selected.set(true);
+  expect(selected()).toBe(true);
+
+  active().location.set({ category: "doc", text: "yz", source: null });
+  expect(selected()).toBe(true);
+
+  active().location.set({ category: "doc", text: "q", source: null });
+  expect(selected()).toBe(false);
+
+  selected.set(true);
+  active.set({ id: "2", location: signal({ category: "doc", text: "q", source: null }) });
+  expect(selected()).toBe(false);
 });

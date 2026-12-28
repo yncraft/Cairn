@@ -180,7 +180,8 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   const editMenu = createCommandMenu(() => [active(), inBin(), locale(), visible()]);
   let editMenuRequest = 0;
   const focusField = () => searchInput?.focus();
-  const selectedText = linkedSignal(() => { active().location().text; return false; });
+  const selectionScope = computed(() => `${active().id}\0${active().location().text}`);
+  const selectedText = linkedSignal(() => { selectionScope(); return false; });
   const searchBlocked = computed(() => dialog() != null || desktop.tray() != null || brandMenu() || sourceMenu() || editMenu() != null || input.composing());
   const suspended = computed(() => searchBlocked() || tableModes.busy());
   const shortcuts: [string, () => void][] = [
