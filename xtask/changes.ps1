@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 param([string[]]$Paths, [string]$Warmup)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
 
 $workloads = @{
     'engine-tests' = @{ stage = 'engine'; name = 'Engine & Tooling'; lineage = 'dev-engine' }
@@ -21,16 +22,29 @@ if ($Warmup) {
     return
 }
 
-if (!$PSBoundParameters.ContainsKey('Paths') -and $env:GITHUB_EVENT_NAME -eq 'pull_request') {
+$cold = $env:CAIRN_COLD_RUN -eq 'true'
+$diffFailed = $false
+$event = $env:GITHUB_EVENT_NAME
+if (!$PSBoundParameters.ContainsKey('Paths') -and $event -eq 'push') {
+    $cold = $true
+    $Paths = @()
+} elseif (!$PSBoundParameters.ContainsKey('Paths') -and @('pull_request', 'merge_group') -contains $event) {
     $diff = [Diagnostics.ProcessStartInfo]::new('git', 'diff --name-only --no-renames -z HEAD^1 HEAD --')
     $diff.WorkingDirectory = Split-Path -Parent $PSScriptRoot
     $diff.RedirectStandardOutput = $true
     $git = [Diagnostics.Process]::Start($diff)
     $files = $git.StandardOutput.ReadToEnd()
     $git.WaitForExit()
-    if ($git.ExitCode) { throw 'Cannot classify the pull request merge' }
-    $Paths = $files.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+    if ($git.ExitCode) {
+        if ($event -eq 'pull_request') { throw 'Cannot classify the pull request merge' }
+        $Paths = @()
+        $diffFailed = $true
+    } else {
+        $Paths = $files.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+    }
 }
+
+if ($diffFailed -or @($Paths | Where-Object { Test-CacheInputPath $_ }).Count) { $cold = $true }
 
 $work = [Collections.Generic.HashSet[string]]::new()
 foreach ($path in $Paths) {
@@ -58,7 +72,7 @@ $stages = @(
     }
 )
 
-$reference = $env:GITHUB_EVENT_NAME -eq 'pull_request' -or $env:CAIRN_COLD_RUN -eq 'true'
+$reference = $env:GITHUB_EVENT_NAME -eq 'pull_request' -or $env:CAIRN_COLD_RUN -eq 'true' -or $env:CAIRN_REFERENCE_RUN -eq 'true'
 $tests = @(
     if ($rust) {
         $workloads['engine-tests'] + @{ inventory = $reference }
@@ -72,7 +86,30 @@ $desktop = @(
         if (!$rust) { $workloads['nsh-bindings'] }
     }
 )
+$splitUi = $ui -and !$cold -and $env:GITHUB_REF -notlike 'refs/heads/main'
+$desktopJobs = @(
+    if ($splitUi) {
+        foreach ($part in 1, 2) {
+            $headless = $workloads['nsh-ui'].Clone()
+            $headless.stage = 'headless'
+            $headless.name = "Desktop UI / Headless ($part/2)"
+            $headless.shard = "$part/2"
+            $headless.publish = 'false'
+            $headless
+        }
+        $windows = $workloads['nsh-ui'].Clone()
+        $windows.stage = 'windows'
+        $windows.name = 'Desktop UI / Win32'
+        $windows.publish = 'false'
+        $windows
+    } elseif ($ui) {
+        $workloads['nsh-ui']
+    }
+    if ($ui -and !$rust) { $workloads['nsh-bindings'] }
+)
 "rust=$($rust.ToString().ToLowerInvariant())"
 "verify=$(ConvertTo-Json -InputObject $stages -Compress)"
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
 "desktop=$(ConvertTo-Json -InputObject $desktop -Compress)"
+"desktop_jobs=$(ConvertTo-Json -InputObject $desktopJobs -Compress)"
+"cache=$(if ($cold) { 'cold' } else { 'warm' })"

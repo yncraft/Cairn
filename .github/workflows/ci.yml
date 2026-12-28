@@ -9,15 +9,23 @@ on:
     paths:
       - "**/Cargo.toml"
       - "Cargo.lock"
+      - "crates/**"
+      - "desktop/ext/**"
+      - "desktop/nsh.lock"
       - "desktop/.cargo/config.toml"
       - "desktop/nsh.json"
       - "xtask/nsh.lock"
+      - "xtask/src/nsh_hosts.rs"
       - "forge-toolchain.toml"
       - "rust-toolchain.toml"
       - ".cargo/config.toml"
   merge_group:
   workflow_dispatch:
     inputs:
+      read_only:
+        description: Read from the Forge remote store without publishing to it
+        type: boolean
+        default: false
       cold:
         description: Run the full suite with empty stores and no cache publication
         type: boolean
@@ -30,9 +38,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.sha) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   changes:
     name: Plan verification
@@ -42,21 +47,30 @@ jobs:
     runs-on: ubuntu-slim
     timeout-minutes: 1
     outputs:
+      store: ${{ github.ref == 'refs/heads/main' && !inputs.read_only && 'forge-publish' || 'forge-read' }}
       rust: ${{ steps.plan.outputs.rust }}
       verify: ${{ steps.plan.outputs.verify }}
       tests: ${{ steps.plan.outputs.tests }}
-      desktop: ${{ steps.plan.outputs.desktop }}
+      desktop_jobs: ${{ steps.plan.outputs.desktop_jobs }}
       started: ${{ steps.plan.outputs.started }}
       budget: ${{ steps.plan.outputs.budget }}
+      attempt: ${{ steps.plan.outputs.attempt }}
     steps:
-      - name: Check out the workflow commit and its parents
-        run: git clone --quiet --depth=2 --revision="$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+      - name: Fetch the workflow revision and run metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --quiet --depth=2 --filter=blob:none --sparse --revision="$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" . &
+          checkout=$!
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"
+          wait "$checkout"
+          git sparse-checkout set scripts xtask
       - id: plan
         env:
           CAIRN_COLD_RUN: ${{ inputs.cold }}
-          GH_TOKEN: ${{ github.token }}
+          CAIRN_REFERENCE_RUN: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
         shell: pwsh
-        run: ./scripts/xtask.ps1 classify-changes >> $env:GITHUB_OUTPUT
+        run: ./scripts/xtask.ps1 classify-changes "$env:RUNNER_TEMP/run.json" >> $env:GITHUB_OUTPUT
 
   bytecode:
     needs: changes
@@ -64,24 +78,12 @@ jobs:
     uses: ./.github/workflows/bytecode.yml # zizmor: ignore[self-repository]
     with:
       revision: ${{ github.sha }}
-    secrets: &store-secrets
+    secrets:
       FORGE_STORE_S3_BUCKET: ${{ secrets.FORGE_STORE_S3_BUCKET }}
       FORGE_STORE_S3_ENDPOINT: ${{ secrets.FORGE_STORE_S3_ENDPOINT }}
       FORGE_STORE_S3_ACCESS_KEY_ID: ${{ secrets.FORGE_STORE_S3_ACCESS_KEY_ID }}
       FORGE_STORE_S3_SECRET_ACCESS_KEY: ${{ secrets.FORGE_STORE_S3_SECRET_ACCESS_KEY }}
       FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
-
-  binaries:
-    permissions:
-      contents: read
-      actions: read
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    uses: ./.github/workflows/binaries.yml # zizmor: ignore[self-repository]
-    with:
-      revision: ${{ github.sha }}
-      smoke: true
-    secrets: *store-secrets
 
   verify:
     permissions:
@@ -94,7 +96,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.verify) }}
     runs-on: windows-latest
-    environment: ${{ github.ref == 'refs/heads/main' && 'forge-publish' || 'forge-read' }}
+    environment: ${{ needs.changes.outputs.store }}
     timeout-minutes: 7
     steps: &verify-steps
       - name: Check out the workflow commit
@@ -104,7 +106,7 @@ jobs:
         with:
           install-workflow-lint: ${{ matrix.stage == 'rust-quality' || matrix.stage == 'automation' }}
           install-inventory: ${{ matrix.inventory == true }}
-          install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'bindings' }}
+          install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'headless' || matrix.stage == 'windows' || matrix.stage == 'bindings' }}
           cache-lineage: ${{ matrix.lineage }}
       - name: Verify
         env: &verification-env
@@ -115,10 +117,12 @@ jobs:
           FORGE_STORE_S3_ACCESS_KEY_ID: ${{ secrets.FORGE_STORE_S3_ACCESS_KEY_ID }}
           FORGE_STORE_S3_SECRET_ACCESS_KEY: ${{ secrets.FORGE_STORE_S3_SECRET_ACCESS_KEY }}
           FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
-          FORGE_STORE_S3_READ_ONLY: ${{ github.ref != 'refs/heads/main' }}
+          FORGE_STORE_S3_READ_ONLY: ${{ needs.changes.outputs.store == 'forge-read' }}
           COMPARE_INVENTORY: ${{ matrix.inventory == true }}
+          SHARD: ${{ matrix.shard }}
         run: |
           $options = @(
+            if ($env:SHARD) { '--shard'; $env:SHARD }
             if ($env:COMPARE_INVENTORY -eq 'true') { '--compare-inventory' }
           )
           ./scripts/xtask.ps1 ci-verify ${{ matrix.stage }} @options
@@ -140,7 +144,7 @@ jobs:
           path: ${{ env.FORGE_HOME }}/cache/toolchain-*
           key: ${{ steps.rust.outputs.compiler-key }}
       - name: Save Forge L1 cache
-        if: success() && github.ref == 'refs/heads/main' && !inputs.cold && needs.changes.outputs.rust == 'true'
+        if: success() && github.ref == 'refs/heads/main' && !inputs.cold && needs.changes.outputs.rust == 'true' && matrix.publish != 'false'
         uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}
@@ -148,22 +152,38 @@ jobs:
 
   quality:
     name: Code Quality & Static Analysis
-    needs: [changes, verify]
+    needs: [changes, verify, engine]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
-    permissions: {}
+    permissions:
+      actions: read
     timeout-minutes: 1
     steps:
       - name: Require all planned quality checks
-        run: test "${{ needs.changes.result }}" = success && test "${{ needs.verify.result }}" = success
+        env:
+          RUST: ${{ needs.changes.outputs.rust }}
+        run: |
+          test "${{ needs.changes.result }}" = success
+          test "${{ needs.verify.result }}" = success
+          if [[ "$RUST" == true ]]; then
+            test "${{ needs.engine.result }}" = success
+          fi
       - &elapsed
         name: Check elapsed time
+        shell: bash
         if: ${{ !cancelled() && needs.changes.result == 'success' }}
         env:
           STARTED: ${{ needs.changes.outputs.started }}
           BUDGET: ${{ needs.changes.outputs.budget }}
+          PLAN_ATTEMPT: ${{ needs.changes.outputs.attempt }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          elapsed=$((EPOCHSECONDS - STARTED))
+          started=$STARTED
+          if [ "${GITHUB_RUN_ATTEMPT:-1}" != "${PLAN_ATTEMPT:-1}" ]; then
+            started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq 'if .run_attempt > 1 then .run_started_at else .created_at end')
+            started=$(date -u -d "$started" +%s)
+          fi
+          elapsed=$((EPOCHSECONDS - started))
           echo "CI elapsed time $elapsed/$BUDGET s" | tee -a "$GITHUB_STEP_SUMMARY"
           test "$elapsed" -le "$BUDGET"
 
@@ -172,6 +192,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -192,35 +215,92 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.changes.outputs.tests) }}
     runs-on: windows-latest
-    environment: ${{ github.ref == 'refs/heads/main' && 'forge-publish' || 'forge-read' }}
+    environment: ${{ needs.changes.outputs.store }}
     timeout-minutes: 7
     steps: *verify-steps
 
   desktop:
     needs: changes
-    if: needs.changes.outputs.desktop != '[]'
+    if: needs.changes.outputs.desktop_jobs != '[]'
     name: ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.changes.outputs.desktop) }}
+        include: ${{ fromJSON(needs.changes.outputs.desktop_jobs) }}
     runs-on: windows-latest
-    environment: ${{ github.ref == 'refs/heads/main' && 'forge-publish' || 'forge-read' }}
+    environment: ${{ needs.changes.outputs.store }}
     timeout-minutes: 7
     steps: *verify-steps
 
-  release:
-    name: Installer Package
-    needs: [changes, binaries]
-    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
-    runs-on: ubuntu-slim
-    permissions: {}
-    timeout-minutes: 1
+  engine:
+    name: Release / Engine
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    environment: ${{ needs.changes.outputs.store }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 7
+    env:
+      PROGRAMS: engine
     steps:
-      - name: Require release builds, benchmarks and installation smoke tests
+      - &checkout-release
+        name: Check out the selected commit
         env:
-          VERIFIED: ${{ needs.binaries.outputs.verified }}
-        run: test "${{ needs.binaries.result }}" = success && test "$VERIFIED" = true
+          REVISION: ${{ github.sha }}
+        run: git clone --quiet --depth=1 --revision="$env:REVISION" "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git" .
+      - &release-setup
+        id: rust
+        uses: ./.github/actions/setup-windows-rust # zizmor: ignore[self-repository]
+        with:
+          cache-lineage: release-${{ env.PROGRAMS }}
+      - &programs
+        id: programs
+        uses: ./.github/actions/release-programs # zizmor: ignore[self-repository]
+        with:
+          group: ${{ env.PROGRAMS }}
+          installer: true
+          read-only: ${{ needs.changes.outputs.store == 'forge-read' }}
+          FORGE_STORE_S3_BUCKET: ${{ !inputs.cold && secrets.FORGE_STORE_S3_BUCKET || '' }}
+          FORGE_STORE_S3_ENDPOINT: ${{ secrets.FORGE_STORE_S3_ENDPOINT }}
+          FORGE_STORE_S3_ACCESS_KEY_ID: ${{ secrets.FORGE_STORE_S3_ACCESS_KEY_ID }}
+          FORGE_STORE_S3_SECRET_ACCESS_KEY: ${{ secrets.FORGE_STORE_S3_SECRET_ACCESS_KEY }}
+          FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
+      - &release-cache
+        name: Save Forge L1 cache
+        if: success() && github.ref == 'refs/heads/main' && !inputs.cold
+        uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
+        with:
+          snapshot: ${{ steps.rust.outputs.snapshot }}
+      - *elapsed
+
+  installer:
+    name: Installer Package
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    environment: ${{ needs.changes.outputs.store }}
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 7
+    env:
+      PROGRAMS: desktop
+    steps:
+      - *checkout-release
+      - *release-setup
+      - *programs
+      - name: Package and verify the release
+        timeout-minutes: 2
+        shell: pwsh
+        env:
+          CAIRN_MSI_COMPRESSION: none
+          BIN_DIR: ${{ steps.programs.outputs.package-input }}
+          CAIRN_WIX: ${{ steps.programs.outputs.wix }}
+        run: |
+          & "$env:BIN_DIR/CairnXtask.exe" ci-release --smoke --bin-dir $env:BIN_DIR
+      - *release-cache
       - *elapsed
 
   system:
@@ -228,12 +308,13 @@ jobs:
     needs: [changes, tests, desktop, bytecode]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
-    permissions: {}
+    permissions:
+      actions: read
     timeout-minutes: 1
     steps:
       - name: Require all planned suites, bindings and inventory checks
         env:
-          DESKTOP: ${{ needs.changes.outputs.desktop != '[]' }}
+          DESKTOP: ${{ needs.changes.outputs.desktop_jobs != '[]' }}
           RUST: ${{ needs.changes.outputs.rust }}
         run: |
           test "${{ needs.changes.result }}" = success

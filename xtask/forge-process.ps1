@@ -15,6 +15,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Bootstrap') {
     return $start
 }
 
+if ($env:CAIRN_TASK_STORE) { $start.Environment['FORGE_STORE'] = $env:CAIRN_TASK_STORE }
 $start.Environment['FORGE_STORE_S3_PREFIX'] = 'forge'
 $start.Environment['FORGE_STORE_S3_REGION'] = 'auto'
 $cores = [Environment]::ProcessorCount

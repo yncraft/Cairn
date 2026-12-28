@@ -17,7 +17,7 @@
 ./scripts/xtask.ps1 ci-release --smoke
 ```
 
-将匹配的 [NSH CLI](frontend.md) 加入 `PATH`。[打包入口](../../xtask/src/package.rs) 默认输出到 `dist/`，失败时保留上次成功的产物。`CAIRN_MSI_COMPRESSION` 可指定压缩级别。
+将匹配 [`scripts/nsh-version.ps1`](../../scripts/nsh-version.ps1) 的 NSH CLI 加入 `PATH`。[打包入口](../../xtask/src/package.rs) 默认输出到 `dist/`，失败时保留上次成功的产物。`CAIRN_MSI_COMPRESSION` 可指定压缩级别。
 
 ## 2. 安装模式与更新
 
@@ -32,28 +32,19 @@
 
 ## 3. 发布门禁与自动化工作流
 
-发布前须全部通过 `./scripts/xtask.ps1 verify`、`./scripts/xtask.ps1 ci-verify quality`、`cargo deny check` 与 `bench-query --check`（见 [testing.md](testing.md)）。
-
-| 工作流 | 职责 |
-| --- | --- |
-| [ci.yml](../../.github/workflows/ci.yml) | 门禁、静态检查、测试、基准与安装包预检。 |
-| [release-coordinator.yml](../../.github/workflows/release-coordinator.yml) | 维护发版分支 `release/prepare` 和注解标签。 |
-| [release.yml](../../.github/workflows/release.yml) | 校验标签并发布安装程序、签名清单和 OTA 包。 |
-| [ota.yml](../../.github/workflows/ota.yml) | 为已有稳定版本发布 OTA 包与签名清单。 |
-| [cache-gc.yml](../../.github/workflows/cache-gc.yml) | 按全桶预算回收 Forge 缓存，清理已关闭 PR 的缓存。 |
-| [mutants.yml](../../.github/workflows/mutants.yml) | 运行变异测试。 |
+[发布协调器](../../.github/workflows/release-coordinator.yml) 维护预发布分支和注解标签。标签发布以通过[验证](testing.md)的提交为准。
 
 ### 构建与缓存
 
 MSVC 发布程序保留行号和同名 PDB 引用。依赖与构建工具共用无 PDB 的链接配置，避免将链接器的绝对输入路径写进跨目录复用的产物。
 
-[CI](../../.github/workflows/ci.yml) 和标签发布共用[二进制构建](../../.github/workflows/binaries.yml)。引擎、桌面程序与字节码并行构建。引擎程序上传后，查询基准和安装包验证可并行运行，两项检查均须通过。打包仅使用同次运行的程序与工具。安装工具和引擎程序在运行器临时目录准备。Forge 会把编译目录中的外部写入视为过程宏副作用。桌面编译和静态检查共享字节码，绑定检查复用对应工作目录。本地冒烟检查覆盖七个程序的版本资源、CLI 启动、Worker 提取与 MSI 内容。
+[CI](../../.github/workflows/ci.yml) 与标签发布共用[程序构建入口](../../.github/actions/release-programs/action.yml)。打包只接收同次运行的程序。CI 由桌面构建机直接验证安装包，引擎上传后可独立执行基准。安装工具和引擎程序在运行器临时目录准备，避免 Forge 将编译目录中的外部写入判作过程宏副作用。
 
 [统一入口](../../scripts/xtask.ps1) 用本地 Forge store 引导 xtask。业务构建复用该 store，在启用 R2 时为同步传输预留并发容量，显式并发设置优先。Forge 缓存键包含编译器绝对路径，预装 stable 与锁定版本一致时，构建和预热均使用 stable 目录。
 
 PR 只读访问 Actions 缓存（L1）和 R2（L2）。主分支限容后发布 L1 编译单元和依赖源。主分支和发布标签通过受保护环境写入 R2。
 
-- `cache warm <workload> --target snapshot` 刷新 L1，以引导后复用或新增的编译单元验收，R2 保持只读。
+- `cache warm <workload> --target snapshot` 刷新 L1。UI 与字节码宿主核验原生程序及构建记录，其余工作负载以复用或新增的编译单元验收，R2 保持只读。
 - `--target remote` 使用干净的运行器直接验证 R2，必须有远端命中或上传。用 `cache configure` 检查访问权限，`cache status` 查看用量。
 
 每日维护任务负责删除。全桶达到 8 GB 时，按最后修改时间从早到晚回收 `forge/` 对象，目标为 7.5 GB；同时清理已关闭 PR 缓存，并将 `main` 各 L1 谱系收敛保留最近两代。用 `cache gc --remote --dry-run` 预览回收范围。
