@@ -24,7 +24,11 @@ if ($Warmup) {
 
 $cold = $env:CAIRN_COLD_RUN -eq 'true'
 $diffFailed = $false
-if (!$PSBoundParameters.ContainsKey('Paths') -and @('pull_request', 'push', 'merge_group') -contains $env:GITHUB_EVENT_NAME) {
+$event = $env:GITHUB_EVENT_NAME
+if (!$PSBoundParameters.ContainsKey('Paths') -and $event -eq 'push') {
+    $cold = $true
+    $Paths = @()
+} elseif (!$PSBoundParameters.ContainsKey('Paths') -and @('pull_request', 'merge_group') -contains $event) {
     $diff = [Diagnostics.ProcessStartInfo]::new('git', 'diff --name-only --no-renames -z HEAD^1 HEAD --')
     $diff.WorkingDirectory = Split-Path -Parent $PSScriptRoot
     $diff.RedirectStandardOutput = $true
@@ -32,7 +36,7 @@ if (!$PSBoundParameters.ContainsKey('Paths') -and @('pull_request', 'push', 'mer
     $files = $git.StandardOutput.ReadToEnd()
     $git.WaitForExit()
     if ($git.ExitCode) {
-        if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { throw 'Cannot classify the pull request merge' }
+        if ($event -eq 'pull_request') { throw 'Cannot classify the pull request merge' }
         $Paths = @()
         $diffFailed = $true
     } else {

@@ -9,9 +9,13 @@ on:
     paths:
       - "**/Cargo.toml"
       - "Cargo.lock"
+      - "crates/**"
+      - "desktop/ext/**"
+      - "desktop/nsh.lock"
       - "desktop/.cargo/config.toml"
       - "desktop/nsh.json"
       - "xtask/nsh.lock"
+      - "xtask/src/nsh_hosts.rs"
       - "forge-toolchain.toml"
       - "rust-toolchain.toml"
       - ".cargo/config.toml"
