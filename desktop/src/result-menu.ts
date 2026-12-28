@@ -51,7 +51,16 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
       report(error instanceof Error ? error.message : String(error));
     }
   };
-  const copy = (value: (item: SearchRow) => string) => actions.files.copyText(rows.map(value).join("\r\n"));
+  const copy = async (value: (item: SearchRow) => string) => {
+    const result = await actions.files.writeText(rows.map(value).join("\r\n")).catch(error => {
+      console.error("Clipboard write failed", error);
+      return "failed" as const;
+    });
+    if (result === "written") actions.toasts.show({ id: "copy", kind: "info", title: label("copied") });
+    else if (result === "failed") actions.toasts.show({ id: "copy", kind: "error",
+      title: label("file_action_failed_title"), description: label("clipboard_write_failed") });
+    else actions.toasts.dismiss("copy");
+  };
   const remove = () => {
     const many = rows.length > 1;
     const description = bin

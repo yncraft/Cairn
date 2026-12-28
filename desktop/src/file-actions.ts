@@ -1,8 +1,16 @@
-import type { Shell } from "cairn-native";
+import { Clipboard } from "nsh";
+import { Shell } from "cairn-native";
 import type { ToastSink } from "../components/ui/toast";
 import type { Label } from "./window-chrome";
 
-export type FileCommands = Pick<typeof Shell, "open" | "reveal" | "properties" | "copyText">;
+export const nativeFiles = {
+  open: Shell.open,
+  reveal: Shell.reveal,
+  properties: Shell.properties,
+  writeText: Clipboard.writeText,
+};
+
+export type FileCommands = typeof nativeFiles;
 
 export const resultPath = (row: { path: string; name: string }) => row.path + (/[\\/]$/.test(row.path) ? "" : "\\") + row.name;
 

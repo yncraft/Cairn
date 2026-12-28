@@ -4,7 +4,6 @@
 
 //! Windows Shell file operations and Recycle Bin access.
 
-mod clipboard;
 mod explorer;
 pub use explorer::{
     OpenFileError, open_file, open_folder_and_select, open_url, show_properties_dialog,
@@ -12,7 +11,6 @@ pub use explorer::{
 
 use super::os_text::log_failed;
 use super::os_text::recycle_bin_extension_lower;
-pub use clipboard::{copy_lines, get_clipboard_text, set_clipboard_text};
 #[cfg(windows)]
 use windows::Win32::Foundation::{FILETIME, HWND, PROPERTYKEY};
 #[cfg(windows)]

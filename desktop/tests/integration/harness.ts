@@ -10,7 +10,6 @@ const defaultModules = {
     "Shell.properties": async () => {},
     "Shell.rename": async () => true,
     "Shell.trash": async () => true,
-    "Shell.copyText": () => {},
   },
 };
 

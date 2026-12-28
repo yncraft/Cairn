@@ -11,6 +11,9 @@ export function recordFileCommands(): FileCommands {
     open: (path, language) => record("open", { path, language }),
     reveal: path => record("reveal", path),
     properties: path => record("properties", path),
-    copyText: text => record("copyText", text),
+    async writeText(text) {
+      await record("writeText", text);
+      return "written";
+    },
   };
 }

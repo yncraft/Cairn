@@ -98,9 +98,4 @@ impl Shell {
         .await
         .map_err(|e| e.to_string())?
     }
-
-    /// Puts Unicode text on the Windows clipboard.
-    pub fn copy_text(text: String) -> Result<(), String> {
-        os::set_clipboard_text(&text).map_err(|err| err.to_string())
-    }
 }

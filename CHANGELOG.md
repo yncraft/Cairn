@@ -6,6 +6,7 @@ All notable user-facing changes to Cairn are documented in this file.
 
 ### Improvements
 
+- Make keyboard focus clearer and explain unavailable controls. Show progress on the action that started it and confirm copies after the clipboard write succeeds.
 - Move in-app updates onto the signed NSH manifest: TSX-only fixes now arrive as signed OTA packages with automatic rollback, and full upgrades are verified against the manifest before the installer runs.
 - Preserve partial scroll positions across tabs and tray restores, and use the system folder picker in search and setup.
 - Show primary keyboard shortcut hints in the result row context menu and announce toast severity with alert/status accessibility roles.
