@@ -16,6 +16,6 @@ export function ToolbarInput(props: InputProps) {
       if (input.value === "") field.setSelection(0);
       own.onFocus?.();
     }}
-    style={[{ height: 26, minHeight: 0, paddingHorizontal: 0, paddingVertical: 0, borderWidth: 0,
+    style={[{ height: 28, minHeight: 0, paddingHorizontal: 0, paddingVertical: 0, borderWidth: 0,
       fontFamily: "Segoe UI", fontSize: 14, caretColor: colors.foreground, placeholderColor: toolbarSecondaryInk() }, own.style ?? null]} />;
 }

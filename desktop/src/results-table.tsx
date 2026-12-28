@@ -1,7 +1,7 @@
 import { AnimatedValue, cleanup, computed, effect, keymap, linkedSignal, PanResponder, reduceMotion, signal, Text, untracked, View, type ViewRef } from "nsh";
 import type { DataTableCell } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
-import { Locale, Shell, type SearchRow } from "cairn-native";
+import { Locale, Shell, type RenameOutcome, type SearchRow } from "cairn-native";
 import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronUp } from "../lib/icons";
 import { DataTable, type DataTableColumn, type DataTableRef } from "../components/ui/data-table";
@@ -64,7 +64,10 @@ function ResultsReveal(props: { tab: SearchTab; top: number }) {
     }} />;
 }
 
-export type TableEdit = { row: SearchRow; stage: "editing" | "saving" };
+type RenameFailure = Extract<RenameOutcome, { message: string }>;
+export type TableEdit =
+  | { stage: "editing"; row: SearchRow; failure?: RenameFailure }
+  | { stage: "saving"; row: SearchRow };
 
 export function createTableModes(reset: () => unknown) {
   const editing = linkedSignal<TableEdit | null>(() => { reset(); return null; });
@@ -166,36 +169,41 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     if (!row) return;
     void openResult(row, props)?.catch(error => fileActionFailed(toasts, props.label, error));
   };
-  const renameError = signal("");
   const renameShake = createRejectShake();
-  const clearRenameError = () => renameError.set("");
-  const beginName = (row: SearchRow) => {
-    clearRenameError();
-    editing.set({ row, stage: "editing" });
+  const failure = computed(() => {
+    const draft = editing();
+    return draft?.stage === "editing" ? draft.failure : undefined;
+  });
+  const invalidName = () => failure()?.kind === "invalidName";
+  const beginName = (row: SearchRow) => editing.set({ row, stage: "editing" });
+  const clearRenameError = () => {
+    const draft = editing();
+    if (draft?.stage === "editing" && draft.failure) beginName(draft.row);
   };
   const cancelName = () => {
     if (editing()?.stage !== "editing") return;
     editing.set(null);
-    clearRenameError();
     table?.focus();
   };
   const commitName = async (value: string) => {
     const draft = editing();
     if (draft?.stage !== "editing") return;
     if (value === draft.row.name) { cancelName(); return; }
-    const tab = props.tab;
-    editing.set({ row: draft.row, stage: "saving" });
-    try {
-      const renamed = await Shell.rename(resultPath(draft.row), value, props.language);
-      clearRenameError();
+    const request = { row: draft.row, stage: "saving" } as const;
+    editing.set(request);
+    const outcome = await Shell.rename(resultPath(draft.row), value, props.language)
+      .catch((error: unknown): RenameFailure => ({
+        kind: "operationFailed", message: error instanceof Error ? error.message : String(error),
+      }));
+    if (editing() !== request) return;
+    if (outcome.kind === "renamed" || outcome.kind === "cancelled") {
       editing.set(null);
-      if (renamed) tab.reload();
+      if (outcome.kind === "renamed") tab.reload();
       table?.focus();
-    } catch (error) {
-      editing.set(draft);
-      renameError.set(error instanceof Error ? error.message : String(error));
-      renameShake.play();
+      return;
     }
+    editing.set({ row: request.row, stage: "editing", failure: outcome });
+    renameShake.play();
   };
   function cellLabel(cell: DataTableCell) {
     const searchable = cell.key === "name" || cell.key === "path";
@@ -221,28 +229,31 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       return draft != null && draft.name === cell.text && draft.path === result()?.path;
     };
     return <View class="flex-1 min-w-0 flex-row items-center"
-      style={{ height: metrics().row, gap: metrics().gap - (renaming() ? shellLayout.panelInset : 0) }}
+      style={{ height: metrics().row, gap: shellLayout.itemGap - (renaming() ? shellLayout.panelInset : 0), ...rowMotion(cell.row) }}
       testID={cell.text && !renaming() ? "result-row-" + cell.row : undefined}>
-      <If when={result()?.icon}>{icon =>
-        <Icon icon={resultIcons[icon()]} size={metrics().icon} class="shrink-0 text-muted-foreground" />}
-      </If>
+      <View class="items-center justify-center shrink-0" style={{ width: shellLayout.iconSize }}>
+        <If when={result()?.icon}>{icon =>
+          <Icon icon={resultIcons[icon()]} size={metrics().icon} class="shrink-0 text-muted-foreground" />}
+        </If>
+      </View>
       <If when={renaming()} else={cellLabel(cell)}>
         <View class="flex-1 min-w-0" style={renameShake.style}
-          tooltip={<TooltipContent open={!!renameError()} side="bottom" align="start" style={{ maxWidth: 360 }}>
-            <Text role="alert" testID="rename-error" accessibilityLabel={renameError()}
-              style={{ fontSize: 13, color: colors.foreground }}>{renameError()}</Text>
+          tooltip={<TooltipContent open={!!failure()} side="bottom" align="start"
+            role="alert" testID="rename-error" accessibilityLabel={failure()?.message}>
+            {failure()?.message}
           </TooltipContent>}>
-          <ToolbarInput testID="rename-result" focusStyle={feedback.focusRing({ ink: colors.mutedForeground })} autoFocus defaultValue={cell.text} submitBehavior="submit"
+          <ToolbarInput testID="rename-result" focusStyle={feedback.focusRing({ ink: invalidName() ? colors.destructive : colors.mutedForeground })}
+            autoFocus defaultValue={cell.text} submitBehavior="submit"
             readonly={editing()?.stage === "saving"} style={{ fontFamily: "system-ui", fontSize: metrics().label,
               paddingHorizontal: shellLayout.panelInset, borderRadius: shape.control, height: metrics().row - 2 }}
-            accessibilityLabel={props.label("ctx_rename")} accessibilityDescription={renameError() || undefined} accessibilityState={{ invalid: !!renameError() }}
+            accessibilityLabel={props.label("ctx_rename")} accessibilityDescription={failure()?.message} accessibilityState={{ invalid: invalidName() }}
             ref={node => {
               const dot = cell.text.lastIndexOf(".");
               node.setSelection(0, dot > 0 && dot + 1 < cell.text.length ? dot : cell.text.length);
             }}
             onKeyPress={({ key }) => { if (key === "Escape") cancelName(); }}
             onChange={clearRenameError}
-            onBlur={() => { if (editing()?.stage === "editing") { editing.set(null); clearRenameError(); } }}
+            onBlur={() => { if (editing()?.stage === "editing") editing.set(null); }}
             onSubmit={({ text }) => void commitName(text)} />
         </View>
       </If>

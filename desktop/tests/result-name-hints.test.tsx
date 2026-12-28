@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import type { RenameOutcome } from "cairn-native";
 import { hasSelectedResult } from "./selection";
 import { shellLayout } from "../lib/shell-layout";
 
@@ -346,9 +347,45 @@ test("F2 selects the stem and a rejected name stays editable", async () => {
   expect(app.shows("id:toast-action-rename-1")).toBe(false);
   expect(app.enabled("id:rename-result")).toBe(true);
   expect(app.value("id:rename-result")).toBe("CON.txt");
+  await app.type("id:rename-result", "2");
+  await app.waitFor("id:rename-error", { state: "gone" });
+  expect(app.value("id:rename-result")).toBe("CON2.txt");
+  expect(app.accessibility("id:rename-result")?.description ?? "").toBe("");
+  await app.keyboard.press("Backspace");
+  expect(app.value("id:rename-result")).toBe("CON.txt");
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:rename-error");
   await app.keyboard.press("Escape");
   await app.waitFor("id:rename-result", { state: "gone" });
   await app.waitFor("id:rename-error", { state: "gone" });
+});
+
+test("a name conflict fits the hint and keeps the draft available for retry until Windows cancels", async () => {
+  const message = "An item with this name already exists here. Choose another name.";
+  let attempts = 0;
+  const app = await open("./result-name-hints.tsx", {
+    platform: "windows", width: 1280, height: 800,
+    modules: { "cairn-native": {
+      "Shell.rename": async (): Promise<RenameOutcome> =>
+        attempts++ === 0 ? { kind: "operationFailed", message } : { kind: "cancelled" },
+    } },
+  });
+  await app.press("id:result-row-0");
+  await app.keyboard.press("F2");
+  await app.type("id:rename-result", "report");
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:rename-error");
+  expect(app.accessibility("id:rename-error")).toMatchObject({ role: "alert", name: message });
+  const hint = app.layout("id:rename-error")!;
+  const text = app.layout("text:" + message)!;
+  expect(text.x + text.width).toBeLessThanOrEqual(hint.x + hint.width);
+  expect(text.y + text.height).toBeLessThanOrEqual(hint.y + hint.height);
+  expect(app.accessibility("id:rename-result")?.description).toBe(message);
+  expect(app.value("id:rename-result")).toBe("report.txt");
+  await app.keyboard.press("Enter");
+  await app.waitFor("id:rename-result", { state: "gone" });
+  expect(app.shows("id:rename-error")).toBe(false);
+  expect(app.shows("id:result-row-0")).toBe(true);
 });
 
 test("whole bin commands ask about all items and allow cancellation", async () => {

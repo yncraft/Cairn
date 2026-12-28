@@ -56,6 +56,15 @@ pub struct RecycleTarget {
     pub identity: String,
 }
 
+#[derive(Debug, Clone, PartialEq, JsObject)]
+#[prop(tag = "kind")]
+pub enum RenameOutcome {
+    Renamed,
+    Cancelled,
+    InvalidName { message: String },
+    OperationFailed { message: String },
+}
+
 fn read_target(path: &str, language: &str) -> Result<os::RecycleIdentity, String> {
     os::recycle_identity(path).map_err(|error| {
         super::locale::file_error(
@@ -199,32 +208,68 @@ impl Shell {
         .map_err(|e| e.to_string())?
     }
 
-    /// Applies a filename edit. A Windows dismissal leaves the original name in place.
-    pub async fn rename(path: String, proposed: String, language: String) -> Result<bool, String> {
-        tokio::task::spawn_blocking(move || {
-            let path = Path::new(&path);
-            let current = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .ok_or_else(|| {
-                    super::locale::rename_message(&language, &rename::RenameError::Empty)
-                })?;
-            match rename::validate_name(current, &proposed)
-                .and_then(|name| os::rename_path(path, &name))
-            {
-                Ok(()) => Ok(true),
-                Err(rename::RenameError::Cancelled) => Ok(false),
-                Err(reason) => Err(super::locale::rename_message(&language, &reason)),
+    /// Reports filename validation separately from a failed Windows operation.
+    pub async fn rename(
+        path: String,
+        proposed: String,
+        language: String,
+    ) -> Result<RenameOutcome, String> {
+        let Some(current) = Path::new(&path).file_name().and_then(|name| name.to_str()) else {
+            return Ok(RenameOutcome::OperationFailed {
+                message: super::locale::Locale::text(language, "rename_error_shell".into())?,
+            });
+        };
+        let name = match rename::validate_name(current, &proposed) {
+            Ok(name) => name,
+            Err(rename::RenameError::Unchanged) => return Ok(RenameOutcome::Cancelled),
+            Err(reason) => {
+                return Ok(RenameOutcome::InvalidName {
+                    message: super::locale::rename_message(&language, &reason),
+                });
             }
+        };
+        let result = tokio::task::spawn_blocking(move || os::rename_path(Path::new(&path), &name))
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok(match result {
+            Ok(()) => RenameOutcome::Renamed,
+            Err(rename::RenameError::Cancelled) => RenameOutcome::Cancelled,
+            Err(reason) => RenameOutcome::OperationFailed {
+                message: super::locale::rename_message(&language, &reason),
+            },
         })
-        .await
-        .map_err(|e| e.to_string())?
     }
 }
 
 #[cfg(all(test, windows))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rename_distinguishes_an_invalid_name_from_an_unavailable_source() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let path = std::env::current_exe().unwrap().join("notes.txt");
+        let rename = |name: &str| {
+            runtime
+                .block_on(Shell::rename(
+                    path.to_string_lossy().into_owned(),
+                    name.into(),
+                    "en-US".into(),
+                ))
+                .unwrap()
+        };
+        assert!(matches!(
+            rename("CON.txt"),
+            RenameOutcome::InvalidName { .. }
+        ));
+        assert!(matches!(
+            rename("report.txt"),
+            RenameOutcome::OperationFailed { .. }
+        ));
+        assert_eq!(rename("notes.txt"), RenameOutcome::Cancelled);
+    }
 
     #[test]
     fn preflight_checks_source_identity_and_names_the_changed_item() {
