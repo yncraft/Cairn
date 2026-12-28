@@ -21,6 +21,7 @@ members = [
     "desktop/ext/cairn-maintenance",
     "desktop/ext/nsh-icon",
     "xtask",
+    "xtask/test-desktop",
 ]
 
 [workspace.package]

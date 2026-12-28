@@ -53,7 +53,7 @@ impl Group {
                 "cairn-worker",
             ],
             Self::Service => &["cairn-service", "cairn-cli"],
-            Self::Tooling => &["xtask"],
+            Self::Tooling => &["xtask", "test-desktop"],
             Self::Desktop => &[
                 "cairn-product",
                 "cairn-i18n",

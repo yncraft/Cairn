@@ -3992,6 +3992,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "test-desktop"
+version = "0.0.0"
+dependencies = [
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5152,6 +5159,7 @@ dependencies = [
  "syn 3.0.10",
  "tar",
  "tempfile",
+ "test-desktop",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
  "ureq",
