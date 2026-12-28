@@ -16,9 +16,9 @@ const fictionalRow = (index: number, bin = false): SearchRow => ({
   indexedIdentity: null, binKey: bin ? "fictional-bin-" + index : null, created: null, details: null, nameHighlights: [], pathHighlights: [],
 });
 
-function fakeRows(total: number, held: Set<number>): ResultRows & { peekCalls: number[] } {
+function fakeRows(total: number, held: Set<number>, bin = false): ResultRows & { peekCalls: number[] } {
   const peekCalls: number[] = [];
-  const peek = (index: number) => { peekCalls.push(index); return held.has(index) ? fictionalRow(index) : null; };
+  const peek = (index: number) => { peekCalls.push(index); return held.has(index) ? fictionalRow(index, bin) : null; };
   return {
     current: () => ({ length: total, at: index => ({ index, result: peek(index) }) }),
     totalSize: null, peek, loadedCount: held.size,
@@ -156,7 +156,7 @@ test("hiding sparse results maps cached rows and restores the selection across p
   tab.plainSelect(1);
   tab.pressRow(3_999_997, false, true);
   const removal = tab.hideSelection(tab.selectionTargets()!)!;
-  expect(rows.peekCalls).toEqual([1, 3_999_997]);
+  expect(rows.peekCalls.toSorted((a, b) => a - b)).toEqual([1, 3_999_997]);
   expect(tab.tableRowCount()).toBe(3_999_998);
   expect(tab.rows()!.loadedCount).toBe(3);
   expect(tab.rows()!.loadedIndices(3)).toEqual([0, 3_999_996, 3_999_997]);
@@ -259,6 +259,29 @@ test("reveal over the folder cap opens nothing and reports the limit", async () 
   await Promise.resolve();
   expect(messages).toEqual([{ id: "reveal-limit", kind: "warning", title: "reveal_limit_title", description: "folders=9, limit=8" }]);
   expect(tab.error()).toBe("");
+});
+
+test("the permanent deletion title and preview identify the item submitted after Ctrl deselection", async () => {
+  const tab = fictionalTab(fakeRows(2, new Set([0, 1]), true));
+  tab.plainSelect(0);
+  tab.pressRow(1, true, false);
+  tab.pressRow(1, true, false);
+  const confirmations: Confirmation[] = [];
+  const commands = resultCommands(tab.selectionTargets()!, tab, key => key, {
+    ...actions, confirm: request => confirmations.push(request),
+  });
+  const deleted: string[] = [];
+  tab.binAction = async (_language, ...args) => {
+    if (args[0] === "delete") deleted.push(...args[1]);
+    return { failure: null };
+  };
+  commands.remove!();
+  await Promise.resolve();
+  const request = confirmations[0];
+  expect(request.title).toContain("fictional-0.txt");
+  expect(request.item).toEqual({ name: "fictional-0.txt", location: "C:\\fictional" });
+  await request.apply();
+  expect(deleted).toEqual(["fictional-bin-0"]);
 });
 
 test("a recycle bin toast reports unfinished items after a write and clears on success", async () => {

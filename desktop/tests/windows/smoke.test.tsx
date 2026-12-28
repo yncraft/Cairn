@@ -359,7 +359,9 @@ test("permanent removal names the selection and requires confirmation", async ()
   await app.press("id:result-row-0");
   await app.keyboard.press("Delete");
   await app.waitFor("id:confirmation");
-  expect(app.texts().some(text => text.includes("fictional-report.txt") && text.includes("Delete"))).toBe(true);
+  const single = app.accessibility("id:confirm-title")!;
+  expect(single.name?.replace(/[\u2068\u2069]/g, "")).toBe("Delete “fictional-report.txt” permanently?");
+  expect(single.description).toBe("C:\\fictional\\draft");
   expect(app.texts()).toContain("You can't restore this item after deletion.");
   await app.keyboard.press("Escape");
   await app.waitFor("id:confirmation", { state: "gone" });
@@ -369,9 +371,63 @@ test("permanent removal names the selection and requires confirmation", async ()
   await app.waitFor("id:confirmation");
   const title = app.texts().find(text => text.startsWith("Delete "))?.replace(/[\u2068\u2069]/g, "");
   expect(title).toBe("Delete 2 items permanently?");
+  expect(app.accessibility("id:confirm-title")?.description ?? "").toBe("");
   await app.keyboard.press("Enter");
   await app.waitFor("applied=1");
   await app.waitFor("id:confirmation", { state: "gone" });
+});
+
+test("only truncated confirmation titles show their full text without moving the actions", async () => {
+  const openTitle = async (filename: string) => {
+    const app = await open("../result-name-hints.tsx", {
+      ...windowsOptions, clock: {}, host: { params: { category: "bin", filename } },
+    });
+    await app.waitFor("id:result-row-0");
+    await app.press("id:result-row-0");
+    await app.keyboard.press("Delete");
+    await app.waitFor("id:confirm-title");
+    return app;
+  };
+  const positions = (app: Awaited<ReturnType<typeof openTitle>>) =>
+    ["confirmation", "confirm-title", "confirm-action", "confirm-cancel"].map(id => {
+      const { x, y, width, height } = app.layout("id:" + id)!;
+      return { x, y, width, height };
+    });
+  const hint = "id:confirm-title-hint";
+  const short = await openTitle("engineering-April.doc");
+  const baseline = positions(short);
+  await short.hover("id:confirm-title");
+  await short.clock!.runFor(750);
+  expect(short.shows(hint)).toBe(false);
+  await short.keyboard.press("Tab");
+  await short.keyboard.press("Enter");
+  await short.waitFor("id:confirmation", { state: "gone" });
+  expect(short.shows("applied=0")).toBe(true);
+
+  for (const filename of ["engineering-April.docx", "A".repeat(120) + "Lake" + "D".repeat(120) + ".pdf"]) {
+    const app = await openTitle(filename);
+    expect(positions(app)).toEqual(baseline);
+    const title = app.accessibility("id:confirm-title")!;
+    expect(title.name?.replace(/[\u2068\u2069]/g, "")).toBe("Delete “" + filename + "” permanently?");
+    expect(title.description).toBe("C:\\fictional\\draft");
+    expect(app.shows(hint)).toBe(false);
+    await app.keyboard.press("shift+tab");
+    await app.waitFor(hint);
+    expect(app.accessibility(hint)?.name).toBe(filename);
+    const tip = app.layout(hint)!;
+    expect(tip.y + tip.height).toBeLessThanOrEqual(baseline[1].y);
+    expect(tip.x).toBeGreaterThanOrEqual(0);
+    expect(tip.x + tip.width).toBeLessThanOrEqual(windowsOptions.width);
+    await app.keyboard.press("Tab");
+    await app.waitFor(hint, { state: "gone" });
+    await app.hover("id:confirm-title");
+    await app.clock!.runFor(750);
+    expect(app.accessibility(hint)?.name).toBe(filename);
+    expect(positions(app)).toEqual(baseline);
+    await app.keyboard.press("Escape");
+    await app.waitFor("id:confirmation", { state: "gone" });
+    expect(app.shows("applied=0")).toBe(true);
+  }
 });
 
 test("Tab moves the default action to Cancel without moving either button", async () => {

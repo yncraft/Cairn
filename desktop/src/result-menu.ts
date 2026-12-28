@@ -64,10 +64,12 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
     else actions.toasts.dismiss("copy");
   };
   const remove = () => {
-    const title = Locale.deleteTitle(actions.language, bin, rows[0].name, rows.length);
+    const first = rows[0];
+    const title = Locale.deleteTitle(actions.language, bin, first.name, rows.length);
     if (bin) {
       actions.confirm({
         title, destructive: true,
+        item: rows.length === 1 ? { name: first.name, location: first.path } : undefined,
         description: label(rows.length > 1 ? "recycle_bin_delete_confirm_description_many" : "recycle_bin_delete_confirm_description"),
         action: label("recycle_bin_delete_confirm_action"),
         apply: () => binOperation("delete"),
