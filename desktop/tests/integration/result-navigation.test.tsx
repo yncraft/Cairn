@@ -103,7 +103,9 @@ test("results reveal lifecycle, sort interruption, and excess content terms noti
 
   await app.press("id:result-row-0");
   await app.waitFor("id:selected-count");
-  await app.type("id:search-input", Array.from({ length: 17 }, (_, i) => "content:t" + i).join(" "));
+  const query = Array.from({ length: 17 }, (_, i) => "content:t" + i).join(" ");
+  await app.paste("id:search-input", { text: query });
+  expect(app.value("id:search-input")).toBe(query);
   await clock.runFor(64);
   await app.waitFor("id:empty-message");
   expect(app.accessibility("id:empty-results")!.name).toBe("内容搜索最多支持 \u206816\u2069 个关键词，请减少关键词");
