@@ -319,7 +319,8 @@ test("the search menu preserves a partial selection and routes clipboard command
     const item = "role:menuitem[" + label + "]";
     await app.rightClick(field);
     await app.waitFor(item);
-    expect(app.enabled(item)).toBe(true);
+    // The RichEdit selection event can arrive after the menu mounts (longbridge/nsh#8716).
+    await app.waitUntil(() => app.enabled(item));
     await app.press(item);
     await app.waitUntil(() => app.storage().edit === role);
     await app.waitFor(item, { state: "gone" });
