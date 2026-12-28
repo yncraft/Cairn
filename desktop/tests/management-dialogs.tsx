@@ -27,13 +27,28 @@ const entries = empty ? [] : host.params.overflow ? sources.map(source => ({
 ];
 const status = { newest: entries[0]?.seq ?? "0", count: String(entries.length), size: empty ? "0 B" : "256 B", enabled: host.params.off !== true };
 const readOnly = () => { throw new Error("Unexpected write in the dialog layout test"); };
+const pause = async () => {
+  const wait = host.params.wait;
+  if (typeof wait === "number" && wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+};
 const client = {
   sources: async () => {
+    await pause();
     if (host.params.fail) throw new Error("无法读取文件夹源");
     return sources;
   },
-  journal: async () => ({ status, entries }),
-  addFolder: readOnly, removeFolder: readOnly, setJournalEnabled: readOnly,
+  journal: async () => {
+    await pause();
+    if (host.params.journalError) throw new Error("无法读取索引日志");
+    return { status, entries };
+  },
+  addFolder: async (path: string) => {
+    if (host.params.add !== true) return readOnly();
+    await pause();
+    return [...sources, { id: sources.length + 1, kind: "folder", root: path, state: "synced", count: "0", watching: true }];
+  },
+  removeFolder: readOnly,
+  setJournalEnabled: readOnly,
   rescan: async (id: number) => {
     if (typeof host.params.rescan !== "boolean" || id !== sources[0].id) return readOnly();
     return host.params.rescan;
@@ -44,11 +59,12 @@ Scrollbar.setTheme();
 
 mount(() => <Window id="main" title="Cairn">{() => {
   const panel = signal<Management | null>(null);
+  const listed = signal(sources);
   return <>
     <Button testID="folders" onPress={() => panel.set("folders")}>文件夹源</Button>
     <Button testID="journal" onPress={() => panel.set("journal")}>索引日志</Button>
     <If when={panel()}>{which => <ManagementPanel which={which()} language="zh-CN"
-      label={key => Locale.text("zh-CN", key)} client={client} sources={sources}
-      updateSources={() => {}} close={() => panel.set(null)} />}</If>
+      label={key => Locale.text("zh-CN", key)} client={client} sources={listed()}
+      updateSources={value => listed.set(value)} close={() => panel.set(null)} />}</If>
   </>;
 }}</Window>);

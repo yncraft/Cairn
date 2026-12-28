@@ -267,6 +267,9 @@ journal_dialog_disable_hint = 关闭记录会清空已有日志
 journal_dialog_status_summary = 共 { $count } 条（{ $size }）
 
 journal_dialog_refresh = 刷新
+journal_dialog_busy = 请等待索引日志更新完成
+journal_dialog_retry = 请刷新索引日志后再更改记录设置。
+journal_dialog_loading = 请等待索引日志加载完成
 
 journal_dialog_col_kind = 类型
 
@@ -305,6 +308,7 @@ folder_sources_remove = 移除
 folder_sources_rescan = 重新扫描
 
 folder_sources_empty = 输入路径或选择要索引的文件夹
+folder_sources_busy = 请等待当前文件夹操作完成
 
 tab_scroll_left = 向左滚动标签页
 tab_scroll_right = 向右滚动标签页

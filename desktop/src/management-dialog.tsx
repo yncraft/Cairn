@@ -13,6 +13,7 @@ import { ToolbarInput, toolbarSecondaryInk } from "../components/toolbar-input";
 import { Menu, MenuContent, MenuRadioItem, MenuTrigger } from "../components/ui/menu";
 import type { Label, Management } from "./window-chrome";
 import { createScrollHints, tooltipBubble } from "../components/ui/tooltip";
+import { DisabledHint } from "../components/ui/disabled-hint";
 import { shellLayout } from "../lib/shell-layout";
 
 const dialogLayout = {
@@ -56,26 +57,30 @@ function ManagementToolbar(props: Omit<InputProps, "children"> & {
 }
 
 function operation() {
-  const state = signal<"idle" | "pending" | "closed">("idle");
-  const error = signal("");
-  cleanup(() => state.set("closed"));
-  async function run<T>(request: () => Promise<T>, apply: (value: T) => void) {
-    if (state() !== "idle") return false;
-    state.set("pending");
-    error.set("");
+  type State = { kind: "idle"; error: string } | { kind: "pending"; action: string } | { kind: "closed" };
+  const state = signal<State>({ kind: "idle", error: "" });
+  cleanup(() => state.set({ kind: "closed" }));
+  async function run<T>(request: () => Promise<T>, apply: (value: T) => void, action: string) {
+    if (state().kind !== "idle") return;
+    state.set({ kind: "pending", action });
     try {
       const value = await request();
-      if (state() !== "pending") return false;
+      if (state().kind !== "pending") return;
       apply(value);
-      return true;
+      state.set({ kind: "idle", error: "" });
     } catch (reason) {
-      if (state() === "pending") error.set(reason instanceof Error ? reason.message : String(reason));
-      return false;
-    } finally {
-      if (state() === "pending") state.set("idle");
+      if (state().kind === "pending") state.set({ kind: "idle", error: reason instanceof Error ? reason.message : String(reason) });
     }
   }
-  return { run, error, busy: () => state() !== "idle" };
+  const action = computed(() => {
+    const current = state();
+    return current.kind === "pending" ? current.action : "";
+  });
+  const error = computed(() => {
+    const current = state();
+    return current.kind === "idle" ? current.error : "";
+  });
+  return { run, error, action, busy: () => state().kind !== "idle" };
 }
 
 type ManagementClient = Pick<IndexClient, "sources" | "addFolder" | "removeFolder" | "rescan" | "journal" | "setJournalEnabled">;
@@ -127,37 +132,47 @@ function FolderSources(props: DialogProps) {
   const hints = createScrollHints();
   const { Hint } = hints;
   const draft = signal("");
-  const toasts = createToasts();
   const task = operation();
+  const toasts = createToasts();
   const folders = computed(() => props.sources.filter(source => source.kind === "folder"));
-  const refresh = () => task.run(() => props.client.sources(), props.updateSources);
-  async function rescan(source: Source) {
+  const refresh = (name = "load") => task.run(() => props.client.sources(), props.updateSources, name);
+  function rescan(source: Source) {
     const id = "rescan-" + source.id;
     toasts.dismiss(id);
-    const started = await task.run(() => props.client.rescan(source.id), accepted => {
+    return task.run(async () => {
+      const accepted = await props.client.rescan(source.id);
       if (!accepted) throw new Error(props.label("toast_rescan_failed_title"));
-      toasts.show({ id, kind: "info", title: props.label("toast_rescan_started_title"), description: source.root });
-    });
-    if (started) await refresh();
+      if (task.action() === id) toasts.show({ id, kind: "info", title: props.label("toast_rescan_started_title"), description: source.root });
+      return props.client.sources();
+    }, props.updateSources, id);
   }
+  const addBlocked = () => !draft().trim() || (task.busy() && task.action() !== "add");
+  const addReason = () => props.label(!draft().trim() ? "folder_sources_empty" : "folder_sources_busy");
   const add = () => {
     const path = draft().trim();
-    if (!path) return;
+    if (addBlocked()) return;
     void task.run(() => props.client.addFolder(path), sources => {
       props.updateSources(sources);
       if (draft().trim() === path) draft.set("");
-    });
+    }, "add");
   };
   void refresh();
   return <Panel name={props.label("settings_source_kind_folder")} width={dialogLayout.folderWidth} close={props.close} style={dialogLayout.surface}>
     <ManagementToolbar testID="folder-path"
-        leading={<IconButton {...shellLayout.queryIconButton} testID="folder-picker" size="sm" icon={FolderOpen} accessibilityLabel={props.label("settings_folder_picker_title")}
-          tooltip={tooltipBubble(props.label("settings_folder_picker_title"))} disabled={task.busy()}
-          onPress={() => void task.run(() => FileDialog.openFolder({ title: props.label("settings_folder_picker_title") }), path => { if (path) draft.set(path); })} />}
+        leading={<DisabledHint label={props.label("settings_folder_picker_title")} disabled={task.busy()} reason={props.label("folder_sources_busy")}>
+          <IconButton {...shellLayout.queryIconButton} testID="folder-picker" size="sm" icon={FolderOpen} accessibilityLabel={props.label("settings_folder_picker_title")}
+          tooltip={task.busy() ? undefined : tooltipBubble(props.label("settings_folder_picker_title"))} disabled={task.busy()}
+          accessibilityHint={task.busy() ? props.label("folder_sources_busy") : undefined}
+          onPress={() => void task.run(() => FileDialog.openFolder({ title: props.label("settings_folder_picker_title") }), path => { if (path) draft.set(path); }, "pick")} />
+        </DisabledHint>}
         accessibilityLabel={props.label("folder_sources_path_label")} placeholder={props.label("folder_sources_path_label")}
         value={draft()} onChange={event => draft.set(event.value)} onSubmit={add}>
-      <IconButton testID="folder-add" size="sm" icon={Plus} accessibilityLabel={props.label("folder_sources_add")} tooltip={tooltipBubble(props.label("settings_add_folder_source"))} onPress={add}
-        disabled={task.busy() || !draft().trim()} />
+      <DisabledHint testID="folder-add-hint" label={props.label("folder_sources_add")} disabled={addBlocked()} reason={addReason()}>
+        <IconButton testID="folder-add" size="sm" icon={Plus} accessibilityLabel={props.label("folder_sources_add")}
+          tooltip={!addBlocked() && !task.busy() ? tooltipBubble(props.label("settings_add_folder_source")) : undefined} onPress={add}
+          pending={task.action() === "add"} pendingFailed={!!task.error()} acknowledge
+          disabled={addBlocked()} />
+      </DisabledHint>
     </ManagementToolbar>
     <If when={folders().length > 0}>
       <ManagementList testID="folder-list" each={folders()} hints={hints}
@@ -170,19 +185,27 @@ function FolderSources(props: DialogProps) {
                 {props.label("source_state_" + item().state)} · {item().count}
               </Text>
             </View>
-            <IconButton testID={"rescan-" + item().id} icon={RefreshCw} size="sm" disabled={task.busy()}
-              accessibilityLabel={props.label("folder_sources_rescan")} tooltip={<Hint>{props.label("folder_sources_rescan")}</Hint>}
-              onPress={() => void rescan(item())} />
-            <IconButton testID={"remove-" + item().id} icon={Trash2} size="sm" disabled={task.busy()}
-              accessibilityLabel={props.label("folder_sources_remove")} tooltip={<Hint>{props.label("folder_sources_remove")}</Hint>}
-              onPress={() => void task.run(() => props.client.removeFolder(item().root), props.updateSources)} />
+            <DisabledHint label={props.label("folder_sources_rescan")} disabled={task.busy() && task.action() !== "rescan-" + item().id} reason={props.label("folder_sources_busy")}>
+              <IconButton testID={"rescan-" + item().id} icon={RefreshCw} size="sm"
+                pending={task.action() === "rescan-" + item().id} pendingFailed={!!task.error()} acknowledge
+                disabled={task.busy() && task.action() !== "rescan-" + item().id}
+                accessibilityLabel={props.label("folder_sources_rescan")} tooltip={task.busy() ? undefined : <Hint>{props.label("folder_sources_rescan")}</Hint>}
+                onPress={() => rescan(item())} />
+            </DisabledHint>
+            <DisabledHint label={props.label("folder_sources_remove")} disabled={task.busy()}
+              reason={props.label("folder_sources_busy")}>
+              <IconButton testID={"remove-" + item().id} icon={Trash2} variant="destructive" size="sm" disabled={task.busy()}
+                accessibilityLabel={props.label("folder_sources_remove")} accessibilityHint={task.busy() ? props.label("folder_sources_busy") : undefined}
+                tooltip={task.busy() ? undefined : <Hint>{props.label("folder_sources_remove")}</Hint>}
+                onPress={() => void task.run(() => props.client.removeFolder(item().root), props.updateSources, "remove")} />
+            </DisabledHint>
           </View>
         </View>}
       </ManagementList>
     </If>
-    <If when={!folders().length || !!task.error()}>
+    <If when={!folders().length || !!task.error() || task.action() === "refresh"}>
       <ManagementStatus kind="folders" error={task.error()} message={task.busy() ? "" : props.label("folder_sources_empty")}>
-        <If when={task.error()}><Button size="sm" variant="ghost" onPress={() => void refresh()}>{props.label("status_refresh")}</Button></If>
+        <If when={!!task.error() || task.action() === "refresh"}><Button testID="folder-refresh" size="sm" variant="ghost" pending={task.action() === "refresh"} acknowledge={false} onPress={() => refresh("refresh")}>{props.label("status_refresh")}</Button></If>
       </ManagementStatus>
     </If>
     <Toaster queue={toasts} dismissLabel={props.label("toast_dismiss")} blocked />
@@ -277,7 +300,7 @@ function JournalRow(props: {
   const label = () => [props.kind, before() ? before() + " → " + props.entry.path : props.entry.path, props.entry.timestamp].filter(Boolean).join(" · ");
   return <View testID={"journal-entry-" + props.entry.seq} style={{ height: journalLayout.rowHeight, paddingVertical: 1 }}>
     <View class="flex-1 flex-row items-center" style={{ ...rowInsets, gap: journalLayout.columnGap }} focusable accessibilityLabel={label()}
-      hoverStyle={pointer() ? feedback.hoverStyle() : null} focusVisibleStyle={keyboard() ? feedback.hoverStyle() : null}
+      hoverStyle={pointer() ? feedback.hoverStyle() : null} focusVisibleStyle={keyboard() ? feedback.focusRing() : null}
       tooltip={<Hint align={timeOnly() ? "end" : "start"} collisionPadding={8}>
         <View class="gap-1" style={{ maxWidth: journalLayout.width }}>
           <If when={!timeOnly()}>
@@ -327,12 +350,12 @@ function IndexJournal(props: DialogProps) {
     return (page()?.entries ?? []).filter(entry => (kind() === "all" || entry.kind === kind()) &&
       (!needle || [entry.path, entry.oldPath ?? "", kindName(entry.kind)].some(text => text.toLowerCase().includes(needle))));
   });
-  const refresh = () => task.run(() => props.client.journal(page()?.status.newest), value => page.set(value));
+  const refresh = (name = "load") => task.run(() => props.client.journal(page()?.status.newest), value => page.set(value), name);
   const recording = () => page()?.status.enabled ?? false;
   const setRecording = (enabled: boolean) => task.run(async () => {
     const status = await props.client.setJournalEnabled(enabled);
     return props.client.journal(status.newest);
-  }, value => page.set(value));
+  }, value => page.set(value), "record");
   void refresh();
   return <Panel name={props.label("journal_dialog_title")} width={journalLayout.width} close={props.close}
     style={dialogLayout.surface}
@@ -351,7 +374,12 @@ function IndexJournal(props: DialogProps) {
         <MenuContent collisionPadding={8}><Each of={kinds}>{key =>
           <MenuRadioItem testID={"journal-kind-" + key()} value={key()} checked={kind() === key()} onSelect={() => kind.set(key())}>{kindName(key())}</MenuRadioItem>
         }</Each></MenuContent></Menu>
-      <IconButton size="sm" icon={RefreshCw} accessibilityLabel={props.label("journal_dialog_refresh")} tooltip={tooltipBubble(props.label("journal_dialog_refresh"))} disabled={task.busy()} onPress={() => void refresh()} />
+      <DisabledHint label={props.label("journal_dialog_refresh")} testID="journal-refresh-hint" disabled={task.busy() && task.action() !== "refresh"} reason={props.label("journal_dialog_busy")}>
+        <IconButton testID="journal-refresh" size="sm" icon={RefreshCw} accessibilityLabel={props.label("journal_dialog_refresh")}
+          tooltip={task.busy() ? undefined : tooltipBubble(props.label("journal_dialog_refresh"))}
+          pending={task.action() === "refresh"} pendingFailed={!!task.error()} acknowledge
+          disabled={task.busy() && task.action() !== "refresh"} onPress={() => refresh("refresh")} />
+      </DisabledHint>
     </ManagementToolbar>
     <If when={entries().length > 0}>
       <ManagementList testID="journal-list" each={entries()} hints={hints}
@@ -363,18 +391,22 @@ function IndexJournal(props: DialogProps) {
       <ManagementStatus kind="journal" error={task.error()} message={emptyMessage()} />
     </If>
     <View class="flex-row items-center pr-3 border-t" style={{ borderTopColor: divider(), height: dialogLayout.footerHeight, paddingLeft: shellLayout.contentInset - toolbarGap }}>
-      <Checkbox testID="journal-record" checked={recording()} disabled={task.busy() || !page()}
-        onChange={({ checked }) => void setRecording(checked)}
-        class="flex-row items-center rounded disabled:opacity-50"
-        style={{ height: shellLayout.rowHeight, paddingHorizontal: toolbarGap, gap: toolbarGap }}
-        hoverStyle={feedback.hoverStyle()} focusVisibleStyle={feedback.hoverStyle()} activeStyle={feedback.pressStyle("ghost")}
-        accessibilityHint={recording() ? props.label("journal_dialog_disable_hint") : undefined}
-        tooltip={recording() ? tooltipBubble(props.label("journal_dialog_disable_hint")) : undefined}
-        indicatorClass="items-center justify-center rounded border border-ring"
-        indicatorStyle={{ width: shellLayout.iconSize, height: shellLayout.iconSize }}
-        indicator={<If when={recording()}><Icon icon={Check} size={12} class="text-muted-foreground" /></If>}>
-        <Text testID="journal-record-label" class="text-muted-foreground" style={dialogLayout.secondaryText}>{props.label("journal_dialog_record_toggle")}</Text>
-      </Checkbox>
+      <DisabledHint testID="journal-record-hint" label={props.label("journal_dialog_record_toggle")}
+        disabled={task.busy() || !page()} reason={props.label(page() ? "journal_dialog_busy" :
+          task.error() ? "journal_dialog_retry" : "journal_dialog_loading")}>
+        <Checkbox testID="journal-record" checked={recording()} disabled={task.busy() || !page()}
+          onChange={({ checked }) => void setRecording(checked)}
+          class="flex-row items-center rounded disabled:opacity-50"
+          style={{ height: shellLayout.rowHeight, paddingHorizontal: toolbarGap, gap: toolbarGap }}
+          hoverStyle={feedback.hoverStyle()} focusVisibleStyle={feedback.focusRing()} activeStyle={feedback.pressStyle("ghost")}
+          accessibilityHint={recording() ? props.label("journal_dialog_disable_hint") : undefined}
+          tooltip={!task.busy() && recording() ? tooltipBubble(props.label("journal_dialog_disable_hint")) : undefined}
+          indicatorClass="items-center justify-center rounded border border-ring"
+          indicatorStyle={{ width: shellLayout.iconSize, height: shellLayout.iconSize }}
+          indicator={<If when={recording()}><Icon icon={Check} size={12} class="text-muted-foreground" /></If>}>
+          <Text testID="journal-record-label" class="text-muted-foreground" style={dialogLayout.secondaryText}>{props.label("journal_dialog_record_toggle")}</Text>
+        </Checkbox>
+      </DisabledHint>
       <View class="flex-1" />
       <If when={page()}>{data => <Text style={{ ...dialogLayout.secondaryText, color: toolbarSecondaryInk(), fontVariant: ["tabular-nums"] }}>
         {Locale.journalSummary(props.language, data().status.count, data().status.size)}

@@ -276,6 +276,9 @@ journal_dialog_disable_hint = Turning off recording clears the log
 journal_dialog_status_summary = Entries: { $count } ({ $size })
 
 journal_dialog_refresh = Refresh
+journal_dialog_busy = Wait for the journal to finish updating
+journal_dialog_retry = Refresh the journal to enable recording controls.
+journal_dialog_loading = Wait for the journal to finish loading
 
 journal_dialog_col_kind = Type
 
@@ -314,6 +317,7 @@ folder_sources_remove = Remove
 folder_sources_rescan = Rescan
 
 folder_sources_empty = Enter a path or choose a folder to index
+folder_sources_busy = Wait for the current folder action to finish
 
 tab_scroll_left = Scroll tabs left
 tab_scroll_right = Scroll tabs right

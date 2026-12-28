@@ -1,5 +1,94 @@
 import { expect, open, test } from "nsh/test";
 
+test("disabled controls expose a named keyboard target and a reason for recovery", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { journalError: true } },
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:folder-source-1");
+  await app.keyboard.press("Tab");
+  await app.waitFor("输入路径或选择要索引的文件夹");
+  expect(app.accessibility("id:folder-add-hint")).toMatchObject({
+    role: "group", name: "添加", description: "输入路径或选择要索引的文件夹",
+  });
+  expect(app.accessibility("id:folder-add")).toMatchObject({ role: "button", name: "添加", disabled: true });
+  await app.keyboard.press("Escape");
+  await app.press("id:journal");
+  await app.waitFor("无法读取索引日志");
+  expect(app.accessibility("id:journal-record")).toMatchObject({ role: "checkbox", disabled: true });
+  expect(app.accessibility("id:journal-record-hint")).toMatchObject({
+    role: "group", name: "记录索引变更", description: "请刷新索引日志后再更改记录设置。",
+  });
+});
+
+test("busy folder and journal actions explain why they cannot run", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { wait: 2000 } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:folder-add");
+  await app.type("id:folder-path", "C:\\Projects");
+  expect(app.shows("id:folder-add-hint")).toBe(true);
+  await app.hover("id:folder-add-hint");
+  await app.clock!.runFor(450);
+  await app.waitFor("请等待当前文件夹操作完成");
+  await app.keyboard.press("Escape");
+  await app.press("id:journal");
+  await app.waitFor("id:journal-refresh-hint");
+  await app.hover("id:journal-refresh-hint");
+  await app.clock!.runFor(450);
+  await app.waitFor("请等待索引日志更新完成");
+});
+
+test("opening a management dialog does not mark unrelated actions busy", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { wait: 600 } },
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:folder-add");
+  expect(app.accessibility("id:folder-add")?.busy).not.toBe(true);
+  expect(app.accessibility("id:rescan-1")?.busy).not.toBe(true);
+  await app.waitFor("id:folder-source-1");
+  expect(app.accessibility("id:folder-add")?.busy).not.toBe(true);
+  await app.keyboard.press("Escape");
+  await app.press("id:journal");
+  await app.waitFor("id:journal-refresh");
+  expect(app.accessibility("id:journal-refresh")?.busy).not.toBe(true);
+});
+
+test("adding a folder marks only the add button busy", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { add: true, wait: 600 } },
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:folder-source-1");
+  await app.type("id:folder-path", "C:\\Projects");
+  await app.waitUntil(() => app.enabled("id:folder-add"));
+  await app.press("id:folder-add");
+  expect(app.accessibility("id:folder-add")?.busy).toBe(true);
+  expect(app.accessibility("id:rescan-1")?.busy).not.toBe(true);
+});
+
+test("the rescan button stays busy through refresh and keeps its place beside remove", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { rescan: true, wait: 900 } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitUntil(() => app.enabled("id:rescan-1"));
+  const remove = app.layout("id:remove-1")!;
+  app.clock!.pause();
+  await app.press("id:rescan-1");
+  await app.waitFor("已启动索引扫描");
+  await app.clock!.runFor(400);
+  expect(app.accessibility("id:rescan-1")?.busy).toBe(true);
+  expect(app.enabled("id:remove-1")).toBe(false);
+  expect(app.layout("id:remove-1")!.x).toBe(remove.x);
+  await app.clock!.runFor(700);
+  expect(app.accessibility("id:rescan-1")?.busy).toBe(false);
+  expect(app.enabled("id:remove-1")).toBe(true);
+  expect(app.layout("id:remove-1")!.x).toBe(remove.x);
+});
+
 test("a folder rescan acknowledges only accepted requests and rejects in place", async () => {
   for (const rescan of [true, false]) {
     const app = await open("./management-dialogs.tsx", {
