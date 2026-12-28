@@ -523,7 +523,7 @@ pub fn restore_from_recycle_bin(
                     continue;
                 }
             }
-            let wide_name = to_wide_path(&item.name);
+            let wide_name = crate::win32::to_wide_literal(&item.name);
             let dst_dir = match shell_item_from_path(&item.original_dir) {
                 Ok(item) => item,
                 Err(err) => {
@@ -931,15 +931,6 @@ fn rename_conflicts(code: windows::core::HRESULT) -> bool {
     const ERROR_ALREADY_EXISTS: i32 = 0x8007_00B7u32 as i32;
     matches!(code.0, RENAMEFILE_EXISTS | ERROR_ALREADY_EXISTS)
         || matches!(code.0 as u32, 0x8027_0029..=0x8027_002C)
-}
-
-#[cfg(windows)]
-fn to_wide_path(path: &str) -> Vec<u16> {
-    let mut p = path.to_string();
-    if p.len() >= 260 && !p.starts_with(r"\\?\") {
-        p = format!(r"\\?\{p}");
-    }
-    crate::win32::to_wide_literal(&p)
 }
 
 fn same_file(first: &std::path::Path, second: &std::path::Path) -> bool {
