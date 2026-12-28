@@ -17,7 +17,7 @@
 ./scripts/xtask.ps1 ci-release --smoke
 ```
 
-将匹配的 [NSH CLI](frontend.md) 加入 `PATH`。[打包入口](../../xtask/src/package.rs) 默认输出到 `dist/`，失败时保留上次成功的产物。`CAIRN_MSI_COMPRESSION` 可指定压缩级别。
+将匹配 [`scripts/nsh-version.ps1`](../../scripts/nsh-version.ps1) 的 NSH CLI 加入 `PATH`。[打包入口](../../xtask/src/package.rs) 默认输出到 `dist/`，失败时保留上次成功的产物。`CAIRN_MSI_COMPRESSION` 可指定压缩级别。
 
 ## 2. 安装模式与更新
 
