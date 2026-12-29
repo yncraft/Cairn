@@ -65,8 +65,9 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $warm = Get-Plan @('desktop/src/results-table.tsx')
             if ($warm.cache -cne 'warm') { throw 'Source changes must keep the warm budget' }
             $jobs = Get-Jobs $warm
-            if ($jobs.Count -ne 3 -or ($jobs.stage -join ',') -cne 'headless,headless,windows') { throw 'Warm UI matrix mismatch' }
-            if (($jobs | Where-Object shard).shard.Count -ne 2 -or (($jobs | Where-Object shard).shard -join ',') -cne '1/2,2/2') { throw 'Warm UI shards mismatch' }
+            $stages = 'headless,headless,windows,windows,windows'
+            if (($jobs.stage -join ',') -cne $stages) { throw 'Warm UI matrix mismatch' }
+            if (($jobs.shard -join ',') -cne '1/2,2/2,1/3,2/3,3/3') { throw 'Warm UI shards mismatch' }
             if (@($jobs | Where-Object lineage -ne 'dev-ui').Count) { throw 'Warm UI lineage mismatch' }
             if (@($jobs | Where-Object publish -ne 'false').Count) { throw 'PR shards must not publish caches' }
             $cold = Get-Plan @('README.md', 'Cargo.lock')
@@ -77,14 +78,14 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $env:GITHUB_BASE_REF = 'main'
             foreach ($scope in 'refs/pull/1/merge', 'refs/heads/main') {
                 $cached = Get-Plan @('Cargo.lock') @($scope)
-                if (((Get-Jobs $cached).stage -join ',') -cne 'headless,headless,windows') { throw 'Cached UI must use the warm shards' }
+                if (((Get-Jobs $cached).stage -join ',') -cne $stages) { throw 'Cached UI must use the warm shards' }
             }
             $foreign = Get-Plan @('Cargo.lock') @('refs/pull/2/merge')
             if ((Get-Jobs $foreign).stage -cne 'ui') { throw 'Foreign host cache changed the UI plan' }
             $uiOnly = Get-Plan @('desktop/tests/a.test.tsx')
             if ($uiOnly.rust -cne 'false') { throw 'UI-only change must skip Rust suites' }
             $uiJobs = Get-Jobs $uiOnly
-            if (($uiJobs.stage -join ',') -cne 'headless,headless,windows,bindings') { throw 'UI-only matrix mismatch' }
+            if (($uiJobs.stage -join ',') -cne "$stages,bindings") { throw 'UI-only matrix mismatch' }
             if (($uiJobs | Where-Object stage -eq 'bindings').lineage -cne 'dev-bytecode') { throw 'Bindings lineage mismatch' }
             if ((& ./changes.ps1 -Warmup 'nsh-ui') -cnotcontains 'lineage=dev-ui') { throw 'UI warmup lineage mismatch' }
             if ((& ./changes.ps1 -Warmup 'nsh-bytecode') -cnotcontains 'lineage=dev-bytecode') { throw 'Bytecode warmup lineage mismatch' }

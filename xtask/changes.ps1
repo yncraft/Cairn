@@ -91,19 +91,19 @@ if ($splitUi -and $cold) {
 }
 $desktopJobs = @(
     if ($splitUi) {
-        foreach ($part in 1, 2) {
-            $headless = $workloads['nsh-ui'].Clone()
-            $headless.stage = 'headless'
-            $headless.name = "Desktop UI / Headless ($part/2)"
-            $headless.shard = "$part/2"
-            $headless.publish = 'false'
-            $headless
+        foreach ($suite in @(
+            @{ stage = 'headless'; name = 'Headless'; parts = 2 }
+            @{ stage = 'windows'; name = 'Win32'; parts = 3 }
+        )) {
+            foreach ($part in 1..$suite.parts) {
+                $job = $workloads['nsh-ui'].Clone()
+                $job.stage = $suite.stage
+                $job.shard = "$part/$($suite.parts)"
+                $job.name = "Desktop UI / $($suite.name) ($($job.shard))"
+                $job.publish = 'false'
+                $job
+            }
         }
-        $windows = $workloads['nsh-ui'].Clone()
-        $windows.stage = 'windows'
-        $windows.name = 'Desktop UI / Win32'
-        $windows.publish = 'false'
-        $windows
     } elseif ($ui) {
         $workloads['nsh-ui']
     }

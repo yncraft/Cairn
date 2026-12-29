@@ -49,9 +49,10 @@ impl DesktopTestArgs {
         }
     }
 
-    pub(crate) fn windows() -> Self {
+    pub(crate) fn windows(shard: Option<Shard>) -> Self {
         Self {
             windows_smoke: true,
+            shard,
             ..Self::default()
         }
     }
@@ -107,6 +108,10 @@ mod windows_runner {
 
     fn relative_runtime(name: &str, suite: Suite) -> u64 {
         match (suite, name) {
+            (Suite::Windows, "navigation.test.tsx") => 59,
+            (Suite::Windows, "results.test.tsx") => 54,
+            (Suite::Windows, "input.test.tsx") => 41,
+            (Suite::Windows, "composition.test.tsx") => 3,
             (Suite::Integration, "tab-strip.test.tsx") => 141,
             (Suite::Integration, "result-navigation.test.tsx") => 130,
             (Suite::Fixture, "about.test.tsx") => 118,
@@ -260,19 +265,20 @@ mod windows_runner {
             } else {
                 headless
             };
-            let remaining = match *windows {
+            let parts = match *windows {
                 WindowsPlan::Parallel(parts) => {
-                    self.run_windows_part(1, parts)?;
-                    parts - 1
+                    self.run_windows_part(parts, parts)?;
+                    parts
                 }
                 WindowsPlan::Assigned(ref files) => {
                     files.iter().try_for_each(|file| self.run_test(file))?;
-                    0
+                    return run_parallel(pending.len(), |index| self.run_test(&pending[index]));
                 }
             };
+            let remaining = parts - 1;
             run_parallel(remaining + pending.len(), |index| {
                 if index < remaining {
-                    self.run_windows_part(index + 2, remaining + 1)
+                    self.run_windows_part(index + 1, parts)
                 } else {
                     self.run_test(&pending[index - remaining])
                 }
