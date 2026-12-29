@@ -68,7 +68,7 @@ mount(() => {
   host.on<number>("rowCount", count => showRows(rows.slice(0, count)));
   if (host.params.recovery || host.params.degraded) tab.reload();
   const files = recordFileCommands();
-  const trash = createRecycleSelection(toasts, {
+  const trash = createRecycleSelection(toasts, () => [tab], {
     async trashTargets(items) {
       if (host.params.hold) await new Promise<void>(resolve => host.on("ready", () => resolve()));
       if (host.params.reject === "prepare") throw new Error("Access denied");

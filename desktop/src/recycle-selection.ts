@@ -18,7 +18,7 @@ type State =
   | { kind: "undoable"; batch: RecycleTarget[] }
   | { kind: "submitting" };
 
-export function createRecycleSelection(toasts: DeferredToastSink, shell: Pick<typeof Shell, "trashTargets" | "trash"> = Shell) {
+export function createRecycleSelection(toasts: DeferredToastSink, tabs: () => readonly SearchTab[], shell: Pick<typeof Shell, "trashTargets" | "trash"> = Shell) {
   const active = signal<State | undefined>();
 
   async function start({ targets, tab, title, label, language }: Request) {
@@ -48,6 +48,7 @@ export function createRecycleSelection(toasts: DeferredToastSink, shell: Pick<ty
       } finally {
         // Explorer may already have moved part of a cancelled or failed batch.
         selection.reconcile();
+        for (const open of tabs()) if (open.isBin()) open.reload();
         active.set(undefined);
       }
     };

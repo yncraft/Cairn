@@ -54,7 +54,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
   const tabs = signal([first]);
   const active = signal(first);
   const toasts = createToasts(() => suspended() || !visible());
-  const trash = createRecycleSelection(toasts);
+  const trash = createRecycleSelection(toasts, tabs);
   const brandMenu = signal(launch.settings);
   const index = new IndexClient();
   const indexSettings = createIndexSettings(index, brandMenu, label,

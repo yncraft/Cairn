@@ -6,6 +6,7 @@ import type { ToastMessage } from "../../components/ui/toast";
 import { SearchRows, type ResultRows } from "../../src/search-rows";
 import { ResultColumns } from "../../src/result-columns";
 import { SearchTab } from "../../src/search-tab";
+import { createRecycleSelection } from "../../src/recycle-selection";
 import { resultCommands, resultMenu, revealTargets } from "../../src/result-menu";
 import type { Confirmation } from "../../components/panel";
 import { highlightSegments } from "../../src/highlights";
@@ -199,6 +200,51 @@ test("result commands refuse to run while the table is blocked", async () => {
   commands.remove!();
   await Promise.resolve();
   expect(confirmations).toEqual([]);
+});
+
+test("a completed move refreshes every open bin, including a tab navigated during undo", async () => {
+  const tab = fictionalTab(fakeRows(1, new Set([0])));
+  const bin = fictionalTab(fakeRows(0, new Set()));
+  const other = fictionalTab(fakeRows(0, new Set()));
+  const showBin = (view: SearchTab) => view.location.set({ category: "bin", text: "", source: null });
+  showBin(bin);
+  const refreshed: SearchTab[] = [];
+  const tabs = [tab, bin, other];
+  for (const view of tabs) view.reload = () => { refreshed.push(view); };
+  let expire: (() => void) | undefined;
+  const trash = createRecycleSelection({
+    ...actions.toasts, cancel() {},
+    show(message) {
+      if (message.action && "onTimeout" in message.action) expire = message.action.onTimeout;
+    },
+  }, () => tabs, {
+    async trashTargets(items) { return items.map(item => ({ path: item.path, identity: "fixture" })); },
+    async trash() { return true; },
+  });
+  const row: SearchRow = { ...fictionalRow(0), indexedIdentity: { kind: "folder", identity: "fixture" } };
+  await trash.start({ targets: { source: tab.rows()!, indices: [0], target: row, rows: [row] },
+    tab, title: "Move", label: key => key, language: "en-US" });
+  showBin(tab);
+  expect(refreshed.length).toBe(0);
+  await expire!();
+  expect(refreshed.map(view => tabs.indexOf(view))).toEqual([0, 1]);
+});
+
+test("a pending move blocks permanent deletion and emptying in an open Recycle Bin menu", () => {
+  const tab = fictionalTab(fakeRows(1, new Set([0])));
+  const row = fictionalRow(0, true);
+  const targets = { source: tab.rows()!, indices: [0], target: row, rows: [row] };
+  let busy = true;
+  const context = { ...actions, trash: { ...actions.trash, busy: () => busy } };
+  const commands = resultCommands(targets, tab, key => key, context);
+  const menu = resultMenu(targets, tab, key => key, context);
+  const destructive = menu.filter(item => "destructive" in item && item.destructive);
+  expect(destructive.length).toBe(2);
+  expect(commands.remove).toBeUndefined();
+  expect(commands.restore).toBeDefined();
+  for (const item of destructive) expect(item).toMatchObject({ disabled: true, disabledReason: "trash_busy" });
+  busy = false;
+  for (const item of destructive) expect(item).toMatchObject({ disabled: false, disabledReason: undefined });
 });
 
 test("rename operates on the sole selected row even when another row has focus", async () => {
