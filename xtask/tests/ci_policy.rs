@@ -19,18 +19,18 @@ fn only_the_workload_uses_remote_store_capacity() {
         .env_remove("FORGE_POWER")
         .args(["-NoProfile", "-Command", r#"
             $ErrorActionPreference = 'Stop'
-            $bootstrap = & ./forge-process.ps1 -Bootstrap forge
+            $bootstrap = & ./forge-process.ps1 -Bootstrap forge -TargetDir tools
             if (@($bootstrap.Environment.Keys) -like 'FORGE_STORE_S3_*') { throw 'Remote bootstrap' }
-            $task = & ./forge-process.ps1 -Task CairnXtask
+            $task = & ./forge-process.ps1 -Task CairnXtask -TargetDir native
             if ($bootstrap.Environment.FORGE_STORE -ne 'tools') { throw 'Bootstrap lost its store' }
             if ($task.Environment.FORGE_STORE -ne 'native') { throw 'Host build could evict bootstrap units' }
             if ($task.Environment.FORGE_STORE_S3_READ_ONLY -ne 'true') { throw 'Read policy lost' }
             if ([int]$task.Environment.FORGE_JOBS -le 4) { throw 'No room for blocking transfers' }
             $env:CARGO_BUILD_JOBS = '2'
-            $limited = & ./forge-process.ps1 -Task CairnXtask
+            $limited = & ./forge-process.ps1 -Task CairnXtask -TargetDir native
             if ($limited.Environment.FORGE_JOBS) { throw 'Replaced caller job limit' }
             Remove-Item Env:CARGO_BUILD_JOBS, Env:FORGE_STORE_S3_BUCKET, Env:CAIRN_RESTORED_UI_STORE
-            $local = & ./forge-process.ps1 -Task CairnXtask
+            $local = & ./forge-process.ps1 -Task CairnXtask -TargetDir native
             if ($local.Environment.FORGE_STORE -ne 'tools') { throw 'Changed the shared local store' }
             if ($local.Environment.FORGE_JOBS) { throw 'Changed local scheduling' }
         "#])
@@ -108,7 +108,7 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $env:GITHUB_REF = 'refs/pull/1/merge'
             $env:GITHUB_EVENT_NAME = 'pull_request'
             $env:CAIRN_REFERENCE_RUN = 'false'
-            foreach ($path in 'Cargo.toml', 'crates/cairn-core/Cargo.toml', 'crates/cairn-native/src/lib.rs', 'desktop/ext/nsh-icon/src/lib.rs', 'desktop/locales/en-US.ftl', 'assets/illustrations/catalog-dark.svg', 'assets/fonts/NotoSerifSC-Regular.ttf', 'Cargo.lock', 'xtask/nsh.lock', 'desktop/nsh.lock', 'desktop/nsh.json', 'rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml', 'xtask/src/nsh_hosts.rs') {
+            foreach ($path in 'Cargo.toml', 'crates/cairn-core/Cargo.toml', 'crates/cairn-native/src/lib.rs', 'desktop/ext/nsh-icon/src/lib.rs', 'desktop/locales/en-US.ftl', 'assets/illustrations/catalog-dark.svg', 'assets/fonts/NotoSerifSC-Regular.ttf', 'Cargo.lock', 'xtask/nsh.lock', 'desktop/nsh.lock', 'desktop/nsh.json', 'rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml', 'xtask/src/nsh_hosts.rs', 'xtask/forge-process.ps1') {
                 if ((Get-Plan @('README.md', $path)).cache -cne 'cold') { throw "$path must use the cold budget" }
             }
             $env:CAIRN_COLD_RUN = 'true'

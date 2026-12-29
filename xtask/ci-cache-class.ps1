@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 $nativeFiles = 'rust-toolchain.toml','forge-toolchain.toml','.cargo/config.toml','desktop/.cargo/config.toml',
-    'Cargo.toml','Cargo.lock','xtask/nsh.lock','xtask/src/nsh_hosts.rs','desktop/nsh.lock'
+    'Cargo.toml','Cargo.lock','xtask/nsh.lock','xtask/src/nsh_hosts.rs','xtask/forge-process.ps1','desktop/nsh.lock'
 $nativeTrees = 'crates','desktop/ext'
 $nativeResources = 'desktop/locales/*.ftl','assets/fonts/*.ttf','assets/fonts/*.otf','assets/icons/*.svg','assets/illustrations/*.svg'
 
