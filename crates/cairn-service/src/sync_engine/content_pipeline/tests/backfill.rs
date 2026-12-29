@@ -795,15 +795,8 @@ fn the_backfill_marker_keeps_the_configuration_the_backfill_ran_with() {
     let config = backfill_config();
     let engine =
         MultiVolumeEngine::with_index_dir_drives_and_config(index.path(), vec![], config.clone());
-    let writer = ContentWriter::open_or_create(engine.content_dir()).expect("content index");
-    writer
-        .index_document_deferred(2, 101, 7, 1, r"C:\docs\note.txt", "resumable needle")
-        .expect("index document");
-    writer.commit().expect("commit content index");
-    writer.wait_for_merges().expect("finish content index");
-    engine.reopen_content_index_ready();
-    assert!(engine.content_index_status().state.is_ready());
-
+    std::fs::create_dir_all(engine.content_dir()).expect("content directory");
+    engine.content_pipeline.set_ready(1, 0);
     let snapshot = engine.get_config();
     let mut changed = snapshot.clone();
     changed.content_index_extensions = vec!["md".to_string()];
@@ -1347,7 +1340,7 @@ fn worker_port_full_backfill_retries_transient_failure() {
                 let writer =
                     ContentWriter::open_or_create(self.engine.content_dir()).expect("content dir");
                 if clear {
-                    writer.clear().expect("clear");
+                    writer.clear_deferred().expect("clear");
                 }
                 for task in tasks {
                     writer

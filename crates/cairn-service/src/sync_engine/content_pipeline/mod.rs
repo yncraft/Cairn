@@ -272,7 +272,7 @@ impl ContentPipeline {
         };
     }
 
-    pub(super) fn folder_document_seed_due(&self, force: bool) -> bool {
+    pub(super) fn folder_document_seed_due(&self, force: bool, now: Instant) -> bool {
         let state = self.folder_documents.lock().unwrap();
         match &state.sync {
             SeedSync::Clean { .. } => false,
@@ -287,15 +287,15 @@ impl ContentPipeline {
                 if force {
                     return true;
                 }
-                if last_attempt
-                    .is_some_and(|attempt| attempt.elapsed() < FOLDER_DOCUMENT_SEED_MIN_INTERVAL)
-                {
+                if last_attempt.is_some_and(|attempt| {
+                    now.duration_since(attempt) < FOLDER_DOCUMENT_SEED_MIN_INTERVAL
+                }) {
                     return false;
                 }
                 match last_written {
                     None => true,
                     Some(written) => {
-                        written.elapsed() >= FOLDER_DOCUMENT_SEED_MIN_INTERVAL
+                        now.duration_since(*written) >= FOLDER_DOCUMENT_SEED_MIN_INTERVAL
                             || *changes >= FOLDER_DOCUMENT_SEED_CHANGE_THRESHOLD
                     }
                 }

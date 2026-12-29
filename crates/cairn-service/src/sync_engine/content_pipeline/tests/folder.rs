@@ -45,7 +45,7 @@ impl WorkerProcessPort for RecordingWorkerPort {
             .push((tasks.to_vec(), deletions.to_vec(), clear));
         let writer = ContentWriter::open_or_create(&self.content_dir).expect("content dir");
         if clear {
-            writer.clear().expect("clear");
+            writer.clear_deferred().expect("clear");
         }
         writer
             .delete_documents_deferred(deletions)
@@ -672,7 +672,10 @@ fn folder_document_seed_bytes(svc: &std::path::Path) -> Vec<u8> {
 }
 
 fn seed_contains_frn(bytes: &[u8], frn: u64) -> bool {
-    bytes.windows(8).any(|window| window == frn.to_le_bytes())
+    status::decode_folder_document_seed(bytes)
+        .expect("valid seed")
+        .iter()
+        .any(|(_, ids)| ids.contains(&frn))
 }
 
 #[test]
@@ -749,35 +752,46 @@ fn a_single_empty_folder_source_resumes_when_volumes_carry_documents() {
     );
 }
 
+fn folder_changes(source: SourceId) -> Vec<ContentIndexTask> {
+    (1..=1024)
+        .map(|n| ContentIndexTask {
+            folder_identity: None,
+            volume_id: u64::from(source.0),
+            frn: 610_000_000 + n,
+            size: 1,
+            modified_ts: 1,
+            path: format!("synthetic-{n}.txt"),
+        })
+        .collect()
+}
+
+fn seed_identities() -> Vec<(String, u32)> {
+    vec![(r"C:\docs".to_owned(), 1000)]
+}
+
+fn ready_folder_pipeline(dir: &std::path::Path) -> ContentPipeline {
+    let pipeline = ContentPipeline::new(dir, true);
+    pipeline.set_ready(1, 0);
+    pipeline.write_backfill_marker(&content_cfg(), seed_identities());
+    assert!(pipeline.backfill_marker_path().is_file());
+    pipeline
+}
+
+fn block_seed_write(dir: &std::path::Path) {
+    let path = dir.join(FOLDER_DOCUMENT_SEED);
+    std::fs::remove_file(&path).expect("remove seed file");
+    std::fs::create_dir(path).expect("seed path becomes a directory");
+}
+
 #[test]
 fn a_failed_folder_document_seed_write_suppresses_the_backfill_marker() {
-    let temp = tempfile::tempdir().expect("temp");
-    let svc = temp.path().join("svc");
-    let root = temp.path().join("workspace");
-    std::fs::create_dir_all(&root).expect("dirs");
-    std::fs::write(root.join("note.txt"), "marker needle").expect("note");
+    let dir = tempfile::tempdir().expect("temp");
+    let pipeline = ready_folder_pipeline(dir.path());
+    block_seed_write(dir.path());
+    pipeline.write_backfill_marker(&content_cfg(), seed_identities());
 
-    let engine = folder_engine(&svc, content_cfg());
-    insert_folder(&engine, &root, 1000);
-    let port = RecordingWorkerPort::new(svc.join("content"));
-    backfill_with(&engine, &port);
-    assert!(engine.backfill_marker_path().exists());
-
-    let seed_path = svc.join("content").join("folder-documents.bin");
-    std::fs::remove_file(&seed_path).expect("remove seed file");
-    std::fs::create_dir(&seed_path).expect("seed path becomes a directory");
-    std::fs::remove_file(engine.backfill_marker_path()).expect("remove marker");
-
-    engine.write_backfill_marker(&engine.get_config(), engine.folder_source_identities());
-
-    assert!(
-        !engine.backfill_marker_path().exists(),
-        "no marker may be written on top of a stale or missing seed"
-    );
-    assert!(
-        seed_path.is_dir(),
-        "the failed seed write leaves no seed file"
-    );
+    assert!(!pipeline.backfill_marker_path().exists());
+    assert!(dir.path().join(FOLDER_DOCUMENT_SEED).is_dir());
 }
 
 #[test]
@@ -787,192 +801,63 @@ fn incremental_folder_batches_flush_the_document_seed_at_the_change_threshold() 
     let root = temp.path().join("workspace");
     std::fs::create_dir_all(&root).expect("dirs");
     std::fs::write(root.join("note.txt"), "seed needle").expect("note");
-
     let engine = folder_engine(&svc, content_cfg());
     let sid = insert_folder(&engine, &root, 1000);
     let port = RecordingWorkerPort::new(svc.join("content"));
     backfill_with(&engine, &port);
 
-    let seed_before = folder_document_seed_bytes(&svc);
-    let below_threshold_frn = 610_000_001u64;
-    engine.run_incremental_with(
-        &[ContentIndexTask {
-            folder_identity: None,
-            volume_id: u64::from(sid.0),
-            frn: below_threshold_frn,
-            size: 1,
-            modified_ts: 1,
-            path: "synthetic-below.txt".to_string(),
-        }],
-        &[],
-        |tasks, deletions, clear| port.run_batch(tasks, deletions, clear),
-    );
-    assert_eq!(
-        folder_document_seed_bytes(&svc),
-        seed_before,
-        "one folder change below every threshold leaves the seed untouched"
-    );
-
-    let threshold_frn = 610_001_024u64;
-    let tasks: Vec<ContentIndexTask> = (0..1023)
-        .map(|offset| ContentIndexTask {
-            folder_identity: None,
-            volume_id: u64::from(sid.0),
-            frn: below_threshold_frn + 1 + offset,
-            size: 1,
-            modified_ts: 1,
-            path: format!("synthetic-{offset}.txt"),
+    let before = folder_document_seed_bytes(&svc);
+    let changes = folder_changes(sid);
+    let (below, last) = changes.split_at(1023);
+    let apply = |batch| {
+        engine.run_incremental_with(batch, &[], |tasks, deletions, clear| {
+            port.run_batch(tasks, deletions, clear)
         })
-        .collect();
-    assert_eq!(tasks.last().expect("tasks").frn, threshold_frn);
-    {
-        let mut state = engine.content_pipeline.folder_documents.lock().unwrap();
-        let past = std::time::Instant::now() - std::time::Duration::from_secs(121);
-        if let crate::sync_engine::content_pipeline::SeedSync::Dirty {
-            last_attempt,
-            last_written,
-            ..
-        } = &mut state.sync
-        {
-            *last_attempt = Some(past);
-            *last_written = Some(past);
-        }
-    }
-    engine.run_incremental_with(&tasks, &[], |tasks, deletions, clear| {
-        port.run_batch(tasks, deletions, clear)
-    });
+    };
+    apply(below);
+    assert_eq!(folder_document_seed_bytes(&svc), before);
+    apply(last);
 
-    let seed_after = folder_document_seed_bytes(&svc);
-    assert_ne!(seed_after, seed_before);
+    let groups = status::decode_folder_document_seed(&folder_document_seed_bytes(&svc)).unwrap();
+    let (_, ids) = groups.iter().find(|(source, _)| *source == sid.0).unwrap();
     assert!(
-        seed_contains_frn(&seed_after, threshold_frn),
-        "reaching the change threshold persists the accumulated registry"
+        changes
+            .iter()
+            .all(|task| ids.binary_search(&task.frn).is_ok())
     );
-    assert!(seed_contains_frn(&seed_after, below_threshold_frn));
 }
 
 #[test]
 fn an_uncovered_seed_flush_leaves_the_seed_due_without_cooldown() {
-    let temp = tempfile::tempdir().expect("temp");
-    let svc = temp.path().join("svc");
-    let root = temp.path().join("workspace");
-    std::fs::create_dir_all(&root).expect("dirs");
-    std::fs::write(root.join("note.txt"), "attempt needle").expect("note");
+    let dir = tempfile::tempdir().expect("temp");
+    let before_write = Instant::now();
+    let pipeline = ready_folder_pipeline(dir.path());
+    let changes = folder_changes(SourceId(1000));
+    pipeline.note_folder_documents(&changes[..1], &[]);
+    assert!(!pipeline.folder_document_seed_due(false, before_write + Duration::from_secs(59)));
+    assert!(pipeline.folder_document_seed_due(false, Instant::now() + Duration::from_secs(60)));
 
-    let engine = folder_engine(&svc, content_cfg());
-    let sid = insert_folder(&engine, &root, 1000);
-    let port = RecordingWorkerPort::new(svc.join("content"));
-    backfill_with(&engine, &port);
-
-    let pending_frn = 640_000_001u64;
-    engine.run_incremental_with(
-        &[ContentIndexTask {
-            folder_identity: None,
-            volume_id: u64::from(sid.0),
-            frn: pending_frn,
-            size: 1,
-            modified_ts: 1,
-            path: "synthetic-attempt.txt".to_string(),
-        }],
-        &[],
-        |tasks, deletions, clear| port.run_batch(tasks, deletions, clear),
-    );
-    {
-        let mut state = engine.content_pipeline.folder_documents.lock().unwrap();
-        let past = std::time::Instant::now() - std::time::Duration::from_secs(121);
-        if let crate::sync_engine::content_pipeline::SeedSync::Dirty {
-            last_attempt,
-            last_written,
-            ..
-        } = &mut state.sync
-        {
-            *last_attempt = None;
-            *last_written = Some(past);
-        }
-    }
-    assert!(engine.content_pipeline.folder_document_seed_due(false));
-    assert!(
-        !engine
-            .content_pipeline
-            .flush_folder_document_seed(true, Vec::new)
-    );
-    assert!(
-        engine.content_pipeline.folder_document_seed_due(false),
-        "a coverage failure is not a write attempt and must not start the cooldown"
-    );
-    assert!(
-        engine
-            .content_pipeline
-            .flush_folder_document_seed(true, || engine.folder_source_identities())
-    );
-    assert!(seed_contains_frn(
-        &folder_document_seed_bytes(&svc),
-        pending_frn
-    ));
+    pipeline.note_folder_documents(&changes[1..], &[]);
+    assert!(pipeline.folder_document_seed_due(false, Instant::now()));
+    assert!(!pipeline.flush_folder_document_seed(true, Vec::new));
+    assert!(pipeline.flush_folder_document_seed(false, seed_identities));
+    let seed = std::fs::read(dir.path().join(FOLDER_DOCUMENT_SEED)).unwrap();
+    assert!(seed_contains_frn(&seed, changes[0].frn));
 }
+
 #[test]
 fn a_failed_seed_write_starts_the_cooldown_from_the_failure() {
-    let temp = tempfile::tempdir().expect("temp");
-    let svc = temp.path().join("svc");
-    let root = temp.path().join("workspace");
-    std::fs::create_dir_all(&root).expect("dirs");
-    std::fs::write(root.join("note.txt"), "failure needle").expect("note");
-
-    let engine = folder_engine(&svc, content_cfg());
-    let sid = insert_folder(&engine, &root, 1000);
-    let port = RecordingWorkerPort::new(svc.join("content"));
-    backfill_with(&engine, &port);
-
-    let pending_frn = 650_000_001u64;
-    engine.run_incremental_with(
-        &[ContentIndexTask {
-            folder_identity: None,
-            volume_id: u64::from(sid.0),
-            frn: pending_frn,
-            size: 1,
-            modified_ts: 1,
-            path: "synthetic-failure.txt".to_string(),
-        }],
-        &[],
-        |tasks, deletions, clear| port.run_batch(tasks, deletions, clear),
-    );
-    {
-        let mut state = engine.content_pipeline.folder_documents.lock().unwrap();
-        let past = std::time::Instant::now() - std::time::Duration::from_secs(121);
-        if let crate::sync_engine::content_pipeline::SeedSync::Dirty {
-            last_attempt,
-            last_written,
-            ..
-        } = &mut state.sync
-        {
-            *last_attempt = None;
-            *last_written = Some(past);
-        }
-    }
-    assert!(engine.content_pipeline.folder_document_seed_due(false));
-    let seed_path = svc.join("content").join("folder-documents.bin");
-    std::fs::remove_file(&seed_path).expect("remove seed file");
-    std::fs::create_dir(&seed_path).expect("seed path becomes a directory");
-    assert!(
-        !engine
-            .content_pipeline
-            .flush_folder_document_seed(true, || engine.folder_source_identities(),)
-    );
-    assert!(
-        !engine.content_pipeline.folder_document_seed_due(false),
-        "a failed write must start the cooldown from the failure"
-    );
-    {
-        let mut state = engine.content_pipeline.folder_documents.lock().unwrap();
-        let past = std::time::Instant::now() - std::time::Duration::from_secs(121);
-        if let crate::sync_engine::content_pipeline::SeedSync::Dirty { last_attempt, .. } =
-            &mut state.sync
-        {
-            *last_attempt = Some(past);
-        }
-    }
-    assert!(engine.content_pipeline.folder_document_seed_due(false));
+    let dir = tempfile::tempdir().expect("temp");
+    let pipeline = ready_folder_pipeline(dir.path());
+    pipeline.note_folder_documents(&folder_changes(SourceId(1000)), &[]);
+    assert!(pipeline.folder_document_seed_due(false, Instant::now()));
+    block_seed_write(dir.path());
+    let before_failure = Instant::now();
+    assert!(!pipeline.flush_folder_document_seed(true, seed_identities));
+    assert!(!pipeline.folder_document_seed_due(false, before_failure + Duration::from_secs(59)));
+    assert!(pipeline.folder_document_seed_due(false, Instant::now() + Duration::from_secs(60)));
 }
+
 #[test]
 fn stopping_the_content_worker_flushes_the_pending_folder_document_seed() {
     let temp = tempfile::tempdir().expect("temp");
