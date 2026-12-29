@@ -74,7 +74,7 @@ mod windows_runner {
     use super::synthetic_pipe::SyntheticPipe;
     use rayon::prelude::*;
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::thread;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,9 +93,9 @@ mod windows_runner {
 
     pub(super) fn run(args: DesktopTestArgs, workspace: &Path) -> Result<(), String> {
         let desktop = workspace.join("desktop");
-        crate::nsh_hosts::prepare(workspace, "rust")?;
         let tests = desktop.join("tests");
         let runner = NshRunner {
+            host: crate::nsh_hosts::Host::tests(workspace)?,
             nsh: args.nsh.as_deref().unwrap_or(Path::new("nsh")),
             desktop: &desktop,
             filter: args.filter.as_deref(),
@@ -173,6 +173,7 @@ mod windows_runner {
     }
 
     struct NshRunner<'a> {
+        host: crate::nsh_hosts::Host,
         nsh: &'a Path,
         desktop: &'a Path,
         filter: Option<&'a str>,
@@ -212,9 +213,8 @@ mod windows_runner {
         }
 
         fn run_window(&self, file: &TestFile) -> Result<(), String> {
-            let mut command = Command::new(std::env::current_exe().map_err(|err| err.to_string())?);
+            let mut command = self.host.window_test()?;
             command
-                .args(["test-desktop", "--window-file"])
                 .arg(file.path.file_name().expect("collected file has a name"))
                 .arg("--nsh")
                 .arg(self.nsh);
@@ -232,7 +232,7 @@ mod windows_runner {
                 Suite::Model | Suite::Fixture => None,
                 Suite::Integration | Suite::Windows => Some(SyntheticPipe::start()?),
             };
-            let mut command = Command::new(self.nsh);
+            let mut command = self.host.command(self.nsh)?;
             command
                 .current_dir(self.desktop)
                 .arg("test")
@@ -240,7 +240,6 @@ mod windows_runner {
                 .stdin(Stdio::null())
                 .stdout(Stdio::inherit())
                 .stderr(Stdio::inherit());
-            crate::nsh_hosts::configure_tests(&mut command)?;
             if matches!(test.suite, Suite::Windows) {
                 command.args(["--target", "windows", "--headless"]);
             } else if tests.len() > 1 {

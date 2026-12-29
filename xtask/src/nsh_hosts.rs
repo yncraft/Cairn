@@ -2,12 +2,13 @@
 // Copyright (c) 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Command;
 
 const REQUEST: &str = "CAIRN_NSH_CARGO";
 
-pub(crate) fn prepare(root: &Path, project: &str) -> Result<(), String> {
+fn pin_lock(root: &Path, project: &str) -> Result<(), String> {
     let workspace = root.join("desktop/.nsh").join(project);
     let lock = workspace.join("Cargo.lock");
     let source = root.join("xtask/nsh.lock");
@@ -19,33 +20,73 @@ pub(crate) fn prepare(root: &Path, project: &str) -> Result<(), String> {
     std::fs::write(&lock, pinned).map_err(|e| format!("pin {}: {e}", lock.display()))
 }
 
-#[cfg(feature = "desktop-tests")]
-pub(crate) fn configure_tests(command: &mut Command) -> Result<(), String> {
-    route(command, std::ffi::OsStr::new("test"))
+const INPUT: &str = "CAIRN_NSH_HOST_INPUT";
+const CARGO_INPUT: &str = "CARGO_CAIRN_HOST_INPUT";
+
+pub(crate) struct Host {
+    input: OsString,
+    role: OsString,
 }
 
-fn route(command: &mut Command, role: &std::ffi::OsStr) -> Result<(), String> {
-    command
-        .env("CARGO", std::env::current_exe().map_err(|e| e.to_string())?)
-        .env(REQUEST, role)
-        .env_remove("CARGO_TARGET_DIR");
-    Ok(())
-}
+impl Host {
+    fn prepare(root: &Path, project: &str, role: OsString) -> Result<Self, String> {
+        pin_lock(root, project)?;
+        let input = match std::env::var_os(INPUT) {
+            Some(inherited) => inherited,
+            None => {
+                let output = Command::new("pwsh")
+                    .args(["-NoProfile", "-File"])
+                    .arg(root.join("xtask/native-input.ps1"))
+                    .output()
+                    .map_err(|e| format!("read NSH inputs: {e}"))?;
+                if !output.status.success() {
+                    return Err(String::from_utf8_lossy(&output.stderr).into_owned());
+                }
+                String::from_utf8_lossy(&output.stdout).trim().into()
+            }
+        };
+        Ok(Self { input, role })
+    }
 
-pub(crate) fn describe_command(workspace: &Path) -> Result<Command, String> {
-    prepare(workspace, "rust-describe")?;
-    let mut command = Command::new("nsh");
-    let targets = xtask::target_dir(workspace).join("bindings");
-    route(&mut command, targets.as_os_str())?;
-    command
-        .env_remove("RUSTC_WRAPPER")
-        .env_remove("RUSTC_WORKSPACE_WRAPPER");
-    Ok(command)
+    #[cfg(feature = "desktop-tests")]
+    pub(crate) fn tests(root: &Path) -> Result<Self, String> {
+        Self::prepare(root, "rust", "test".into())
+    }
+
+    pub(crate) fn bindings(root: &Path) -> Result<Self, String> {
+        let targets = xtask::target_dir(root).join("bindings");
+        Self::prepare(root, "rust-describe", targets.into_os_string())
+    }
+
+    pub(crate) fn command(&self, cli: impl AsRef<OsStr>) -> Result<Command, String> {
+        let mut command = Command::new(cli);
+        command
+            .env("CARGO", std::env::current_exe().map_err(|e| e.to_string())?)
+            .env(CARGO_INPUT, &self.input)
+            .env(REQUEST, &self.role)
+            .env_remove("CARGO_TARGET_DIR");
+        if self.role != "test" {
+            command
+                .env_remove("RUSTC_WRAPPER")
+                .env_remove("RUSTC_WORKSPACE_WRAPPER");
+        }
+        Ok(command)
+    }
+
+    #[cfg(feature = "desktop-tests")]
+    pub(crate) fn window_test(&self) -> Result<Command, String> {
+        let mut command = Command::new(std::env::current_exe().map_err(|e| e.to_string())?);
+        command
+            .env(INPUT, &self.input)
+            .args(["test-desktop", "--window-file"]);
+        Ok(command)
+    }
 }
 
 pub(crate) fn check(workspace: &Path) -> Result<(), String> {
     crate::run(
-        describe_command(workspace)?
+        Host::bindings(workspace)?
+            .command("nsh")?
             .current_dir(workspace.join("desktop"))
             .arg("check"),
     )
@@ -66,7 +107,10 @@ pub(crate) fn run_cargo_request() -> Option<std::process::ExitCode> {
 fn dispatch(role: &std::ffi::OsStr) -> Result<(), String> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let mut forge = Command::new("forge");
-    forge.env_remove(REQUEST).env("CARGO", "forge");
+    forge
+        .env_remove(REQUEST)
+        .env_remove(CARGO_INPUT)
+        .env("CARGO", "forge");
     crate::forge_env::configure_dev(&mut forge)?;
     match args.first().and_then(|arg| arg.to_str()) {
         Some("check") if Path::new(role).is_absolute() => {
@@ -193,7 +237,7 @@ mod tests {
         for lock in ["before", "after"] {
             std::fs::write(root.join("xtask/nsh.lock"), lock).unwrap();
             for project in ["rust", "rust-describe"] {
-                super::prepare(root, project).unwrap();
+                super::pin_lock(root, project).unwrap();
                 let file = root.join("desktop/.nsh").join(project).join("Cargo.lock");
                 assert_eq!(std::fs::read_to_string(file).unwrap(), lock);
             }

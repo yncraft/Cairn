@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 param([string[]]$Paths, [string]$Warmup, [string[]]$UiHostRefs)
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
 
 $workloads = @{
     'engine-tests' = @{ stage = 'engine'; name = 'Engine & Tooling'; lineage = 'dev-engine' }
@@ -23,7 +22,6 @@ if ($Warmup) {
 }
 
 $cold = $env:CAIRN_COLD_RUN -eq 'true'
-$diffFailed = $false
 $event = $env:GITHUB_EVENT_NAME
 $push = $event -eq 'push'
 if (!$PSBoundParameters.ContainsKey('Paths') -and (($push -and $env:CAIRN_PUSH_BASE) -or $event -in 'pull_request','merge_group')) {
@@ -37,15 +35,14 @@ if (!$PSBoundParameters.ContainsKey('Paths') -and (($push -and $env:CAIRN_PUSH_B
     if ($git.ExitCode) {
         if ($event -ne 'merge_group') { throw "Cannot classify $event changes" }
         $Paths = @()
-        $diffFailed = $true
     } else {
         $Paths = $files.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
     }
 }
 
 $coordinate = $push -and ('CHANGELOG.md' -cin $Paths -or 'desktop/nsh.json' -cin $Paths)
-$native = @($Paths | Where-Object { Test-CacheInputPath $_ }).Count -gt 0
-$cold = $cold -or $diffFailed -or $native -or ($push -and !$Paths.Count)
+. (Join-Path $PSScriptRoot 'native-sources.ps1')
+$native = @($Paths | Where-Object { Test-NativeInput $_ }).Count -gt 0
 
 $work = [Collections.Generic.HashSet[string]]::new()
 foreach ($path in $Paths) {
@@ -58,7 +55,7 @@ foreach ($path in $Paths) {
     }
 }
 
-$full = !$Paths.Count -or $work.Contains('full') -or ($push -and $native)
+$full = $cold -or !$Paths.Count -or $work.Contains('full') -or ($push -and ($native -or $work.Contains('engine')))
 $rust = $full -or $work.Contains('engine')
 $ui = $full -or $work.Contains('ui')
 $quality = if ($rust) {
@@ -71,7 +68,7 @@ $quality = if ($rust) {
     @{ stage = 'docs'; lineage = 'dev-engine' }
 }
 
-$reference = $env:GITHUB_EVENT_NAME -eq 'pull_request' -or $env:CAIRN_COLD_RUN -eq 'true' -or $env:CAIRN_REFERENCE_RUN -eq 'true'
+$reference = $event -eq 'pull_request' -or $cold -or $env:CAIRN_REFERENCE_RUN -eq 'true'
 $tests = @(
     if ($rust) {
         $workloads['engine-tests'] + @{ inventory = $reference }
@@ -79,7 +76,7 @@ $tests = @(
     }
 )
 
-$splitUi = $ui -and $event -eq 'pull_request' -and $env:CAIRN_COLD_RUN -ne 'true'
+$splitUi = $ui -and $event -eq 'pull_request' -and !$cold
 if ($splitUi) {
     if (!$PSBoundParameters.ContainsKey('Paths')) {
         $key = (& "$PSScriptRoot/native-input.ps1" -Lineage dev-ui | ConvertFrom-Json).key
@@ -87,7 +84,6 @@ if ($splitUi) {
         if ($LASTEXITCODE) { throw 'Cannot read the NSH host cache scopes' }
     }
     $splitUi = $env:GITHUB_REF -cin $UiHostRefs -or "refs/heads/$env:GITHUB_BASE_REF" -cin $UiHostRefs
-    if ($splitUi) { $cold = $false }
 }
 $desktopJobs = @(
     if ($splitUi) {
@@ -109,4 +105,5 @@ $desktopJobs = @(
 "quality=$(ConvertTo-Json -InputObject $quality -Compress)"
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
 "desktop_jobs=$(ConvertTo-Json -InputObject $desktopJobs -Compress)"
-"cache=$(if ($cold) { 'cold' } else { 'warm' })"
+$cache = if ($cold) { 'cold' } elseif ($ui -and $native -and !$splitUi) { 'native' } else { 'warm' }
+"cache=$cache"

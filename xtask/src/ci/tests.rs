@@ -43,9 +43,32 @@ fn only_the_workload_uses_remote_store_capacity() {
 }
 
 #[test]
-fn cache_budget_and_desktop_matrix_follow_the_change_set() {
+fn host_reuse_and_desktop_matrix_follow_the_change_set() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace = fs::read_to_string(root.join("../Cargo.toml"))
+        .unwrap()
+        .parse::<toml::Table>()
+        .unwrap();
+    let lock = fs::read_to_string(root.join("nsh.lock"))
+        .unwrap()
+        .parse::<toml::Table>()
+        .unwrap();
+    let locked = lock["package"].as_array().unwrap();
+    let mut manifests = Vec::new();
+    for (name, dep) in workspace["workspace"]["dependencies"].as_table().unwrap() {
+        if let Some(path) = dep.get("path").and_then(toml::Value::as_str) {
+            assert!(
+                locked
+                    .iter()
+                    .any(|pkg| pkg.get("source").is_none() && pkg["name"].as_str() == Some(name)),
+                "NSH follows {path} from the workspace root even though the host does not depend on it"
+            );
+            manifests.push(format!("{path}/Cargo.toml"));
+        }
+    }
     let output = Command::new("pwsh")
         .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .env("HOST_MANIFESTS", manifests.join(";"))
         .args(["-NoProfile", "-Command", r#"
             $ErrorActionPreference = 'Stop'
             $env:CAIRN_COLD_RUN = 'false'
@@ -63,26 +86,26 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
                 @($plan.desktop_jobs | ConvertFrom-Json)
             }
             $missing = Get-Plan @('desktop/src/results-table.tsx')
-            if ($missing.cache -ne 'warm' -or @(Get-Jobs $missing).Count -ne 1) { throw 'Missing snapshot must not multiply host builds or relax the budget' }
+            if ($missing.cache -ne 'warm' -or @(Get-Jobs $missing).Count -ne 1) { throw 'Missing snapshot must not multiply host builds or change the target' }
             $warm = Get-Plan @('desktop/src/results-table.tsx') @($env:GITHUB_REF)
-            if ($warm.cache -cne 'warm') { throw 'Source changes must keep the warm budget' }
+            if ($warm.cache -cne 'warm') { throw 'Source changes must keep the warm target' }
             $jobs = Get-Jobs $warm
             $stages = 'ui,ui'
             if (($jobs.stage -join ',') -cne $stages) { throw 'Warm UI matrix mismatch' }
             if (($jobs.shard -join ',') -cne '1/2,2/2') { throw 'Warm UI shards mismatch' }
             if (@($jobs | Where-Object lineage -ne 'dev-ui').Count) { throw 'Warm UI lineage mismatch' }
             if (@($jobs | Where-Object publish -ne 'false').Count) { throw 'PR shards must not publish caches' }
-            $cold = Get-Plan @('README.md', 'Cargo.lock')
-            if ($cold.cache -cne 'cold') { throw 'Cargo.lock must use the cold budget' }
-            $coldJobs = Get-Jobs $cold
-            if ($coldJobs.Count -ne 1 -or $coldJobs[0].stage -cne 'ui' -or $coldJobs[0].shard) { throw 'Cold UI must stay one suite' }
-            if ($coldJobs[0].publish -eq 'false') { throw 'Cold main runs must retain cache publication' }
+            $native = Get-Plan @('README.md', 'xtask/nsh.lock')
+            if ($native.cache -cne 'native') { throw 'The host lock changed' }
+            $nativeJobs = Get-Jobs $native
+            if ($nativeJobs.Count -ne 1 -or $nativeJobs[0].stage -cne 'ui' -or $nativeJobs[0].shard) { throw 'Rebuild the host only once' }
+            if ($nativeJobs[0].publish -eq 'false') { throw 'Missing hosts must be eligible for trusted publication' }
             $env:GITHUB_BASE_REF = 'main'
             foreach ($scope in 'refs/pull/1/merge', 'refs/heads/main') {
-                $cached = Get-Plan @('Cargo.lock') @($scope)
-                if ($cached.cache -ne 'warm' -or ((Get-Jobs $cached).stage -join ',') -cne $stages) { throw 'Cached UI must use the warm shards and budget' }
+                $cached = Get-Plan @('xtask/nsh.lock') @($scope)
+                if ($cached.cache -ne 'warm' -or ((Get-Jobs $cached).stage -join ',') -cne $stages) { throw 'Cached UI must use the warm shards and target' }
             }
-            $foreign = Get-Plan @('Cargo.lock') @('refs/pull/2/merge')
+            $foreign = Get-Plan @('xtask/nsh.lock') @('refs/pull/2/merge')
             if ((Get-Jobs $foreign).stage -cne 'ui') { throw 'Foreign host cache changed the UI plan' }
             $uiOnly = Get-Plan @('desktop/tests/a.test.tsx') @($env:GITHUB_REF)
             if ($uiOnly.rust -cne 'false') { throw 'UI-only change must skip Rust suites' }
@@ -108,12 +131,23 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $env:GITHUB_REF = 'refs/pull/1/merge'
             $env:GITHUB_EVENT_NAME = 'pull_request'
             $env:CAIRN_REFERENCE_RUN = 'false'
-            foreach ($path in 'Cargo.toml', 'crates/cairn-core/Cargo.toml', 'crates/cairn-native/src/lib.rs', 'desktop/ext/nsh-icon/src/lib.rs', 'desktop/locales/en-US.ftl', 'assets/illustrations/catalog-dark.svg', 'assets/fonts/NotoSerifSC-Regular.ttf', 'Cargo.lock', 'xtask/nsh.lock', 'desktop/nsh.lock', 'desktop/nsh.json', 'rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml', 'xtask/src/nsh_hosts.rs', 'xtask/forge-process.ps1') {
-                if ((Get-Plan @('README.md', $path)).cache -cne 'cold') { throw "$path must use the cold budget" }
+            $inputs = @(
+                $env:HOST_MANIFESTS -split ';'
+                'Cargo.toml', 'crates/cairn-core/src/lib.rs', 'desktop/ext/cairn-native/src/lib.rs', 'crates/cairn-shared/file_entry.rs'
+                'desktop/ext/nsh-icon/src/lib.rs', 'desktop/locales/en-US.ftl', 'assets/illustrations/catalog-dark.svg', 'assets/fonts/NotoSerifSC-Regular.ttf'
+                'xtask/nsh.lock', 'desktop/nsh.lock', 'desktop/nsh.json', 'rust-toolchain.toml', 'forge-toolchain.toml'
+                '.cargo/config.toml', 'desktop/.cargo/config.toml', 'xtask/src/nsh_hosts.rs', 'xtask/forge-process.ps1'
+            )
+            foreach ($path in $inputs) {
+                if ((Get-Plan @('README.md', $path)).cache -cne 'native') { throw "$path must invalidate the native host" }
+            }
+            foreach ($path in 'Cargo.lock', 'crates/cairn-service/tests/platform_seam.rs', 'crates/cairn-host/Cargo.toml', 'crates/cairn-app/build.rs', 'crates/cairn-shared/build_winres.rs') {
+                $plan = Get-Plan @('desktop/tests/a.test.tsx', $path)
+                if ($plan.cache -cne 'warm' -or $plan.rust -cne 'true') { throw "$path needs Rust verification without rebuilding the host" }
             }
             $env:CAIRN_COLD_RUN = 'true'
             $manual = Get-Plan @('desktop/src/results-table.tsx')
-            if ($manual.cache -cne 'cold') { throw 'Manual cold run must use the cold budget' }
+            if ($manual.cache -cne 'cold') { throw 'Manual cold run must use the cold target' }
             $manualJobs = Get-Jobs $manual
             if ($manualJobs.Count -ne 1 -or $manualJobs[0].stage -cne 'ui') { throw 'Manual cold UI must stay one suite' }
             $env:GITHUB_REF = 'refs/heads/main'
@@ -130,7 +164,7 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
                 $name, $value = $line -split '=', 2
                 $push[$name] = $value
             }
-            if ($push.cache -cne 'cold' -or $push.rust -cne 'true') { throw 'Main push must use the cold budget and full suite' }
+            if ($push.cache -cne 'warm' -or $push.rust -cne 'true') { throw 'Main push must keep shared caches and the full suite' }
             $pushJobs = Get-Jobs $push
             if ($pushJobs.Count -ne 1 -or $pushJobs[0].stage -cne 'ui') { throw 'Main push UI must stay one suite' }
         "#])

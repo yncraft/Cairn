@@ -23,6 +23,8 @@ on:
       - "xtask/nsh.lock"
       - "xtask/src/nsh_hosts.rs"
       - "xtask/forge-process.ps1"
+      - "xtask/native-sources.ps1"
+      - "xtask/native-input.ps1"
       - "forge-toolchain.toml"
       - "rust-toolchain.toml"
       - ".cargo/config.toml"
