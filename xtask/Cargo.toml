@@ -17,7 +17,7 @@ default = ["gates"]
 gates = ["dep:serde", "dep:syn", "dep:proc-macro2", "dep:serde_json"]
 cache = ["dep:sha2", "dep:md-5", "dep:base64", "dep:url", "dep:quick-xml", "dep:ureq"]
 bench = ["dep:cairn-core", "dep:cairn-ntfs", "dep:cairn-service"]
-desktop-tests = ["dep:cairn-core", "dep:cairn-protocol", "dep:test-desktop", "dep:tokio"]
+desktop-tests = ["dep:cairn-core", "dep:cairn-protocol", "dep:rayon", "dep:test-desktop", "dep:tokio"]
 package = ["gates", "dep:cairn-setup", "dep:semver", "dep:sha2"]
 
 [dependencies]
@@ -44,6 +44,7 @@ tokio = { workspace = true, features = ["rt", "net", "io-util", "macros"], optio
 
 [target.'cfg(windows)'.dependencies]
 find-msvc-tools.workspace = true
+rayon = { workspace = true, optional = true }
 test-desktop = { path = "test-desktop", optional = true }
 
 [lints]

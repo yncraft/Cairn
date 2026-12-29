@@ -5131,6 +5131,7 @@ dependencies = [
  "md-5",
  "proc-macro2",
  "quick-xml",
+ "rayon",
  "semver",
  "serde",
  "serde_json",

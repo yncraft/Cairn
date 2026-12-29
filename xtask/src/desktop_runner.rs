@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! NSH must finish linking its shared headless host before concurrent test processes can open it.
+//! Each NSH host must finish its first link before other processes open the same executable.
 
 use crate::ci::Shard;
 use clap::Args;
@@ -70,10 +70,9 @@ impl DesktopTestArgs {
 mod windows_runner {
     use super::DesktopTestArgs;
     use super::synthetic_pipe::SyntheticPipe;
-    use crate::nsh_hosts::Hosts;
+    use rayon::prelude::*;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::thread;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,23 +151,12 @@ mod windows_runner {
         if headless.is_empty() && windows.is_empty() {
             return Err("desktop shard has no files".into());
         }
-        let hosts = if windows.is_empty() {
-            Hosts::Headless
-        } else {
-            Hosts::All
-        };
-        let windows = if !windows.is_empty() && args.shard.is_none() {
-            WindowsPlan::Parallel(windows.len())
-        } else {
-            WindowsPlan::Assigned(windows)
-        };
         NshRunner {
-            hosts,
             nsh: args.nsh.as_deref().unwrap_or(Path::new("nsh")),
             desktop: &desktop,
             filter: args.filter.as_deref(),
         }
-        .run(&headless, &windows)
+        .run(&headless, &windows, args.shard.is_some())
     }
 
     fn collect_test_files(dir: &Path, suite: Suite) -> Result<Vec<TestFile>, String> {
@@ -195,49 +183,19 @@ mod windows_runner {
         Ok(files)
     }
 
-    fn run_parallel(
-        count: usize,
-        workers: usize,
-        run: impl Fn(usize) -> Result<(), String> + Sync,
-    ) -> Result<(), String> {
-        let next = AtomicUsize::new(0);
-        let worker = || {
-            loop {
-                let index = next.fetch_add(1, Ordering::Relaxed);
-                if index >= count {
-                    break;
-                }
-                run(index)?;
-            }
-            Ok::<_, String>(())
-        };
-        thread::scope(|scope| {
-            let handles: Vec<_> = (0..workers.min(count))
-                .map(|_| scope.spawn(worker))
-                .collect();
-            for handle in handles {
-                handle
-                    .join()
-                    .map_err(|_| "desktop test worker panicked")??;
-            }
-            Ok(())
-        })
-    }
-
-    enum WindowsPlan {
-        Parallel(usize),
-        Assigned(Vec<TestFile>),
-    }
-
     struct NshRunner<'a> {
-        hosts: Hosts,
         nsh: &'a Path,
         desktop: &'a Path,
         filter: Option<&'a str>,
     }
 
     impl NshRunner<'_> {
-        fn run(&self, headless: &[TestFile], windows: &WindowsPlan) -> Result<(), String> {
+        fn run(
+            &self,
+            headless: &[TestFile],
+            windows: &[TestFile],
+            isolated: bool,
+        ) -> Result<(), String> {
             let cores = thread::available_parallelism()
                 .map_err(|err| format!("determine desktop test parallelism: {err}"))?
                 .get();
@@ -249,24 +207,35 @@ mod windows_runner {
                 self.run_tests(bootstrap, cores)?;
                 rest
             };
-            let lanes = match *windows {
-                WindowsPlan::Parallel(parts) => {
-                    self.run_windows_part(parts, parts)?;
-                    parts - 1
-                }
-                WindowsPlan::Assigned(ref files) => usize::from(!files.is_empty()),
+            let launch = |file| self.run_tests(std::slice::from_ref(file), 1);
+            let lanes = if isolated {
+                usize::from(!windows.is_empty())
+            } else {
+                windows.len()
             };
-            run_parallel(lanes + pending.len(), cores, |index| {
-                if index >= lanes {
-                    return self.run_tests(std::slice::from_ref(&pending[index - lanes]), 1);
-                }
-                match windows {
-                    WindowsPlan::Parallel(parts) => self.run_windows_part(index + 1, *parts),
-                    WindowsPlan::Assigned(files) => files
-                        .iter()
-                        .try_for_each(|file| self.run_tests(std::slice::from_ref(file), 1)),
-                }
-            })
+            if pending.is_empty() && (isolated || windows.is_empty()) {
+                return windows.iter().try_for_each(launch);
+            }
+            let process_pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(cores.min(lanes + pending.len()))
+                .build()
+                .map_err(|err| format!("start desktop test workers: {err}"))?;
+            let (native, fixtures) = process_pool.install(|| {
+                rayon::join(
+                    || {
+                        if isolated || windows.is_empty() {
+                            return windows.iter().try_for_each(launch);
+                        }
+                        let parts = windows.len();
+                        self.run_windows_part(parts, parts)?;
+                        (1..parts)
+                            .into_par_iter()
+                            .try_for_each(|part| self.run_windows_part(part, parts))
+                    },
+                    || pending.par_iter().try_for_each(launch),
+                )
+            });
+            native.and(fixtures)
         }
 
         fn run_windows_part(&self, part: usize, parts: usize) -> Result<(), String> {
@@ -298,7 +267,7 @@ mod windows_runner {
                 .stdin(Stdio::null())
                 .stdout(Stdio::inherit())
                 .stderr(Stdio::inherit());
-            self.hosts.configure(&mut command)?;
+            crate::nsh_hosts::configure_tests(&mut command)?;
             if matches!(test.suite, Suite::Windows) {
                 command.args(["--target", "windows", "--headless"]);
             } else if tests.len() > 1 {
