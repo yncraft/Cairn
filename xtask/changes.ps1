@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $workloads = @{
     'engine-tests' = @{ stage = 'engine'; name = 'Engine & Tooling'; lineage = 'dev-engine' }
     'desktop-tests' = @{ stage = 'desktop'; name = 'Desktop & Setup'; lineage = 'dev-desktop' }
-    'quality-workspace' = @{ stage = 'rust-quality'; name = 'Quality / Workspace'; lineage = 'quality-workspace' }
+    'quality-workspace' = @{ stage = 'rust-quality'; lineage = 'quality-workspace' }
     'nsh-ui' = @{ stage = 'ui'; name = 'Desktop UI'; lineage = 'dev-ui' }
     'nsh-bytecode' = @{ stage = 'bindings'; name = 'Desktop Bindings'; lineage = 'dev-bytecode' }
     'release-engine' = @{ lineage = 'release-engine' }
@@ -60,17 +60,15 @@ foreach ($path in $Paths) {
 $full = !$Paths.Count -or $work.Contains('full') -or ($push -and $native)
 $rust = $full -or $work.Contains('engine')
 $ui = $full -or $work.Contains('ui')
-$stages = @(
-    if ($rust) {
-        $workloads['quality-workspace']
-    } elseif ($work.Contains('workflow')) {
-        @{ stage = 'automation'; name = 'Repository & Workflow Checks'; lineage = 'dev-engine' }
-    } elseif ($ui) {
-        @{ stage = 'repository'; name = 'Repository Gates'; lineage = 'dev-engine' }
-    } else {
-        @{ stage = 'docs'; name = 'Documentation Gates'; lineage = 'dev-engine' }
-    }
-)
+$quality = if ($rust) {
+    $workloads['quality-workspace']
+} elseif ($work.Contains('workflow')) {
+    @{ stage = 'automation'; lineage = 'dev-engine' }
+} elseif ($ui) {
+    @{ stage = 'repository'; lineage = 'dev-engine' }
+} else {
+    @{ stage = 'docs'; lineage = 'dev-engine' }
+}
 
 $reference = $env:GITHUB_EVENT_NAME -eq 'pull_request' -or $env:CAIRN_COLD_RUN -eq 'true' -or $env:CAIRN_REFERENCE_RUN -eq 'true'
 $tests = @(
@@ -107,7 +105,7 @@ $desktopJobs = @(
 )
 "rust=$($rust.ToString().ToLowerInvariant())"
 "coordinate=$($coordinate.ToString().ToLowerInvariant())"
-"verify=$(ConvertTo-Json -InputObject $stages -Compress)"
+"quality=$(ConvertTo-Json -InputObject $quality -Compress)"
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
 "desktop_jobs=$(ConvertTo-Json -InputObject $desktopJobs -Compress)"
 "cache=$(if ($cold) { 'cold' } else { 'warm' })"

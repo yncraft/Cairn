@@ -464,7 +464,8 @@ mod tests {
                 }
                 function Assert-Plan([string[]]$files, [string]$expected) {
                     $plan = Get-Plan $files
-                    $quality = @($plan.verify | ConvertFrom-Json)
+                    $quality = @($plan.quality | ConvertFrom-Json)
+                    if ($quality.Count -ne 1 -or !$quality[0].lineage) { throw 'Expected a single quality workload' }
                     $tests = @($plan.tests | ConvertFrom-Json)
                     $desktop = @($plan.desktop_jobs | ConvertFrom-Json)
                     $stages = ($quality + $tests + $desktop).stage -join ','

@@ -56,7 +56,7 @@ jobs:
       store: ${{ github.ref == 'refs/heads/main' && !inputs.read_only && 'forge-publish' || 'forge-read' }}
       rust: ${{ steps.plan.outputs.rust }}
       coordinate: ${{ steps.plan.outputs.coordinate }}
-      verify: ${{ steps.plan.outputs.verify }}
+      quality: ${{ steps.plan.outputs.quality }}
       tests: ${{ steps.plan.outputs.tests }}
       desktop_jobs: ${{ steps.plan.outputs.desktop_jobs }}
       started: ${{ steps.plan.outputs.started }}
@@ -97,89 +97,54 @@ jobs:
       FORGE_STORE_S3_SECRET_ACCESS_KEY: ${{ secrets.FORGE_STORE_S3_SECRET_ACCESS_KEY }}
       FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
 
-  verify:
+  quality:
     permissions:
       contents: read
       actions: read
     needs: changes
-    name: ${{ matrix.name }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.changes.outputs.verify) }}
+    name: Code Quality & Static Analysis
+    env:
+      STAGE: ${{ fromJSON(needs.changes.outputs.quality).stage }}
+      LINEAGE: ${{ fromJSON(needs.changes.outputs.quality).lineage }}
     runs-on: windows-latest
     environment: ${{ needs.changes.outputs.store }}
     timeout-minutes: 7
-    steps: &verify-steps
-      - name: Check out the workflow commit
+    steps:
+      - &checkout-verify
+        name: Check out the workflow commit
         run: git clone --quiet --depth=1 --revision="$env:GITHUB_SHA" "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git" .
-      - id: rust
+      - &setup-verify
+        id: rust
         uses: ./.github/actions/setup-windows-rust # zizmor: ignore[self-repository]
         with:
-          install-workflow-lint: ${{ matrix.stage == 'rust-quality' || matrix.stage == 'automation' }}
-          install-inventory: ${{ matrix.inventory == true }}
-          install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'bindings' }}
-          cache-lineage: ${{ matrix.lineage }}
-      - name: Verify
+          install-workflow-lint: ${{ env.STAGE == 'rust-quality' || env.STAGE == 'automation' }}
+          install-inventory: ${{ env.COMPARE_INVENTORY == 'true' }}
+          install-nsh: ${{ env.STAGE == 'ui' || env.STAGE == 'bindings' }}
+          cache-lineage: ${{ env.LINEAGE }}
+      - &run-verify
+        name: Verify
         env: &verification-env
-          CAIRN_BUNDLE_ARTIFACT: ${{ matrix.stage == 'rust-quality' && 'desktop-bytecode' || '' }}
-          CAIRN_ARTIFACT_TOKEN: ${{ matrix.stage == 'rust-quality' && github.token || '' }}
+          CAIRN_BUNDLE_ARTIFACT: ${{ env.STAGE == 'rust-quality' && 'desktop-bytecode' || '' }}
+          CAIRN_ARTIFACT_TOKEN: ${{ env.STAGE == 'rust-quality' && github.token || '' }}
           FORGE_STORE_S3_BUCKET: ${{ github.event.inputs.cold != 'true' && secrets.FORGE_STORE_S3_BUCKET || '' }}
           FORGE_STORE_S3_ENDPOINT: ${{ secrets.FORGE_STORE_S3_ENDPOINT }}
           FORGE_STORE_S3_ACCESS_KEY_ID: ${{ secrets.FORGE_STORE_S3_ACCESS_KEY_ID }}
           FORGE_STORE_S3_SECRET_ACCESS_KEY: ${{ secrets.FORGE_STORE_S3_SECRET_ACCESS_KEY }}
           FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
           FORGE_STORE_S3_READ_ONLY: ${{ needs.changes.outputs.store == 'forge-read' }}
-          COMPARE_INVENTORY: ${{ matrix.inventory == true }}
-          SHARD: ${{ matrix.shard }}
         run: |
           $options = @(
             if ($env:SHARD) { '--shard'; $env:SHARD }
             if ($env:COMPARE_INVENTORY -eq 'true') { '--compare-inventory' }
           )
-          ./scripts/xtask.ps1 ci-verify ${{ matrix.stage }} @options
-      - name: Validate Forge wrapper
-        if: matrix.wrapper == true
-        env: *verification-env
-        run: ./scripts/xtask.ps1 ci-verify wrapper
-      - name: Upload test reports
-        if: always() && (matrix.stage == 'desktop' || matrix.stage == 'engine')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: parity-tests-${{ matrix.stage }}
-          path: target/reports/${{ matrix.stage }}.*
-          if-no-files-found: ignore
-      - name: Publish Forge compiler identity
-        if: github.ref == 'refs/heads/main' && !inputs.cold && matrix.stage == 'engine' && steps.rust.outputs.compiler-key != ''
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: ${{ env.FORGE_HOME }}/cache/toolchain-*
-          key: ${{ steps.rust.outputs.compiler-key }}
-      - name: Save Forge L1 cache
-        if: success() && github.ref == 'refs/heads/main' && !inputs.cold && needs.changes.outputs.rust == 'true' && matrix.publish != 'false'
+          ./scripts/xtask.ps1 ci-verify $env:STAGE @options
+      - &save-verify
+        name: Save Forge L1 cache
+        if: success() && github.ref == 'refs/heads/main' && !inputs.cold && needs.changes.outputs.rust == 'true' && env.PUBLISH != 'false'
         uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}
           native: ${{ steps.rust.outputs.native }}
-
-  quality:
-    name: Code Quality & Static Analysis
-    needs: [changes, verify, engine]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-slim
-    permissions:
-      actions: read
-    timeout-minutes: 1
-    steps:
-      - name: Require all planned quality checks
-        env:
-          RUST: ${{ needs.changes.outputs.rust }}
-        run: |
-          test "${{ needs.changes.result }}" = success
-          test "${{ needs.verify.result }}" = success
-          if [[ "$RUST" == true ]]; then
-            test "${{ needs.engine.result }}" = success
-          fi
       - &elapsed
         name: Check elapsed time (${{ needs.changes.outputs.budget }} s)
         shell: bash
@@ -229,7 +194,34 @@ jobs:
     runs-on: windows-latest
     environment: ${{ needs.changes.outputs.store }}
     timeout-minutes: 7
-    steps: *verify-steps
+    env: &workload
+      STAGE: ${{ matrix.stage }}
+      LINEAGE: ${{ matrix.lineage }}
+      COMPARE_INVENTORY: ${{ matrix.inventory == true }}
+      SHARD: ${{ matrix.shard }}
+      PUBLISH: ${{ matrix.publish }}
+    steps:
+      - *checkout-verify
+      - *setup-verify
+      - *run-verify
+      - name: Validate Forge wrapper
+        if: matrix.wrapper == true
+        env: *verification-env
+        run: ./scripts/xtask.ps1 ci-verify wrapper
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: parity-tests-${{ matrix.stage }}
+          path: target/reports/${{ matrix.stage }}.*
+          if-no-files-found: ignore
+      - name: Publish Forge compiler identity
+        if: github.ref == 'refs/heads/main' && !inputs.cold && matrix.stage == 'engine' && steps.rust.outputs.compiler-key != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ env.FORGE_HOME }}/cache/toolchain-*
+          key: ${{ steps.rust.outputs.compiler-key }}
+      - *save-verify
 
   desktop:
     needs: changes
@@ -242,7 +234,12 @@ jobs:
     runs-on: windows-latest
     environment: ${{ needs.changes.outputs.store }}
     timeout-minutes: 7
-    steps: *verify-steps
+    env: *workload
+    steps:
+      - *checkout-verify
+      - *setup-verify
+      - *run-verify
+      - *save-verify
 
   engine:
     name: Release / Engine
@@ -317,7 +314,7 @@ jobs:
 
   system:
     name: Domain & System Test Suite
-    needs: [changes, tests, desktop, bytecode]
+    needs: [changes, tests, desktop, bytecode, engine]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
     permissions:
@@ -334,6 +331,7 @@ jobs:
             test "${{ needs.desktop.result }}" = success
           fi
           if [[ "$RUST" == true ]]; then
+            test "${{ needs.engine.result }}" = success
             test "${{ needs.tests.result }}" = success
             test "${{ needs.bytecode.result }}" = success
           fi
