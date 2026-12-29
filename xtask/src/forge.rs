@@ -457,7 +457,7 @@ mod tests {
 
     #[test]
     #[cfg(windows)]
-    fn host_c_compiler_does_not_override_forge_assembly_or_linker_inputs() {
+    fn host_compilers_do_not_override_forge_assembly_or_linker_inputs() {
         let tmp = tempfile::tempdir().unwrap();
         let cmd = invocation(tmp.path(), &["build"]).unwrap();
         let setting = |name: &str| {
@@ -466,12 +466,14 @@ mod tests {
                 .and_then(|(_, value)| value.map(OsStr::to_owned))
                 .or_else(|| std::env::var_os(name))
         };
-        assert!(
-            setting("CC_x86_64_pc_windows_msvc").is_some()
-                || setting("CC_x86_64-pc-windows-msvc").is_some()
-                || setting("HOST_CC").is_some()
-                || setting("CC").is_some()
-        );
+        for language in ["CC", "CXX"] {
+            assert!(
+                setting(&format!("{language}_x86_64_pc_windows_msvc")).is_some()
+                    || setting(&format!("{language}_x86_64-pc-windows-msvc")).is_some()
+                    || setting(&format!("HOST_{language}")).is_some()
+                    || setting(language).is_some()
+            );
+        }
         for (key, _) in cmd.get_envs() {
             assert!(key != "LIB" && key != "CC" && !key.to_string_lossy().starts_with("CC_"));
         }
