@@ -92,8 +92,10 @@ mod windows_runner {
 
     fn relative_runtime(name: &str, suite: Suite) -> u64 {
         match (suite, name) {
-            (Suite::Windows, "navigation.test.tsx") => 59,
-            (Suite::Windows, "results.test.tsx") => 54,
+            (Suite::Windows, "navigation.test.tsx") => 32,
+            (Suite::Windows, "tray.test.tsx") => 27,
+            (Suite::Windows, "results.test.tsx") => 32,
+            (Suite::Windows, "motion.test.tsx") => 22,
             (Suite::Windows, "input.test.tsx") => 41,
             (Suite::Windows, "composition.test.tsx") => 3,
             (Suite::Integration, "result-columns.test.tsx") => 24,
@@ -189,6 +191,12 @@ mod windows_runner {
         filter: Option<&'a str>,
     }
 
+    enum Batch<'a> {
+        Headless(&'a [TestFile]),
+        Isolated(&'a [TestFile]),
+        Window { part: usize, parts: usize },
+    }
+
     impl NshRunner<'_> {
         fn run(
             &self,
@@ -205,43 +213,76 @@ mod windows_runner {
             if !restored && let Some(bootstrap) = batches.next() {
                 self.run_tests(bootstrap, cores)?;
             }
-            let pending: Vec<_> = batches.collect();
-            let launch = |file| self.run_tests(std::slice::from_ref(file), 1);
-            let lanes = if isolated {
-                usize::from(!windows.is_empty())
+            let cost = |files: &[TestFile]| files.iter().map(|file| file.cost).sum::<u64>();
+            let mut ready: Vec<_> = batches
+                .map(|files| (cost(files), Batch::Headless(files)))
+                .collect();
+            let parts = windows.len();
+            let mut native = if windows.is_empty() {
+                Vec::new()
+            } else if isolated {
+                vec![(cost(windows), Batch::Isolated(windows))]
             } else {
-                windows.len()
+                windows
+                    .iter()
+                    .enumerate()
+                    .map(|(index, file)| {
+                        (
+                            file.cost,
+                            Batch::Window {
+                                part: index + 1,
+                                parts,
+                            },
+                        )
+                    })
+                    .collect()
             };
-            if pending.is_empty() && (isolated || windows.is_empty()) {
-                return windows.iter().try_for_each(launch);
-            }
-            let process_pool = rayon::ThreadPoolBuilder::new()
-                .num_threads(cores.min(lanes + pending.len()))
+            let workers = cores.min(ready.len() + native.len()).max(1);
+            let bootstrap = if !restored && native.len() > 1 {
+                native.pop()
+            } else {
+                None
+            };
+            let concurrent = if bootstrap.is_some() {
+                ready.drain(..(workers - 1).min(ready.len())).collect()
+            } else {
+                Vec::new()
+            };
+            ready.extend(native);
+            ready.sort_by_key(|job| std::cmp::Reverse(job.0));
+            let pool = rayon::ThreadPoolBuilder::new()
+                .num_threads(workers)
                 .build()
                 .map_err(|err| format!("start desktop test workers: {err}"))?;
-            let (native, fixtures) = process_pool.install(|| {
+            let (initial, remaining) = pool.install(|| {
                 rayon::join(
                     || {
-                        if isolated || windows.is_empty() {
-                            return windows.iter().try_for_each(launch);
-                        }
-                        let parts = windows.len();
-                        let mut shards = 1..=parts;
-                        if !restored && let Some(first) = shards.next_back() {
-                            self.run_windows_part(first, parts)?;
-                        }
-                        shards
+                        concurrent
                             .into_par_iter()
-                            .try_for_each(|part| self.run_windows_part(part, parts))
+                            .try_for_each(|(_, job)| self.launch(job))
                     },
                     || {
-                        pending
-                            .par_iter()
-                            .try_for_each(|batch| self.run_tests(batch, 1))
+                        if let Some((_, job)) = bootstrap {
+                            self.launch(job)?;
+                        }
+                        ready
+                            .into_iter()
+                            .par_bridge()
+                            .try_for_each(|(_, job)| self.launch(job))
                     },
                 )
             });
-            native.and(fixtures)
+            initial.and(remaining)
+        }
+
+        fn launch(&self, batch: Batch<'_>) -> Result<(), String> {
+            match batch {
+                Batch::Headless(files) => self.run_tests(files, 1),
+                Batch::Isolated(files) => files
+                    .iter()
+                    .try_for_each(|file| self.run_tests(std::slice::from_ref(file), 1)),
+                Batch::Window { part, parts } => self.run_windows_part(part, parts),
+            }
         }
 
         fn run_windows_part(&self, part: usize, parts: usize) -> Result<(), String> {
