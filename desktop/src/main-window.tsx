@@ -236,7 +236,7 @@ function SearchWindow(preferences: WindowPreferences, desktop: ReturnType<typeof
     },
   }, { locale: () => locale() });
   if (!appInfo().development) void UpdateClient.startup()
-    .then(report => { updates.startup(report); return updates.checkSilently(); })
+    .then(updates.startup)
     .catch(reason => preferences.error.set(String(reason)));
   cleanup(() => updateClient.dispose());
   desktop.attach({

@@ -18,6 +18,7 @@ All notable user-facing changes to Cairn are documented in this file.
 
 ### Bug fixes
 
+- Check for updates only when requested.
 - Refresh open Recycle Bin tabs after a move and prevent permanent deletion while the move is pending.
 - Skip a file replaced while its contents are waiting to be indexed.
 - Stop a move to the Recycle Bin if the selected file has been replaced.

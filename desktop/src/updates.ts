@@ -132,9 +132,7 @@ export function createUpdates(updater: Updater, events: {
     events.error(String(error));
   }
 
-  async function runCheck(manual: boolean) {
-    if (busy() || state().kind === "running") return;
-    if (!manual && result()) return;
+  async function runCheck() {
     state.set({ kind: "running", action: "check" });
     const locale = options?.locale?.() || undefined;
     try {
@@ -152,14 +150,9 @@ export function createUpdates(updater: Updater, events: {
         finish(statusOf("available", appStatus(app.version)));
         return;
       }
-      if (manual) finish(statusOf("current"));
-      else state.set({ kind: "idle" });
-    } catch (error) {
-      if (manual) finish(statusOf("checkFailed"));
-      else {
-        state.set({ kind: "idle" });
-        console.warn("update check failed:", error);
-      }
+      finish(statusOf("current"));
+    } catch {
+      finish(statusOf("checkFailed"));
     }
   }
 
@@ -252,7 +245,7 @@ export function createUpdates(updater: Updater, events: {
 
   async function perform(action: UpdateAction) {
     if (next() !== action) return;
-    if (action === "check") await runCheck(true);
+    if (action === "check") await runCheck();
     else if (action === "download") await runDownload();
     else if (action === "restart") await runRestart();
     else await runInstall();
@@ -268,7 +261,6 @@ export function createUpdates(updater: Updater, events: {
 
   return {
     startup,
-    checkSilently: () => runCheck(false),
     perform, busy, next, title, download, target, transferred, result,
     trayLabel: computed(() => {
       const action = next();
