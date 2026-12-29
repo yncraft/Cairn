@@ -13,7 +13,7 @@ import { scrollbarWidth } from "../components/ui/scrollbar";
 import { alpha, colors, controlHeight, feedback, iconSize } from "../lib/ui/theme";
 import { Panel } from "../components/panel";
 import { ToolbarInput, toolbarSecondaryInk } from "../components/toolbar-input";
-import { Menu, MenuContent, MenuRadioItem, MenuTrigger } from "../components/ui/menu";
+import { Menu, MenuRadioItem } from "../components/ui/menu";
 import type { Label, Management } from "./window-chrome";
 import { createScrollHints, tooltipBubble } from "../components/ui/tooltip";
 import { DisabledHint } from "../components/ui/disabled-hint";
@@ -430,16 +430,15 @@ function IndexJournal(props: DialogProps) {
         leading={<Icon testID="journal-filter-icon" icon={Search} size={leadingSize} strokeWidth={1.7} class="shrink-0 text-muted-foreground" />}
         accessibilityLabel={props.label("settings_journal_keyword_label")} placeholder={props.label("settings_journal_keyword_label")}
         onChange={event => keyword.set(event.value)}>
-      <Menu><MenuTrigger variant="ghost">
+      <Menu trigger={
         <If when={kind() === "all"} else={
           <Button testID="journal-kind-trigger" size="sm" variant="ghost" icon={ListFilter} accessibilityLabel={kindLabel()}>{kindName(kind())}</Button>
         }>
           <IconButton testID="journal-kind-trigger" size="sm" icon={ListFilter} accessibilityLabel={kindLabel()} tooltip={tooltipBubble(kindLabel())} />
         </If>
-      </MenuTrigger>
-        <MenuContent width={shellLayout.menuWidth.shortChoice} collisionPadding={space.related}><Each of={kinds}>{key =>
-          <MenuRadioItem testID={"journal-kind-" + key()} value={key()} checked={kind() === key()} onSelect={() => kind.set(key())}>{kindName(key())}</MenuRadioItem>
-        }</Each></MenuContent></Menu>
+      } width={shellLayout.menuWidth.shortChoice} collisionPadding={space.related}><Each of={kinds}>{key =>
+          <MenuRadioItem testID={"journal-kind-" + key()} checked={kind() === key()} onSelect={() => kind.set(key())}>{kindName(key())}</MenuRadioItem>
+        }</Each></Menu>
       <DisabledHint label={props.label("journal_dialog_refresh")} testID="journal-refresh-hint" disabled={task.busy() && task.action() !== "refresh"} reason={props.label("journal_dialog_busy")}>
         <IconButton testID="journal-refresh" size="sm" icon={RefreshCw} accessibilityLabel={props.label("journal_dialog_refresh")}
           tooltip={task.busy() ? undefined : tooltipBubble(props.label("journal_dialog_refresh"))}

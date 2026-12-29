@@ -1,7 +1,7 @@
 import { host, mount, signal, Text } from "nsh";
 import { Window } from "nsh/desktop";
 import { Locale, type IndexOutcome } from "cairn-native";
-import { Menu, MenuContent, MenuTrigger } from "../components/ui/menu";
+import { Menu } from "../components/ui/menu";
 import { ConfirmationPanel, type Confirmation } from "../components/panel";
 import { createIndexSettings, IndexSettingsMenu } from "../src/index-settings";
 
@@ -32,13 +32,11 @@ mount(() => <Window id="main" title="Cairn">{() => {
   host.on("hide", () => request.set(null));
   host.on("restore", () => request.set(controls.clear()));
   return <>
-    <Menu open={open()} onOpenChange={value => open.set(value)} onClose={() => {
+    <Menu open={open()} onOpenChange={({ open: value }) => open.set(value)} onClose={() => {
       if (selected) request.set(selected);
       selected = null;
-    }}>
-      <MenuTrigger><Text testID="brand-menu">Cairn</Text></MenuTrigger>
-      <MenuContent><IndexSettingsMenu controls={controls} label={label} confirm={item => { selected = item; }} /></MenuContent>
-    </Menu>
+    }}
+      trigger={<Text testID="brand-menu">Cairn</Text>}><IndexSettingsMenu controls={controls} label={label} confirm={item => { selected = item; }} /></Menu>
     <Text testID="changes">{changes().join(",") || "none"}</Text>
     <Text>{"revision " + controls.revision()}</Text>
     <Text>{failure()}</Text>

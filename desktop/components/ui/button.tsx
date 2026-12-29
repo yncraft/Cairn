@@ -186,44 +186,6 @@ export function IconButton(props: IconButtonProps) {
   return stretchButton(props, rest, look, glyph, ack);
 }
 
-type PopupTrigger = Omit<ButtonProps, "children" | "size"> & {
-  size?: ButtonSize;
-  children?: string | JSX.Element;
-};
-
-export function popupTriggerButton(props: PopupTrigger, open: () => boolean) {
-  // children-lint: a string label and its kind; the host and name are re-read when it changes.
-  const readKids = () => props.children;
-  const button = props as Omit<PopupTrigger, "children"> & { children?: string | JSX.Element };
-  const size = () => props.size ?? "default";
-  const side = () => iconButtonDimensions({ size }).side;
-  return (
-    <If
-      when={props.icon != null && readKids() == null}
-      else={
-        <If when={typeof readKids() === "string"} else={readKids() ?? <View />}>
-          <Button
-            {...button}
-            variant={props.variant ?? "secondary"}
-            expanded={open()}
-            hasPopup={props.hasPopup ?? true}
-          />
-        </If>
-      }
-    >
-      <Button
-        {...button}
-        variant={props.variant ?? "secondary"}
-        size={size()}
-        accessibilityLabel={props.accessibilityLabel}
-        expanded={open()}
-        hasPopup={props.hasPopup ?? true}
-        style={[{ width: side(), paddingHorizontal: 0 }, props.style ?? null]}
-      />
-    </If>
-  );
-}
-
 export type ButtonVariant = "default" | "secondary" | "outline" | "ghost" | "destructive";
 
 export type ButtonSize = "sm" | "default" | "lg";

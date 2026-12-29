@@ -1,7 +1,7 @@
 import { View, type Size } from "nsh";
 import { currentWindow, Window, type Display } from "nsh/desktop";
 import type { TrayAnchor } from "cairn-native";
-import { Menu, MenuContent, MenuItem, MenuSeparator } from "../components/ui/menu";
+import { Menu, MenuItem, MenuSeparator } from "../components/ui/menu";
 import { shellLayout } from "../lib/shell-layout";
 import { space } from "../lib/ui/spacing";
 import { PreferenceMenus } from "./preference-menus";
@@ -51,8 +51,8 @@ function TrayContent(props: TrayWindowProps & { left: boolean }) {
   }
   return <View style={{ padding: TRAY_SHADOW_INSET, alignItems: props.left ? "flex-end" : "flex-start" }}>
     <View style={{ width: menuWidth }}>
-      <Menu defaultOpen onOpenChange={open => { if (!open) props.close(); }}>
-        <MenuContent width={menuWidth} sideOffset={0} collisionPadding={0}
+      <Menu defaultOpen onOpenChange={({ open }) => { if (!open) props.close(); }}
+        trigger={<View />} width={menuWidth} sideOffset={0} collisionPadding={0}
           onPosition={({ bounds }) => fit(bounds.size.height)}>
           <MenuItem testID="tray-show" onSelect={() => props.choose("show")}>{label("tray_show")}</MenuItem>
           <MenuItem testID="tray-search" onSelect={() => props.choose("search")}>{label("tray_search")}</MenuItem>
@@ -63,8 +63,7 @@ function TrayContent(props: TrayWindowProps & { left: boolean }) {
           <MenuSeparator />
           <MenuItem testID="tray-update" onSelect={() => props.choose("update")}>{label(props.updateLabel())}</MenuItem>
           <MenuItem testID="tray-exit" onSelect={() => props.choose("exit")}>{label("tray_exit")}</MenuItem>
-        </MenuContent>
-      </Menu>
+        </Menu>
     </View>
   </View>;
 }
