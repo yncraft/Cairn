@@ -12,7 +12,7 @@ if ($args[0] -eq 'classify-changes') {
     $plan = & (Join-Path $root 'xtask/changes.ps1')
     $plan
     if ($args[1]) {
-        $cache = if ($plan -contains 'cache=cold') { 'cold' } else { 'warm' }
+        $cache = [string]($plan -clike 'cache=*') -creplace '^cache=', ''
         & (Join-Path $root 'xtask/ci-timing.ps1') -Plan $args[1] -Cache $cache
     }
     exit 0

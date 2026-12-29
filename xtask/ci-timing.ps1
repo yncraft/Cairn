@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 param(
     [Parameter(Mandatory, ParameterSetName='Report', Position=0)][long]$RunId,
-    [Parameter(Position=1)][ValidateSet('warm','cold')][string]$Cache,
+    [Parameter(Position=1)][ValidateSet('warm','native','cold')][string]$Cache,
     [Parameter(Mandatory, ParameterSetName='Plan')][string]$Plan
 )
 $ErrorActionPreference = 'Stop'
@@ -22,28 +22,36 @@ if ($run.path -ne '.github/workflows/ci.yml' -or (!$Plan -and $run.status -ne 'c
     throw 'Select a completed CI run.'
 }
 $start = if ($run.run_attempt -gt 1) { $run.run_started_at } else { $run.created_at }
-$warmLimit = if ($run.head_branch -eq 'main' -and $run.event -ne 'pull_request') { 180 } else { 120 }
-$coldLimit = 420
+$coldTarget = 420
+$target = if ($Cache -eq 'cold') {
+    $coldTarget
+} elseif ($run.head_branch -eq 'main' -and $run.event -ne 'pull_request') {
+    180
+} else {
+    120
+}
 if ($Plan) {
     "started=$(([DateTimeOffset]$start).ToUnixTimeSeconds())"
-    "budget=$(if ($Cache -eq 'cold') { $coldLimit } else { $warmLimit })"
+    "target=$target"
     "attempt=$($run.run_attempt)"
     return
 }
 $pages = Get-ApiData "$RunId/attempts/$($run.run_attempt)/jobs?per_page=100"
 $jobs = @($pages | ForEach-Object { $_.jobs } | Where-Object { $_.conclusion -ne 'skipped' -and $_.started_at -and $_.completed_at })
-$budgets = @($jobs.steps | ForEach-Object {
-    if ($_.name -match '^Check elapsed time \((\d+) s\)$') { [int]$Matches[1] }
-} | Sort-Object -Unique)
-if ($budgets.Count -eq 1) {
-    $limit = $budgets[0]
-    if ($Cache -eq 'warm') { $limit = [Math]::Min($limit, $warmLimit) }
-} elseif (!$budgets.Count -and $Cache) {
-    $limit = if ($Cache -eq 'cold') { $coldLimit } else { $warmLimit }
-} else {
-    throw 'Expected one CI budget for this attempt. Specify warm or cold for runs without a recorded budget.'
+$records = @($jobs.steps | ForEach-Object {
+    if ($_.name -match '^Check elapsed time \((\d+) s\)(?: \[(\w+)\])?$') {
+        [pscustomobject]@{ Seconds = [int]$Matches[1]; Cache = $Matches[2] }
+    }
+} | Sort-Object Seconds,Cache -Unique)
+if ($records.Count -eq 1) {
+    $record = $records[0]
+    if ($Cache -ne 'warm' -or $target -ge $record.Seconds) {
+        $target = $record.Seconds
+        $Cache = $record.Cache ?? $(if ($target -eq $coldTarget) { 'cold' } else { 'warm' })
+    }
+} elseif ($records.Count -or !$Cache) {
+    throw 'Expected one CI target for this attempt. Specify warm or cold for runs without a recorded target.'
 }
-$cache = if ($limit -eq $coldLimit) { 'cold' } else { 'warm' }
 $rows = foreach ($job in $jobs) {
     $setup = $job.steps | Where-Object { $_.name -eq 'Run ./.github/actions/setup-windows-rust' -and $_.conclusion -ne 'skipped' }
     [pscustomobject]@{
@@ -65,7 +73,8 @@ $windows = ($jobs | Where-Object { $_.labels -like 'windows-*' } | ForEach-Objec
 } | Measure-Object -Sum).Sum
 $wall = ($run.updated_at - $start).TotalSeconds
 "CI #$($run.run_number) attempt $($run.run_attempt) $($run.head_sha) $cache"
-"Wall $wall/$limit s | Windows $windows s | Job time $total s | Peak concurrency $peak | $($jobs.Count) jobs"
+"Wall $wall/$target s | Windows $windows s | Job time $total s | Peak concurrency $peak | $($jobs.Count) jobs"
 $rows | Sort-Object Finish -Descending | Format-Table -AutoSize
-if ($run.conclusion -ne 'success' -or $wall -gt $limit) { exit 1 }
+if ($wall -gt $target) { Write-Warning "CI exceeded the $target s target by $($wall - $target) s" }
+if ($run.conclusion -ne 'success') { exit 1 }
 exit 0

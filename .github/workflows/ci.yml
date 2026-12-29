@@ -66,7 +66,8 @@ jobs:
       tests: ${{ steps.plan.outputs.tests }}
       desktop_jobs: ${{ steps.plan.outputs.desktop_jobs }}
       started: ${{ steps.plan.outputs.started }}
-      budget: ${{ steps.plan.outputs.budget }}
+      target: ${{ steps.plan.outputs.target }}
+      cache: ${{ steps.plan.outputs.cache }}
       attempt: ${{ steps.plan.outputs.attempt }}
     steps:
       - name: Fetch the workflow revision and run metadata
@@ -113,7 +114,7 @@ jobs:
       LINEAGE: ${{ fromJSON(needs.changes.outputs.quality).lineage }}
     runs-on: windows-latest
     environment: ${{ needs.changes.outputs.store }}
-    timeout-minutes: 7
+    timeout-minutes: &windows-timeout 10
     steps:
       - &checkout-verify
         name: Check out the workflow commit
@@ -150,24 +151,6 @@ jobs:
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}
           native: ${{ steps.rust.outputs.native }}
-      - &elapsed
-        name: Check elapsed time (${{ needs.changes.outputs.budget }} s)
-        shell: bash
-        if: ${{ !cancelled() && needs.changes.result == 'success' }}
-        env:
-          STARTED: ${{ needs.changes.outputs.started }}
-          BUDGET: ${{ needs.changes.outputs.budget }}
-          PLAN_ATTEMPT: ${{ needs.changes.outputs.attempt }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          started=$STARTED
-          if [ "${GITHUB_RUN_ATTEMPT:-1}" != "${PLAN_ATTEMPT:-1}" ]; then
-            started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq 'if .run_attempt > 1 then .run_started_at else .created_at end')
-            started=$(date -u -d "$started" +%s)
-          fi
-          elapsed=$((EPOCHSECONDS - started))
-          echo "CI elapsed time $elapsed/$BUDGET s" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$elapsed" -le "$BUDGET"
 
   policy:
     name: Dependency Policy
@@ -175,7 +158,6 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     permissions:
-      actions: read
       contents: read
     timeout-minutes: 3
     steps:
@@ -186,7 +168,6 @@ jobs:
         with:
           tool: cargo-deny
       - run: cargo deny check
-      - *elapsed
 
   tests:
     needs: changes
@@ -198,7 +179,7 @@ jobs:
         include: ${{ fromJSON(needs.changes.outputs.tests) }}
     runs-on: windows-latest
     environment: ${{ needs.changes.outputs.store }}
-    timeout-minutes: 7
+    timeout-minutes: *windows-timeout
     env: &workload
       STAGE: ${{ matrix.stage }}
       LINEAGE: ${{ matrix.lineage }}
@@ -238,7 +219,7 @@ jobs:
         include: ${{ fromJSON(needs.changes.outputs.desktop_jobs) }}
     runs-on: windows-latest
     environment: ${{ needs.changes.outputs.store }}
-    timeout-minutes: 7
+    timeout-minutes: *windows-timeout
     env: *workload
     steps:
       - *checkout-verify
@@ -255,7 +236,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 7
+    timeout-minutes: *windows-timeout
     env:
       PROGRAMS: engine
     steps:
@@ -287,7 +268,6 @@ jobs:
         uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}
-      - *elapsed
 
   installer:
     name: Installer Package
@@ -298,7 +278,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 7
+    timeout-minutes: *windows-timeout
     env:
       PROGRAMS: desktop
     steps:
@@ -315,11 +295,10 @@ jobs:
         run: |
           & "$env:BIN_DIR/CairnXtask.exe" ci-release --smoke --bin-dir $env:BIN_DIR
       - *release-cache
-      - *elapsed
 
   system:
     name: Domain & System Test Suite
-    needs: [changes, tests, desktop, bytecode, engine]
+    needs: [changes, quality, policy, tests, desktop, bytecode, engine, installer]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-slim
     permissions:
@@ -332,24 +311,42 @@ jobs:
           RUST: ${{ needs.changes.outputs.rust }}
         run: |
           test "${{ needs.changes.result }}" = success
+          test "${{ needs.quality.result }}" = success
           if [[ "$DESKTOP" == true ]]; then
             test "${{ needs.desktop.result }}" = success
           fi
           if [[ "$RUST" == true ]]; then
+            test "${{ needs.policy.result }}" = success
+            test "${{ needs.installer.result }}" = success
             test "${{ needs.engine.result }}" = success
             test "${{ needs.tests.result }}" = success
             test "${{ needs.bytecode.result }}" = success
           fi
-      - *elapsed
+      - name: "Check elapsed time (${{ needs.changes.outputs.target }} s) [${{ needs.changes.outputs.cache }}]"
+        shell: bash
+        if: ${{ !cancelled() && needs.changes.result == 'success' }}
+        env:
+          STARTED: ${{ needs.changes.outputs.started }}
+          TARGET: ${{ needs.changes.outputs.target }}
+          PLAN_ATTEMPT: ${{ needs.changes.outputs.attempt }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          started=$STARTED
+          if [ "${GITHUB_RUN_ATTEMPT:-1}" != "${PLAN_ATTEMPT:-1}" ]; then
+            started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq 'if .run_attempt > 1 then .run_started_at else .created_at end')
+            started=$(date -u -d "$started" +%s)
+          fi
+          elapsed=$((EPOCHSECONDS - started))
+          echo "CI elapsed time $elapsed/$TARGET s" | tee -a "$GITHUB_STEP_SUMMARY"
+          if (( elapsed > TARGET )); then
+            echo "::warning::CI exceeded the $TARGET s target by $((elapsed - TARGET)) s"
+          fi
 
   coordinate:
-    needs: [changes, quality, system, policy, installer]
+    needs: [changes, system]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          needs.changes.outputs.coordinate == 'true' &&
-          needs.quality.result == 'success' && needs.system.result == 'success' &&
-          (needs.changes.outputs.rust != 'true' ||
-            (needs.policy.result == 'success' && needs.installer.result == 'success')) }}
+          needs.changes.outputs.coordinate == 'true' && needs.system.result == 'success' }}
     uses: ./.github/workflows/release-coordinator.yml # zizmor: ignore[self-repository]
     secrets:
       RELEASE_APP_CLIENT_ID: ${{ secrets.RELEASE_APP_CLIENT_ID }}

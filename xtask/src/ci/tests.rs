@@ -178,7 +178,7 @@ fn host_reuse_and_desktop_matrix_follow_the_change_set() {
 }
 
 #[test]
-fn ci_timing_reads_the_planned_budget_and_all_job_pages() {
+fn ci_timing_reports_slow_success_and_propagates_failure_across_job_pages() {
     let dir = tempfile::tempdir().expect("temp dir");
     let write = |name: &str, body: &str| fs::write(dir.path().join(name), body).expect(name);
     write(
@@ -197,11 +197,16 @@ function gh {
     $global:LASTEXITCODE = 0
     switch ($GhArgs[1]) {
         'repos/{owner}/{repo}/actions/runs/201' {
-            '[{"id":201,"run_number":201,"run_attempt":2,"path":".github/workflows/ci.yml","status":"completed","conclusion":"success","event":"push","head_branch":"main","head_sha":"201abc","created_at":"2025-12-31T00:00:00Z","updated_at":"2026-01-01T00:00:10Z","run_started_at":"2026-01-01T00:00:00Z"}]'
+            $run = @{
+                id=201; run_number=201; run_attempt=2; path='.github/workflows/ci.yml'
+                status='completed'; conclusion=$env:RESULT; event='push'; head_branch='main'; head_sha='201abc'
+                created_at='2025-12-31T00:00:00Z'; updated_at='2026-01-01T00:03:10Z'; run_started_at='2026-01-01T00:00:00Z'
+            }
+            ConvertTo-Json -InputObject @($run) -Compress
         }
         'repos/{owner}/{repo}/actions/runs/201/attempts/2/jobs?per_page=100' {
             $pages = Get-Content -Raw (Join-Path $env:FIXTURE_DIR 'jobs.json') | ConvertFrom-Json
-            $pages[1].jobs[1].steps = @(@{name="Check elapsed time ($env:BUDGET s)"})
+            $pages[1].jobs[1].steps = @(@{name="Check elapsed time ($env:TARGET s) [$env:CLASS]"})
             ConvertTo-Json -InputObject $pages -Depth 8 -Compress
         }
         default { throw "unexpected gh invocation: $($GhArgs -join ' ')" }
@@ -210,17 +215,25 @@ function gh {
 & ./ci-timing.ps1 -RunId 201
 exit $LASTEXITCODE
 "#;
-    for (limit, class) in [("180", "warm"), ("420", "cold")] {
+    for (limit, class, result) in [
+        (180, "warm", "success"),
+        (180, "native", "success"),
+        (420, "cold", "success"),
+        (180, "warm", "failure"),
+    ] {
         let output = Command::new("pwsh")
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .env("FIXTURE_DIR", dir.path())
-            .env("BUDGET", limit)
+            .env("TARGET", limit.to_string())
+            .env("CLASS", class)
+            .env("RESULT", result)
             .args(["-NoProfile", "-Command", wrapper])
             .output()
             .expect("launch ci-timing fixture");
         let text = String::from_utf8_lossy(&output.stdout);
-        assert!(
+        assert_eq!(
             output.status.success(),
+            result == "success",
             "{text} {}",
             String::from_utf8_lossy(&output.stderr)
         );
@@ -228,7 +241,8 @@ exit $LASTEXITCODE
             text.contains(&format!("CI #201 attempt 2 201abc {class}")),
             "{text}"
         );
-        assert!(text.contains(&format!("Wall 10/{limit} s")), "{text}");
+        assert!(text.contains(&format!("Wall 190/{limit} s")), "{text}");
+        assert_eq!(text.contains("exceeded"), limit < 190, "{text}");
         assert!(text.contains("4 jobs"), "{text}");
     }
 }
