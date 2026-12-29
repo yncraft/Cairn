@@ -266,6 +266,11 @@ fn folder_backfill_preserves_creation_ticks_and_only_events_adopt_a_replacement(
     assert_eq!(read(), original);
     std::fs::rename(&file, temp.path().join("old.txt")).unwrap();
     create("replacement");
+    let port = RecordingWorkerPort::new(temp.path().join("svc/content"));
+    engine.run_full_backfill_with(&port);
+    let batch = port.all_tasks();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].folder_identity, Some(original.0));
     engine
         .folder_sources
         .write()
@@ -792,6 +797,7 @@ fn incremental_folder_batches_flush_the_document_seed_at_the_change_threshold() 
     let below_threshold_frn = 610_000_001u64;
     engine.run_incremental_with(
         &[ContentIndexTask {
+            folder_identity: None,
             volume_id: u64::from(sid.0),
             frn: below_threshold_frn,
             size: 1,
@@ -810,6 +816,7 @@ fn incremental_folder_batches_flush_the_document_seed_at_the_change_threshold() 
     let threshold_frn = 610_001_024u64;
     let tasks: Vec<ContentIndexTask> = (0..1023)
         .map(|offset| ContentIndexTask {
+            folder_identity: None,
             volume_id: u64::from(sid.0),
             frn: below_threshold_frn + 1 + offset,
             size: 1,
@@ -860,6 +867,7 @@ fn an_uncovered_seed_flush_leaves_the_seed_due_without_cooldown() {
     let pending_frn = 640_000_001u64;
     engine.run_incremental_with(
         &[ContentIndexTask {
+            folder_identity: None,
             volume_id: u64::from(sid.0),
             frn: pending_frn,
             size: 1,
@@ -918,6 +926,7 @@ fn a_failed_seed_write_starts_the_cooldown_from_the_failure() {
     let pending_frn = 650_000_001u64;
     engine.run_incremental_with(
         &[ContentIndexTask {
+            folder_identity: None,
             volume_id: u64::from(sid.0),
             frn: pending_frn,
             size: 1,
@@ -980,6 +989,7 @@ fn stopping_the_content_worker_flushes_the_pending_folder_document_seed() {
     let pending_frn = 620_000_007u64;
     engine.run_incremental_with(
         &[ContentIndexTask {
+            folder_identity: None,
             volume_id: u64::from(sid.0),
             frn: pending_frn,
             size: 1,

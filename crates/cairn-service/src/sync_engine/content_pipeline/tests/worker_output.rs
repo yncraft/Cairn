@@ -69,6 +69,7 @@ fn worker_partial_failure_reports_its_counts_instead_of_a_bare_success() {
     let engine = engine_around(&worker, &temp);
     let tasks: Vec<_> = (0..7)
         .map(|index| ContentIndexTask {
+            folder_identity: None,
             volume_id: 2,
             frn: 100 + index,
             size: 1,
@@ -94,6 +95,7 @@ fn worker_partial_failure_reports_its_counts_instead_of_a_bare_success() {
 fn worker_summary_must_account_for_every_input_task() {
     let temp = tempfile::tempdir().expect("tempdir");
     let task = ContentIndexTask {
+        folder_identity: None,
         volume_id: 2,
         frn: 100,
         size: 1,

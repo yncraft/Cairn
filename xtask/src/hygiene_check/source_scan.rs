@@ -437,6 +437,10 @@ pub(crate) const INCLUDE_SITES: &[(&str, &str)] = &[
     ),
     (
         "crates/cairn-worker/src/lib.rs",
+        "../../cairn-shared/file_id.rs",
+    ),
+    (
+        "crates/cairn-worker/src/lib.rs",
         "../../cairn-shared/win32_path.rs",
     ),
     (

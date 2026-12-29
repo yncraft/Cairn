@@ -854,6 +854,7 @@ fn a_failed_incremental_batch_keeps_the_ready_snapshot() {
     assert_eq!(before.state, ContentIndexState::Ready);
     assert!(engine.backfill_marker_path().exists());
     let tasks = vec![ContentIndexTask {
+        folder_identity: None,
         volume_id: 2,
         frn: 101,
         size: 8,

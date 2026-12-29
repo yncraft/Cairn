@@ -44,6 +44,9 @@ fn truncate_to_char_boundary(text: &mut String, max_bytes: usize) {
 
 #[derive(Error, Debug)]
 pub enum ExtractError {
+    #[cfg(windows)]
+    #[error("file identity no longer matches the index")]
+    IdentityMismatch,
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("Zip extraction error: {0}")]
@@ -121,8 +124,7 @@ pub(crate) fn append_xml_text_event(out: &mut String, event: &Event<'_>) -> bool
     }
 }
 
-fn extract_plain_text(path: &Path, max_bytes: usize) -> Result<String, ExtractError> {
-    let file = open_no_follow(path)?;
+fn extract_plain_text(file: File, max_bytes: usize) -> Result<String, ExtractError> {
     let max_bytes = max_bytes.min(MAX_PLAIN_TEXT_INPUT_BYTES);
     let mut buffer = Vec::new();
     file.take(max_bytes as u64).read_to_end(&mut buffer)?;
@@ -131,8 +133,7 @@ fn extract_plain_text(path: &Path, max_bytes: usize) -> Result<String, ExtractEr
     Ok(text)
 }
 
-fn extract_office(path: &Path, max_bytes: usize) -> Result<String, ExtractError> {
-    let file = open_no_follow(path)?;
+fn extract_office(path: &Path, file: File, max_bytes: usize) -> Result<String, ExtractError> {
     if file.metadata()?.len() > MAX_EXTRACTOR_INPUT_BYTES as u64 {
         return Err(ExtractError::ExpansionLimitExceeded);
     }
@@ -217,8 +218,7 @@ fn extract_office(path: &Path, max_bytes: usize) -> Result<String, ExtractError>
     Ok(extracted_text)
 }
 
-fn extract_pdf(path: &Path, max_bytes: usize) -> Result<String, ExtractError> {
-    let file = open_no_follow(path)?;
+fn extract_pdf(path: &Path, file: File, max_bytes: usize) -> Result<String, ExtractError> {
     let budget = extractor_input_budget(max_bytes);
     let file_len = file.metadata().map(|m| m.len()).ok();
     if let Some(len) = file_len
@@ -289,15 +289,30 @@ fn extract_pdf(path: &Path, max_bytes: usize) -> Result<String, ExtractError> {
     Ok(text)
 }
 
-pub(crate) fn extract_file_text(path: &Path, max_bytes: usize) -> Result<String, ExtractError> {
+pub(crate) fn extract_file_text(
+    path: &Path,
+    max_bytes: usize,
+    folder_identity: Option<cairn_protocol::message::FolderIdentity>,
+) -> Result<String, ExtractError> {
+    let file = open_no_follow(path)?;
+    #[cfg(windows)]
+    if let Some(expected) = folder_identity {
+        let (volume, file_id) = crate::file_id::file_id(&file)?;
+        let opened = cairn_protocol::message::FolderIdentity::Known { volume, file_id };
+        if opened != expected {
+            return Err(ExtractError::IdentityMismatch);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = folder_identity;
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     match ext.to_ascii_lowercase().as_str() {
-        "docx" | "xlsx" | "pptx" => extract_office(path, max_bytes),
-        "pdf" => extract_pdf(path, max_bytes),
+        "docx" | "xlsx" | "pptx" => extract_office(path, file, max_bytes),
+        "pdf" => extract_pdf(path, file, max_bytes),
         "txt" | "md" | "markdown" | "rs" | "py" | "js" | "ts" | "jsx" | "tsx" | "c" | "cpp"
         | "h" | "hpp" | "cs" | "go" | "java" | "json" | "toml" | "yaml" | "yml" | "xml"
         | "html" | "css" | "csv" | "log" | "ini" | "conf" | "bat" | "cmd" | "ps1" | "sh" => {
-            extract_plain_text(path, max_bytes)
+            extract_plain_text(file, max_bytes)
         }
         _ => Err(ExtractError::Unsupported(ext.to_string())),
     }
@@ -394,7 +409,8 @@ mod tests {
             return;
         }
 
-        let err = extract_file_text(&link, 1024).expect_err("extraction must not follow the link");
+        let err =
+            extract_file_text(&link, 1024, None).expect_err("extraction must not follow the link");
         assert!(matches!(err, ExtractError::Io(_)));
     }
 
@@ -427,7 +443,7 @@ mod tests {
             ],
         );
 
-        let text = extract_file_text(&path, 4096).expect("extract");
+        let text = extract_file_text(&path, 4096, None).expect("extract");
         for expected in ["quarterly report", "R&D", "don't", "A–B", "cdata_token"] {
             assert!(text.contains(expected), "missing {expected:?} in {text:?}");
         }
@@ -446,7 +462,7 @@ mod tests {
             .expect("set sparse length");
         drop(file);
 
-        let err = extract_file_text(&path, 1024)
+        let err = extract_file_text(&path, 1024, None)
             .expect_err("an oversized archive must be refused before ZIP parsing");
         assert!(matches!(err, ExtractError::ExpansionLimitExceeded));
     }
@@ -507,7 +523,7 @@ mod tests {
         let medium_bomb = dir.path().join("medium_bomb.docx");
         let medium_payload = "x".repeat(16 * 1024);
         write_zip(&medium_bomb, &[("word/document.xml", &medium_payload)]);
-        let err = extract_file_text(&medium_bomb, 2048)
+        let err = extract_file_text(&medium_bomb, 2048, None)
             .expect_err("8x entry must exceed tightened expansion budget");
         assert!(matches!(err, ExtractError::ExpansionLimitExceeded));
 
@@ -517,7 +533,7 @@ mod tests {
             "中".repeat(400)
         );
         write_zip(&cjk_doc, &[("word/document.xml", &xml)]);
-        let text = extract_file_text(&cjk_doc, 100).expect("extract cjk");
+        let text = extract_file_text(&cjk_doc, 100, None).expect("extract cjk");
         assert!(text.len() <= 100, "len was {}", text.len());
         assert!(!text.is_empty());
     }
@@ -530,7 +546,7 @@ mod tests {
         let mut oversized = Vec::from(b"%PDF-1.4\n".as_slice());
         oversized.resize(32 * 1024, b' ');
         std::fs::write(&huge_pdf, &oversized).expect("write huge pdf");
-        let err = extract_file_text(&huge_pdf, 1024)
+        let err = extract_file_text(&huge_pdf, 1024, None)
             .expect_err("oversized PDF must abort before full parse");
         assert!(
             matches!(&err, ExtractError::Pdf(msg) if msg.contains("budget")),
@@ -540,7 +556,7 @@ mod tests {
         let valid_pdf = dir.path().join("sample.pdf");
         let body = format!("Cairn PDF test {}", "alpha ".repeat(80));
         std::fs::write(&valid_pdf, build_minimal_pdf(&body)).expect("write valid pdf");
-        let extracted = extract_file_text(&valid_pdf, 64).expect("extract valid pdf");
+        let extracted = extract_file_text(&valid_pdf, 64, None).expect("extract valid pdf");
         assert!(extracted.len() <= 64, "len was {}", extracted.len());
         assert!(extracted.contains("Cairn PDF test"), "{extracted:?}");
     }
@@ -553,10 +569,10 @@ mod tests {
         let pdf = build_pdf_with_font("BT /F1 12 Tf 72 720 Td <4E2D6587> Tj ET", font, &[]);
         std::fs::write(&path, pdf).expect("write pdf");
 
-        let text = extract_file_text(&path, 4096).expect("extract chinese pdf");
+        let text = extract_file_text(&path, 4096, None).expect("extract chinese pdf");
         assert!(text.contains("中文"), "{text:?}");
 
-        let truncated = extract_file_text(&path, 4).expect("extract truncated pdf");
+        let truncated = extract_file_text(&path, 4, None).expect("extract truncated pdf");
         assert_eq!(truncated.trim(), "中");
         assert!(truncated.len() <= 4, "len was {}", truncated.len());
     }
@@ -578,7 +594,7 @@ mod tests {
         let pdf = build_pdf_with_font("BT /F1 12 Tf 72 720 Td (AB) Tj ET", font, &[tounicode]);
         std::fs::write(&path, pdf).expect("write pdf");
 
-        let text = extract_file_text(&path, 4096).expect("extract chinese pdf");
+        let text = extract_file_text(&path, 4096, None).expect("extract chinese pdf");
         assert!(text.contains("中B"), "{text:?}");
         assert!(!text.contains("AB"), "{text:?}");
     }
@@ -595,7 +611,7 @@ mod tests {
         }
         writer.finish().unwrap();
 
-        let err = extract_file_text(&many_entries_zip, 64 * 1024)
+        let err = extract_file_text(&many_entries_zip, 64 * 1024, None)
             .expect_err("over-limit ZIP entry count must be rejected");
         assert!(matches!(err, ExtractError::ExpansionLimitExceeded));
     }

@@ -18,6 +18,7 @@ All notable user-facing changes to Cairn are documented in this file.
 
 ### Bug fixes
 
+- Skip a file replaced while its contents are waiting to be indexed.
 - Stop a move to the Recycle Bin if the selected file has been replaced.
 - Clear the previous row selection as soon as the sort order changes, even while new results are loading.
 - Handle Escape once when closing the folder or journal dialog from its input field.
