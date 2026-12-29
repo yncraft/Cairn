@@ -19,6 +19,9 @@ pub(crate) struct DesktopTestArgs {
     /// Run Win32 smoke tests with the native window host off screen
     #[arg(long, default_value_t = false)]
     windows_smoke: bool,
+    /// Run a single file from tests/windows on its own desktop
+    #[arg(long, conflicts_with_all = ["headless", "integration", "windows_smoke", "all", "shard"])]
+    window_file: Option<std::ffi::OsString>,
     /// Run headless fixtures, headless integration tests, and Win32 smoke tests
     #[arg(long, default_value_t = false)]
     all: bool,
@@ -50,8 +53,7 @@ impl DesktopTestArgs {
         }
         #[cfg(windows)]
         {
-            if (self.windows_smoke || self.all)
-                && self.shard.is_some()
+            if self.window_file.is_some()
                 && let Some(status) = test_desktop::run_isolated()
                     .map_err(|err| format!("start Win32 test desktop: {err}"))?
             {
@@ -131,6 +133,18 @@ mod windows_runner {
         let desktop = workspace.join("desktop");
         crate::nsh_hosts::prepare(workspace, "rust")?;
         let tests = desktop.join("tests");
+        let runner = NshRunner {
+            nsh: args.nsh.as_deref().unwrap_or(Path::new("nsh")),
+            desktop: &desktop,
+            filter: args.filter.as_deref(),
+        };
+        if let Some(name) = args.window_file {
+            let file = collect_test_files(&tests.join("windows"), Suite::Windows)?
+                .into_iter()
+                .find(|file| file.path.file_name() == Some(name.as_os_str()))
+                .ok_or_else(|| format!("unknown Win32 test file: {}", name.to_string_lossy()))?;
+            return runner.run_tests(&[file], 1);
+        }
         let mut files = Vec::new();
         let fixtures = args.all || (!args.integration && !args.windows_smoke);
         if fixtures {
@@ -153,12 +167,7 @@ mod windows_runner {
         if headless.is_empty() && windows.is_empty() {
             return Err("desktop shard has no files".into());
         }
-        NshRunner {
-            nsh: args.nsh.as_deref().unwrap_or(Path::new("nsh")),
-            desktop: &desktop,
-            filter: args.filter.as_deref(),
-        }
-        .run(&headless, &windows, args.shard.is_some())
+        runner.run(&headless, &windows)
     }
 
     fn collect_test_files(dir: &Path, suite: Suite) -> Result<Vec<TestFile>, String> {
@@ -185,25 +194,29 @@ mod windows_runner {
         Ok(files)
     }
 
+    fn parallel<T: Sync>(
+        cores: usize,
+        jobs: &[T],
+        run: impl Fn(&T) -> Result<(), String> + Sync + Send,
+    ) -> Result<(), String> {
+        if jobs.is_empty() {
+            return Ok(());
+        }
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(cores.min(jobs.len()))
+            .build()
+            .map_err(|err| format!("start desktop test workers: {err}"))?
+            .install(|| jobs.iter().par_bridge().try_for_each(run))
+    }
+
     struct NshRunner<'a> {
         nsh: &'a Path,
         desktop: &'a Path,
         filter: Option<&'a str>,
     }
 
-    enum Batch<'a> {
-        Headless(&'a [TestFile]),
-        Isolated(&'a [TestFile]),
-        Window { part: usize, parts: usize },
-    }
-
     impl NshRunner<'_> {
-        fn run(
-            &self,
-            headless: &[TestFile],
-            windows: &[TestFile],
-            isolated: bool,
-        ) -> Result<(), String> {
+        fn run(&self, headless: &[TestFile], windows: &[TestFile]) -> Result<(), String> {
             let cores = thread::available_parallelism()
                 .map_err(|err| format!("determine desktop test parallelism: {err}"))?
                 .get();
@@ -213,83 +226,33 @@ mod windows_runner {
             if !restored && let Some(bootstrap) = batches.next() {
                 self.run_tests(bootstrap, cores)?;
             }
-            let cost = |files: &[TestFile]| files.iter().map(|file| file.cost).sum::<u64>();
-            let mut ready: Vec<_> = batches
-                .map(|files| (cost(files), Batch::Headless(files)))
-                .collect();
-            let parts = windows.len();
-            let mut native = if windows.is_empty() {
-                Vec::new()
-            } else if isolated {
-                vec![(cost(windows), Batch::Isolated(windows))]
-            } else {
-                windows
-                    .iter()
-                    .enumerate()
-                    .map(|(index, file)| {
-                        (
-                            file.cost,
-                            Batch::Window {
-                                part: index + 1,
-                                parts,
-                            },
-                        )
-                    })
-                    .collect()
+            let batches: Vec<_> = batches.collect();
+            let run_headless = || parallel(cores, &batches, |files| self.run_tests(files, 1));
+            let run_windows = || {
+                let files = match windows.split_last() {
+                    Some((first, rest)) if !restored => {
+                        self.run_window(first)?;
+                        rest
+                    }
+                    _ => windows,
+                };
+                parallel(cores, files, |file| self.run_window(file))
             };
-            let workers = cores.min(ready.len() + native.len()).max(1);
-            let bootstrap = if !restored && native.len() > 1 {
-                native.pop()
-            } else {
-                None
-            };
-            let concurrent = if bootstrap.is_some() {
-                ready.drain(..(workers - 1).min(ready.len())).collect()
-            } else {
-                Vec::new()
-            };
-            ready.extend(native);
-            ready.sort_by_key(|job| std::cmp::Reverse(job.0));
-            let pool = rayon::ThreadPoolBuilder::new()
-                .num_threads(workers)
-                .build()
-                .map_err(|err| format!("start desktop test workers: {err}"))?;
-            let (initial, remaining) = pool.install(|| {
-                rayon::join(
-                    || {
-                        concurrent
-                            .into_par_iter()
-                            .try_for_each(|(_, job)| self.launch(job))
-                    },
-                    || {
-                        if let Some((_, job)) = bootstrap {
-                            self.launch(job)?;
-                        }
-                        ready
-                            .into_iter()
-                            .par_bridge()
-                            .try_for_each(|(_, job)| self.launch(job))
-                    },
-                )
-            });
-            initial.and(remaining)
+            thread::scope(|scope| {
+                let native = scope.spawn(run_windows);
+                let result = run_headless();
+                native
+                    .join()
+                    .expect("Win32 coordinator panicked")
+                    .and(result)
+            })
         }
 
-        fn launch(&self, batch: Batch<'_>) -> Result<(), String> {
-            match batch {
-                Batch::Headless(files) => self.run_tests(files, 1),
-                Batch::Isolated(files) => files
-                    .iter()
-                    .try_for_each(|file| self.run_tests(std::slice::from_ref(file), 1)),
-                Batch::Window { part, parts } => self.run_windows_part(part, parts),
-            }
-        }
-
-        fn run_windows_part(&self, part: usize, parts: usize) -> Result<(), String> {
+        fn run_window(&self, file: &TestFile) -> Result<(), String> {
             let mut command = Command::new(std::env::current_exe().map_err(|err| err.to_string())?);
             command
-                .args(["test-desktop", "--windows-smoke", "--shard"])
-                .arg(format!("{part}/{parts}"))
+                .args(["test-desktop", "--window-file"])
+                .arg(file.path.file_name().expect("collected file has a name"))
                 .arg("--nsh")
                 .arg(self.nsh);
             if let Some(filter) = self.filter {
