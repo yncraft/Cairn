@@ -92,7 +92,7 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $env:GITHUB_REF = 'refs/pull/1/merge'
             $env:GITHUB_EVENT_NAME = 'pull_request'
             $env:CAIRN_REFERENCE_RUN = 'false'
-            foreach ($path in 'Cargo.toml', 'crates/cairn-core/Cargo.toml', 'crates/cairn-native/src/lib.rs', 'desktop/ext/nsh-icon/src/lib.rs', 'Cargo.lock', 'xtask/nsh.lock', 'desktop/nsh.lock', 'desktop/nsh.json', 'rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml', 'xtask/src/nsh_hosts.rs') {
+            foreach ($path in 'Cargo.toml', 'crates/cairn-core/Cargo.toml', 'crates/cairn-native/src/lib.rs', 'desktop/ext/nsh-icon/src/lib.rs', 'desktop/locales/en-US.ftl', 'assets/illustrations/catalog-dark.svg', 'assets/fonts/NotoSerifSC-Regular.ttf', 'Cargo.lock', 'xtask/nsh.lock', 'desktop/nsh.lock', 'desktop/nsh.json', 'rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml', 'xtask/src/nsh_hosts.rs') {
                 if ((Get-Plan @('README.md', $path)).cache -cne 'cold') { throw "$path must use the cold budget" }
             }
             $env:CAIRN_COLD_RUN = 'true'

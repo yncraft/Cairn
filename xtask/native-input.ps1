@@ -40,13 +40,22 @@ function Add-NativeInput([string]$path) {
         [array]::Sort($entries, [StringComparer]::OrdinalIgnoreCase)
         foreach ($entry in $entries) { Add-NativeInput $entry }
     } else {
-        $hash.AppendData([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($path)))
+        $relative = [IO.Path]::GetRelativePath($root, $path).Replace('\', '/')
+        $bytes = [IO.File]::ReadAllBytes($path)
+        $hash.AppendData([Text.Encoding]::UTF8.GetBytes("$relative`0"))
+        $hash.AppendData([BitConverter]::GetBytes($bytes.Length))
+        $hash.AppendData($bytes)
     }
 }
 try {
-    foreach ($item in 'rust-toolchain.toml','forge-toolchain.toml','.cargo/config.toml','desktop/.cargo/config.toml',
-            'Cargo.toml','Cargo.lock','xtask/nsh.lock','xtask/src/nsh_hosts.rs','crates','desktop/ext','desktop/nsh.lock') {
+    . (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
+    foreach ($item in $nativeFiles + $nativeTrees) {
         Add-NativeInput (Join-Path $root $item)
+    }
+    foreach ($pattern in $nativeResources) {
+        foreach ($file in Get-ChildItem -Path (Join-Path $root $pattern) -File | Sort-Object Name) {
+            Add-NativeInput $file.FullName
+        }
     }
     $manifest = Get-Content -Raw -LiteralPath $AppManifest | ConvertFrom-Json -AsHashtable
     $manifest.Remove('version')
