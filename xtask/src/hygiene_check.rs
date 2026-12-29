@@ -1086,11 +1086,8 @@ mod tests {
         .expect("testing doc");
 
         let valid_ci = "\
-function Invoke-IgnoredTest {
-  $testArgs = @($Filter, '--ignored', '--nocapture', '--exact')
-}
-Invoke-IgnoredTest -Exe $demoLib -Filter 'sub::hardware_round_trip'
-Invoke-IgnoredTest -Exe $seamBin -Filter 'seam_round_trip'
+& $demoLib 'sub::hardware_round_trip' --ignored --exact
+& $seamBin 'seam_round_trip' --ignored --exact
 $output = & package-test.exe sub::hardware_round_trip --ignored --nocapture --exact 2>&1
 if ($tests -match 'hardware_round_trip') { Write-Host $tests }
 ";
