@@ -463,13 +463,22 @@ mod tests {
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .args(["-NoProfile", "-Command", r#"
                 $ErrorActionPreference = 'Stop'
+                $env:GITHUB_REF = 'refs/heads/main'
+                function Get-Plan([string[]]$files) {
+                    $plan = @{}
+                    foreach ($entry in & ./changes.ps1 -Paths $files) {
+                        $key, $value = $entry -split '=', 2
+                        $plan[$key] = $value
+                    }
+                    $plan
+                }
                 function Assert-Plan([string[]]$files, [string]$expected) {
-                    $plan = & ./changes.ps1 -Paths $files
-                    $quality = @($plan[1].Substring(7) | ConvertFrom-Json)
-                    $tests = @($plan[2].Substring(6) | ConvertFrom-Json)
-                    $desktop = @($plan[3].Substring(8) | ConvertFrom-Json)
+                    $plan = Get-Plan $files
+                    $quality = @($plan.verify | ConvertFrom-Json)
+                    $tests = @($plan.tests | ConvertFrom-Json)
+                    $desktop = @($plan.desktop_jobs | ConvertFrom-Json)
                     $stages = ($quality + $tests + $desktop).stage -join ','
-                    if (($tests.Count -gt 0) -ne ($plan[0] -eq 'rust=true')) { throw "Rust plan mismatch" }
+                    if (($tests.Count -gt 0) -ne ($plan.rust -eq 'true')) { throw "Rust plan mismatch" }
                     if ($tests.stage -match '^(ui|windows|headless)$') { throw "UI blocks Rust inventory comparison" }
                     if ($desktop.Count) {
                         $ui = @($desktop | Where-Object stage -eq 'ui')
@@ -484,8 +493,8 @@ mod tests {
                 $full = 'rust-quality,engine,desktop,ui'
                 Assert-Plan @() $full
                 function Assert-Reference {
-                    $plan = & ./changes.ps1 -Paths @()
-                    $rust = $plan[2].Substring(6) | ConvertFrom-Json
+                    $plan = Get-Plan @()
+                    $rust = $plan.tests | ConvertFrom-Json
                     if (($rust.Where({ $_.inventory }).stage -join ',') -cne 'engine,desktop') { throw 'Missing inventory comparison' }
                     if (($rust.Where({ $_.wrapper }).stage -join ',') -cne 'desktop') { throw 'Expected one Forge wrapper check' }
                 }
@@ -497,8 +506,8 @@ mod tests {
                 Assert-Reference
                 $env:GITHUB_EVENT_NAME = 'push'
                 $env:CAIRN_COLD_RUN = 'false'
-                $plan = & ./changes.ps1 -Paths @()
-                if (($plan[2].Substring(6) | ConvertFrom-Json).Where({ $_.inventory -or $_.wrapper }).Count) { throw 'Unexpected reference workload' }
+                $plan = Get-Plan @()
+                if (($plan.tests | ConvertFrom-Json).Where({ $_.inventory -or $_.wrapper }).Count) { throw 'Unexpected reference workload' }
                 Assert-Plan @('docs/a.md', 'README.md') 'docs'
                 Assert-Plan @('.github/workflows/forge-warmup.yml') 'automation'
                 Assert-Plan @('desktop/tests/a.test.tsx') 'repository,ui,bindings'

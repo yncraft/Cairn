@@ -80,12 +80,6 @@ $tests = @(
     }
 )
 
-$desktop = @(
-    if ($ui) {
-        $workloads['nsh-ui']
-        if (!$rust) { $workloads['nsh-bindings'] }
-    }
-)
 $splitUi = $ui -and !$cold -and $env:GITHUB_REF -notlike 'refs/heads/main'
 $desktopJobs = @(
     if ($splitUi) {
@@ -110,6 +104,5 @@ $desktopJobs = @(
 "rust=$($rust.ToString().ToLowerInvariant())"
 "verify=$(ConvertTo-Json -InputObject $stages -Compress)"
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
-"desktop=$(ConvertTo-Json -InputObject $desktop -Compress)"
 "desktop_jobs=$(ConvertTo-Json -InputObject $desktopJobs -Compress)"
 "cache=$(if ($cold) { 'cold' } else { 'warm' })"
