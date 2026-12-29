@@ -42,9 +42,9 @@ MSVC 发布程序保留行号和同名 PDB 引用。C 与 C++ 编译共用路径
 
 [统一入口](../../scripts/xtask.ps1) 用本地 Forge store 引导 xtask。业务构建复用该 store，在启用 R2 时为同步传输预留并发容量，显式并发设置优先。Forge 缓存键包含编译器绝对路径，预装 stable 与锁定版本一致时，构建和预热均使用 stable 目录。
 
-PR 只读访问 Actions 缓存（L1）和 R2（L2）。主分支限容后发布 L1 编译单元和依赖源。主分支和发布标签通过受保护环境写入 R2。
+PR 只读访问 Actions 缓存（L1）和 R2（L2）。主分支按工作负载发布 L1，完整构建只保留本次使用的单元。回收后编译单元与依赖归档相同的快照直接复用。主分支和发布标签通过受保护环境写入 R2。
 
-- `cache warm <workload> --target snapshot` 刷新 L1，R2 保持只读。`nsh-bytecode` 依次编译字节码、检查绑定，共用描述程序。UI 与字节码宿主核验原生程序及构建记录，其余工作负载以复用或新增的编译单元验收。
+- `cache warm <workload> --target snapshot` 刷新 L1，R2 保持只读。桌面发布与工作区检查共用字节码产物。独立预热时复用字节码宿主，缺失时在隔离的 store 中构建。UI 与字节码宿主核验原生程序及构建记录，其余工作负载以复用或新增的编译单元验收。
 - `--target remote` 使用干净的运行器直接验证 R2，必须有远端命中或上传。用 `cache configure` 检查访问权限，`cache status` 查看用量。
 
 每日维护任务负责删除。全桶达到 8 GB 时，按最后修改时间从早到晚回收 `forge/` 对象，目标为 7.5 GB；同时清理已关闭 PR 缓存，并将 `main` 各 L1 谱系收敛保留最近两代。用 `cache gc --remote --dry-run` 预览回收范围。
