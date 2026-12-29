@@ -124,6 +124,7 @@ try {
         $env:CARGO_TARGET_DIR
     }
     $build = @('build', '--profile', $profile, '--no-llvm-fallback', '--locked', '-p', 'xtask', '--bin', 'CairnXtask') + $features
+    if ($env:CAIRN_COLD_RUN -eq 'true') { $build += '--no-store' }
     $launcher = Join-Path $root 'xtask/forge-process.ps1'
     $bootstrap = & $launcher -Bootstrap $forge
     $bootstrap.Environment['CARGO_TARGET_DIR'] = $xtaskTarget

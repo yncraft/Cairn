@@ -21,6 +21,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CAIRN_COLD_RUN: ${{ github.event.inputs.cold == 'true' }}
+
 jobs:
   bundles:
     name: Desktop bytecode and bindings
@@ -59,7 +62,7 @@ jobs:
         env: *store
         run: ./scripts/xtask.ps1 ci-verify bindings
       - name: Save Forge L1 cache
-        if: success() && github.ref == 'refs/heads/main'
+        if: success() && github.ref == 'refs/heads/main' && github.event.inputs.cold != 'true'
         uses: ./.github/actions/save-forge-cache # zizmor: ignore[self-repository]
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}

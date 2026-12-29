@@ -235,24 +235,28 @@ pub(crate) fn release_build(command: &mut Command) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn store_option() -> Option<&'static str> {
+    env::var_os("CAIRN_COLD_RUN")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        .then_some("--no-store")
+}
+
 pub(crate) fn command(workspace: &Path, action: &str) -> Result<Command, String> {
     let home =
         discover_forge_home(workspace, None).ok_or("install the pinned Forge toolchain first")?;
-    let mut cmd = base_command(
-        workspace,
-        &home,
-        env::var_os("FORGE_STORE").map(PathBuf::from),
-    )?;
+    let mut cmd = compiler(workspace, &home)?;
     cmd.arg(action);
     cmd.args(POLICY);
     Ok(cmd)
 }
 
-pub(crate) fn base_command(
-    workspace: &Path,
-    home: &Path,
-    store: Option<PathBuf>,
-) -> Result<Command, String> {
+pub(crate) fn compiler(workspace: &Path, home: &Path) -> Result<Command, String> {
+    let mut command = base_command(workspace, home, None)?;
+    command.args(store_option());
+    Ok(command)
+}
+
+fn base_command(workspace: &Path, home: &Path, store: Option<PathBuf>) -> Result<Command, String> {
     configured_command(
         workspace,
         home,
@@ -326,6 +330,7 @@ impl ForgeArgs {
             xtask::target_dir(workspace),
             env::var_os("FORGE_STORE").map(PathBuf::from),
         )?;
+        command.args(store_option());
         let status = command
             .status()
             .map_err(|err| format!("run {}: {err}", Path::new(command.get_program()).display()))?;

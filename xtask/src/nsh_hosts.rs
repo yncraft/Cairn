@@ -89,6 +89,7 @@ fn dispatch(role: &std::ffi::OsStr) -> Result<(), String> {
     crate::forge_env::configure_dev(&mut forge)?;
     match args.first().and_then(|arg| arg.to_str()) {
         Some("check") if Path::new(role).is_absolute() => {
+            forge.args(crate::forge::store_option());
             forge.env("CARGO_TARGET_DIR", Path::new(role));
             if let Some((workspace, unified)) = unified_extension_check(&args)? {
                 forge.current_dir(workspace).args(unified);
@@ -97,7 +98,10 @@ fn dispatch(role: &std::ffi::OsStr) -> Result<(), String> {
             }
         }
         Some("build") => {
-            forge.args(&args).arg("--locked");
+            forge
+                .args(&args)
+                .arg("--locked")
+                .args(crate::forge::store_option());
             if !Path::new(role).is_absolute() {
                 use clap::ValueEnum;
                 let hosts =

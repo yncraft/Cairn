@@ -33,12 +33,15 @@ on:
         type: boolean
         default: false
       cold:
-        description: Run the full suite with empty stores and no cache publication
+        description: Run the full suite without restoring or populating shared caches
         type: boolean
         default: false
 
 permissions:
   contents: read
+
+env:
+  CAIRN_COLD_RUN: ${{ inputs.cold == true }}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}-{1}', github.event_name, github.sha) }}
@@ -79,7 +82,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CAIRN_PUSH_BASE: ${{ github.event.before }}
-          CAIRN_COLD_RUN: ${{ inputs.cold }}
           CAIRN_REFERENCE_RUN: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
         shell: pwsh
         run: ./scripts/xtask.ps1 classify-changes "$env:RUNNER_TEMP/run.json" >> $env:GITHUB_OUTPUT

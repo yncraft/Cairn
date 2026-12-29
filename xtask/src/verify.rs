@@ -107,7 +107,7 @@ fn run_forge(
     mode: OutputMode,
     args: &[String],
 ) -> Result<(), String> {
-    let command = forge::base_command(workspace, home, None)?;
+    let command = forge::compiler(workspace, home)?;
     run_tool(command, mode, "forge", args)
 }
 
@@ -301,7 +301,7 @@ fn verify(options: Options, bundles: Option<&Path>) -> bool {
             "0 warnings",
             Some(format!("forge {}", clippy_args.join(" "))),
             || {
-                let mut cmd = forge::base_command(&workspace, &home, None)?;
+                let mut cmd = forge::compiler(&workspace, &home)?;
                 if let Some(dir) = bundles {
                     cmd.env(crate::ci::nsh_bundle::DIRECTORY, dir);
                 }
