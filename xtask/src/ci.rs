@@ -295,7 +295,7 @@ impl Binaries {
 pub(crate) fn compile_binaries(workspace: &Path, group: Option<Binaries>) -> Result<(), String> {
     let mut cmd = forge::command(workspace, "build")?;
     cmd.args(["--release", "--bins"]);
-    forge::clear_dev_env(&mut cmd);
+    forge::release_build(&mut cmd)?;
     let groups: &[Binaries] = match &group {
         Some(set) => std::slice::from_ref(set),
         None => &[Binaries::Engine, Binaries::Desktop],

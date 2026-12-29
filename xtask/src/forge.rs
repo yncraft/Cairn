@@ -228,6 +228,13 @@ pub(crate) fn clear_dev_env(command: &mut Command) {
     command.env_remove(crate::forge_env::DEV_CODEGEN_THREADS_ENV);
 }
 
+pub(crate) fn release_build(command: &mut Command) -> Result<(), String> {
+    clear_dev_env(command);
+    #[cfg(windows)]
+    crate::msvc_link::configure(command)?;
+    Ok(())
+}
+
 pub(crate) fn command(workspace: &Path, action: &str) -> Result<Command, String> {
     let home =
         discover_forge_home(workspace, None).ok_or("install the pinned Forge toolchain first")?;
@@ -342,6 +349,7 @@ impl ForgeArgs {
         let packages = match self.action {
             Action::Diagnose => unreachable!(),
             Action::Build { packages } => {
+                release_build(&mut command)?;
                 command.arg("build");
                 if packages.is_empty() {
                     command.arg("--workspace");
@@ -353,6 +361,9 @@ impl ForgeArgs {
                 list,
                 include_ignored,
             } => {
+                if self.release {
+                    clear_dev_env(&mut command);
+                }
                 command.arg("test").args(TEST);
                 if list {
                     command.arg("--list");
@@ -365,7 +376,6 @@ impl ForgeArgs {
         };
         if optimized {
             command.arg("--release");
-            clear_dev_env(&mut command);
         }
         command.args(POLICY);
         for package in packages {

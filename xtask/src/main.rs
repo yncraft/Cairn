@@ -28,6 +28,8 @@ mod gate_common;
 mod hygiene_check;
 #[cfg(feature = "gates")]
 mod i18n_check;
+#[cfg(windows)]
+mod msvc_link;
 mod nsh_hosts;
 #[cfg(feature = "gates")]
 mod size_check;
@@ -579,6 +581,10 @@ fn run(command: &mut Command) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if msvc_link::requested() {
+        return msvc_link::link();
+    }
     if let Some(status) = nsh_hosts::run_cargo_request() {
         return status;
     }
