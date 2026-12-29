@@ -20,7 +20,7 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "nsh";
-import { ToastManager, ToastStack, type ToastEntry } from "nsh/base";
+import { Button as BaseButton, ToastManager, ToastStack, type ToastEntry } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { X } from "../../lib/icons";
 import { hasModalRoot, registerLayer } from "../../lib/ui/layer";
@@ -303,13 +303,13 @@ function Dismiss(props: { label: string; id: string; queue: ToastControls["queue
   const size = () => props.stacked ? 20 : 24;
   return <View class="bg-popover" style={{ borderRadius: size() / 2, flexShrink: 0,
     boxShadow: props.stacked ? "none" : surfaceShadow("hint") }}>
-    <View role="button" testID={"toast-close-" + props.id} accessibilityLabel={props.label} focusable={props.enabled}
+    <BaseButton disabled={!props.enabled} testID={"toast-close-" + props.id} accessibilityLabel={props.label} focusable={props.enabled}
       hitSlop={3} onPress={() => props.queue.dismiss(props.id)} hoverStyle={feedback.hoverStyle()}
       focusVisibleStyle={feedback.focusRing()} activeStyle={feedback.pressStyle("ghost")}
       class="items-center justify-center" style={{ width: size(), height: size(), borderRadius: size() / 2 }}>
       <Icon icon={X} size={props.stacked ? 13 : 15} class="text-muted-foreground" />
       <ProgressRing size={size()} fraction={props.queue.progress(props.id)} />
-    </View>
+    </BaseButton>
   </View>;
 }
 
@@ -387,12 +387,12 @@ function Notice(props: ToastControls & { entry: NoticeEntry; front: boolean; inc
             </If>
           </View>
           <If when={action()}>{button =>
-            <View role="button" testID={"toast-action-" + id} focusable={interactive()} accessibilityLabel={button().label}
+            <BaseButton disabled={!interactive()} testID={"toast-action-" + id} focusable={interactive()} accessibilityLabel={button().label}
               class="items-center justify-center rounded" style={{ minHeight: 28, paddingHorizontal: actionInset, flexShrink: 0 }}
               hoverStyle={feedback.hoverStyle()} focusVisibleStyle={feedback.focusRing()} activeStyle={feedback.pressStyle("ghost")}
-              onPress={() => { if (interactive()) queue.invoke(id); }}>
+              onPress={() => queue.invoke(id)}>
               <Text class="text-foreground" style={{ fontSize: 13 }}>{button().label}</Text>
-            </View>}</If>
+            </BaseButton>}</If>
           <If when={props.stacked}>
             <Dismiss label={props.dismissLabel} id={id} queue={queue} enabled={interactive()} stacked />
           </If>
