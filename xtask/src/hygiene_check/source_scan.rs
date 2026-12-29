@@ -372,6 +372,10 @@ pub(crate) const INCLUDE_SITES: &[(&str, &str)] = &[
         "../../cairn-shared/format_count.rs",
     ),
     (
+        "crates/cairn-desktop/src/os/recycle_identity.rs",
+        "../../../cairn-shared/file_entry.rs",
+    ),
+    (
         "crates/cairn-host/build.rs",
         "../../crates/cairn-shared/identity.rs",
     ),
@@ -398,6 +402,10 @@ pub(crate) const INCLUDE_SITES: &[(&str, &str)] = &[
     (
         "crates/cairn-service/src/lib.rs",
         "../../cairn-shared/win32_wide.rs",
+    ),
+    (
+        "crates/cairn-service/src/sync_engine/folder_source/scan.rs",
+        "../../../../cairn-shared/file_entry.rs",
     ),
     (
         "crates/cairn-setup-bin/build.rs",

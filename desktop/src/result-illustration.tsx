@@ -68,12 +68,12 @@ function CatalogDrawer(props: { layers: Drawer; introduce: boolean }) {
   const extended = () => state() === "extended";
   const travel = () => reduceMotion() ? 0 : extended() ? extension : state() === "entering" ? -7 : 0;
   return <>
-    <View class="absolute inset-0" style={{ ...motion.transition("transform", "slow"),
-      transitionDuration: 240, transitionDelay: extended() ? 0 : 35,
+    <View class="absolute inset-0" style={{ ...motion.transition("transform", "slower"),
+      transitionDelay: extended() ? 0 : motion.stagger.retract,
       transform: [{ translateX: -travel() }, { translateY: travel() * slope }] }}>
       <Icon icon={props.layers.tray} style={size} />
       <Icon icon={props.layers.card} class="absolute inset-0" style={{ ...size, ...motion.transition("transform", "fast"),
-        transitionDelay: extended() ? 55 : 0, transform: [{ translateY: extended() && !reduceMotion() ? -5 : 0 }] }} />
+        transitionDelay: extended() ? motion.stagger.lift : 0, transform: [{ translateY: extended() && !reduceMotion() ? -5 : 0 }] }} />
       <If when={reduceMotion()}><Icon icon={props.layers.accent} class="absolute inset-0" style={accent(extended())} /></If>
       <Icon icon={props.layers.fascia} class="absolute inset-0" style={size} />
     </View>
@@ -92,7 +92,7 @@ export function ResultIllustration(props: { art: ResultArtwork; engaged: boolean
   });
   const keycap = (): ViewStyle => ({
     ...motion.transition("transform", "fast"),
-    transitionDuration: active() ? 100 : motion.fast.duration,
+    transitionDuration: active() ? motion.pressTiming.duration : motion.fast.duration,
     transform: [{ translateY: active() ? 2.5 : 0 }],
   });
   const screen = (): ViewStyle => ({

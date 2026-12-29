@@ -43,7 +43,8 @@ test("service acknowledgements govern switches across pending changes, conflicts
   expect(app.shows("id:confirmation")).toBe(true);
   await app.host.send("reply", { outcome: "failed", content: true, property: true });
   await app.waitFor("text:无法清空内容索引");
-  expect(app.accessibility("id:confirm-action")?.disabled).toBe(true);
+  expect(app.accessibility("id:confirm-action")?.disabled).not.toBe(true);
+  expect(app.shows("id:confirm-error")).toBe(true);
   expect(app.shows("text:revision 1")).toBe(true);
   await app.press("id:confirm-cancel");
   await show();
@@ -57,6 +58,24 @@ test("service acknowledgements govern switches across pending changes, conflicts
   await show();
   expect(app.accessibility("id:index-content")?.checked).toBe("false");
   expect(app.accessibility("id:index-property")?.checked).toBe("true");
+});
+
+test("a failed clear retries in the same confirmation after reading fresh settings", async () => {
+  const app = await open("./index-settings.tsx", options);
+  await app.press("id:brand-menu");
+  await app.press("id:brand-index");
+  await app.waitUntil(() => app.accessibility("id:index-clear")?.disabled === false);
+  await app.press("id:index-clear");
+  await app.press("id:confirm-action");
+  await app.waitFor("text:clearContent");
+  await app.host.send("reply", { outcome: "failed", content: true, property: false });
+  await app.waitFor("id:confirm-error");
+  await app.waitUntil(() => !app.accessibility("id:confirm-action")?.busy);
+  await app.press("id:confirm-action");
+  await app.waitFor("text:clearContent,clearContent");
+  await app.host.send("reply", { outcome: "applied", content: false, property: false });
+  await app.waitFor("id:confirmation", { state: "gone" });
+  expect(app.shows("text:revision 1")).toBe(true);
 });
 
 test("a late service reply cannot close a new confirmation after restoring the window", async () => {
@@ -84,7 +103,7 @@ test("a long source path fits the scope menu and keeps its full accessible name"
   await app.press("id:scope-select");
   await app.waitFor(source);
   expect(app.texts().includes("All locations")).toBe(true);
-  expect(app.texts().includes("Manage folder sources")).toBe(true);
+  expect(app.texts().includes("Manage sources")).toBe(true);
   const row = app.layout(source)!;
   expect(row.width).toBeLessThanOrEqual(438);
   expect(row.width).toBeGreaterThan(300);

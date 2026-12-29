@@ -43,6 +43,6 @@ mount(() => <Window id="main" title="Cairn">{() => {
     <Text>{"revision " + controls.revision()}</Text>
     <Text>{failure()}</Text>
     <If when={request()}>{value => <ConfirmationPanel request={value()} cancel={label("delete_confirm_cancel")}
-      close={() => request.set(null)} />}</If>
+      busyReason={label("confirm_action_busy")} close={() => request.set(null)} />}</If>
   </>;
 }}</Window>);

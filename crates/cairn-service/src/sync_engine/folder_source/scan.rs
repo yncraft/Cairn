@@ -173,7 +173,71 @@ pub(super) fn metadata_record_fields(meta: &Metadata) -> (u16, bool, bool, u64, 
         flags |= FLAG_REPARSE_POINT;
     }
     let size = if is_dir { 0 } else { meta.len() };
-    let created_ts = system_time_to_filetime(meta.created());
+    let created_ts = crate::filetime::creation_ticks(meta);
     let modified_ts = system_time_to_filetime(meta.modified());
     (flags, is_dir, is_reparse, size, created_ts, modified_ts)
+}
+
+pub(crate) fn folder_entry(
+    path: &Path,
+) -> std::io::Result<(Metadata, cairn_protocol::message::FolderIdentity)> {
+    use cairn_protocol::message::FolderIdentity;
+    #[cfg(windows)]
+    let code = match file_entry::read_entry(path) {
+        Ok(entry) => {
+            return Ok((
+                entry.metadata,
+                FolderIdentity::Known {
+                    volume: entry.volume,
+                    file_id: entry.file_id,
+                },
+            ));
+        }
+        Err(error) => error.raw_os_error().unwrap_or_default(),
+    };
+    #[cfg(not(windows))]
+    let code = 0;
+    Ok((
+        fs::symlink_metadata(path)?,
+        FolderIdentity::Unavailable(code),
+    ))
+}
+
+#[cfg(windows)]
+mod file_entry {
+    include!("../../../../cairn-shared/file_entry.rs");
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn by_handle_fallback_combines_volume_and_64bit_file_index() {
+            let info = BY_HANDLE_FILE_INFORMATION {
+                dwVolumeSerialNumber: 0x1234_5678,
+                nFileIndexHigh: 0x00ab_cdef,
+                nFileIndexLow: 0x89ab_cdef,
+                ..Default::default()
+            };
+            assert_eq!(
+                from_by_handle_info(&info),
+                (0x1234_5678, 0x00ab_cdef_89ab_cdef)
+            );
+        }
+
+        #[test]
+        fn identity_query_errors_do_not_downgrade_access_failures() {
+            use windows_sys::Win32::Foundation::{
+                ERROR_ACCESS_DENIED, ERROR_NOT_SUPPORTED, ERROR_SHARING_VIOLATION,
+            };
+            assert!(file_id_unsupported(&io::Error::from_raw_os_error(
+                ERROR_NOT_SUPPORTED as i32
+            )));
+            assert!(!file_id_unsupported(&io::Error::from_raw_os_error(
+                ERROR_ACCESS_DENIED as i32
+            )));
+            assert!(!file_id_unsupported(&io::Error::from_raw_os_error(
+                ERROR_SHARING_VIOLATION as i32
+            )));
+        }
+    }
 }

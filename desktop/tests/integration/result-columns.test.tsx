@@ -1,6 +1,24 @@
 import { expect, test } from "nsh/test";
 import { openApp } from "./harness";
 
+test("zoom keeps the header on the category axis and leaves room for the match focus ring", async () => {
+  const app = await openApp();
+  await app.waitFor("id:result-name-0");
+  const left = app.layout("id:result-name-0")!.x;
+  for (const key of ["ctrl+-", "ctrl+0", "ctrl+="]) {
+    await app.keyboard.press(key);
+    const category = app.layout("id:category-all")!;
+    const header = app.layout("id:header-fill-name")!;
+    const input = app.layout("id:search-input")!;
+    const toggle = app.layout("id:match-case")!;
+    expect(Math.abs(category.y - header.y)).toBeLessThan(1);
+    expect(Math.abs(category.height - header.height)).toBeLessThan(1);
+    expect(app.layout("id:result-name-0")!.x).toBe(left);
+    expect(toggle.y - input.y).toBeGreaterThanOrEqual(2);
+    expect(input.y + input.height - toggle.y - toggle.height).toBeGreaterThanOrEqual(2);
+  }
+});
+
 test("columns, sorting, recycle bin header switch, and scrollbars", async () => {
   const app = await openApp();
   await app.waitFor("id:result-row-0 >> nth=0");
@@ -32,20 +50,55 @@ test("columns, sorting, recycle bin header switch, and scrollbars", async () => 
   await app.waitFor("id:column-created");
 
   await app.waitFor("id:result-row-0 >> nth=0");
-  expect(app.layout("label:Scrollbar >> nth=0")).not.toBeNull();
-  expect(app.viewStyle("label:Scrollbar >> nth=0")?.backgroundColor ?? null).toBeNull();
-  await app.drag("label:Scrollbar >> nth=0", { y: 240 });
+  const vertical = "label:Scrollbar >> nth=0";
+  const track = app.layout(vertical)!;
+  const viewport = app.layout("id:results-table")!;
+  expect(track.x + track.width).toBe(viewport.x + viewport.width);
+  const trackFill = () => app.viewStyle(vertical)!.backgroundColor ?? null;
+  expect(trackFill()).toBeNull();
+  await app.hover(vertical);
+  expect(trackFill()).toBeNull();
+  expect(app.layout(vertical)).toEqual(track);
+  await app.dragAndHold(vertical, { y: 240 });
+  expect(trackFill()).toBeNull();
+  await app.drop();
+  await app.hover("id:search-input");
+  expect(trackFill()).toBeNull();
   await app.waitFor("id:result-row-0", { state: "gone" });
 
-  for (const column of ["时长", "作者", "标签", "尺寸"]) {
+  const status = app.layout("id:status-bar");
+  const toggle = async (column: string) => {
     await app.rightClick("id:column-size");
     await app.press("role:menuitemcheckbox[" + column + "]");
-  }
+  };
+  await toggle("时长");
+  await app.waitFor("id:column-length");
+  expect(app.layout("id:data-table-scrollbar")).toBeNull();
+  expect(app.layout("id:results-table")).toEqual(viewport);
+  for (const column of ["作者", "标签", "尺寸"]) await toggle(column);
   await app.waitFor("id:data-table-scrollbar");
-  expect(app.layout("id:data-table-scrollbar")!.height).toBe(12);
+  const left = (key: string) => app.layout("id:header-fill-" + key)!.x;
+  expect(left("path") - left("name")).toBeGreaterThanOrEqual(248);
+  expect(left("size") - left("path")).toBeGreaterThanOrEqual(288);
+  const strip = app.layout("id:data-table-scrollbar")!;
+  expect(strip.height).toBeGreaterThan(0);
+  const body = app.layout("id:results-table")!;
+  expect(body.y + body.height).toBe(strip.y);
+  expect(body.y).toBe(viewport.y);
+  expect(app.layout("id:status-bar")).toEqual(status);
+  expect(app.layout(vertical)!.height).toBe(track.height - strip.height);
+  const horizontal = "label:Scrollbar >> nth=1";
+  await app.hover(horizontal);
+  expect(app.viewStyle(horizontal)!.backgroundColor ?? null).toBeNull();
+  expect(strip.y + strip.height).toBe(viewport.y + viewport.height);
   const before = app.layout("id:column-modified")!.x;
-  await app.drag("label:Scrollbar >> nth=1", { x: 100 });
+  await app.drag(horizontal, { x: 100 });
   expect(app.layout("id:column-modified")!.x).toBeLessThan(before);
+  expect(app.layout("id:data-table-scrollbar")).toEqual(strip);
+  for (const column of ["尺寸", "标签", "作者"]) await toggle(column);
+  await app.waitFor("id:data-table-scrollbar", { state: "gone" });
+  expect(app.layout("id:results-table")).toEqual(viewport);
+  expect(app.layout(vertical)).toEqual(track);
 });
 
 test("column resize boundaries and drag-reorder persist across tab switches", async () => {
@@ -84,6 +137,13 @@ test("column resize boundaries and drag-reorder persist across tab switches", as
   await app.keyboard.press("ctrl+t");
   await app.keyboard.press("ctrl+w");
   expect(position("modified").x).toBeLessThan(position("size").x);
+  await app.rightClick("id:column-name");
+  await app.press("id:context-menu-item-1");
+  await app.waitFor("id:column-path");
+  expect(x("path")).toBeGreaterThan(x("name"));
+  expect(x("modified")).toBeLessThan(x("size"));
+  await app.press("id:column-modified");
+  await app.waitFor("id:sort-modified-asc");
 });
 
 test("header hover aligns with the first location and clears over the resize handle", async () => {

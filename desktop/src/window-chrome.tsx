@@ -1,9 +1,11 @@
+import { space } from "../lib/ui/spacing";
 import { reduceMotion, signal, View, type ViewRef, type ViewStyle } from "nsh";
 import { Icon } from "nsh-icon";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, PanelLeftClose } from "../lib/icons";
 import { IconButton } from "../components/ui/button";
-import { Menu, MenuContent, MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "../components/ui/menu";
+import { Menu, MenuContent, MenuCheckboxItem, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "../components/ui/menu";
 import { TitleBar } from "../components/title-bar";
+import { PreferenceMenus } from "./preference-menus";
 import { DocumentTabs, type DocumentTab, type TabStrip } from "./document-tabs";
 import { Brand, DesktopShell } from "cairn-native";
 import { Wordmark } from "./wordmark";
@@ -13,7 +15,8 @@ import { colors, feedback, motion } from "../lib/ui/theme";
 import { shellLayout } from "../lib/shell-layout";
 import { fadeTiming } from "../lib/shell-motion";
 import { tooltipBubble } from "../components/ui/tooltip";
-import { searchChoices, zoomChoices, type WindowPreferences } from "./preferences";
+import { DisabledHint } from "../components/ui/disabled-hint";
+import { exclusionChoices, ignoreChoices, type WindowPreferences } from "./preferences";
 
 export type Management = "folders" | "journal";
 export type SettingsPanel = Management | "about";
@@ -63,49 +66,24 @@ export function WindowChrome(props: {
   }
   let trigger: ViewRef | undefined;
   let selectedPanel: SettingsPanel | Confirmation | null = null;
-  return <TitleBar contentClass="flex-row items-center" contentStyle={{ paddingHorizontal: 0, paddingLeft: 4, gap: 4 }} style={{ height: shellLayout.titleHeight, minHeight: shellLayout.titleHeight, borderBottomWidth: 0, backgroundColor: colors.background }}>
-    <View class="flex-row items-center" style={{ width: shellLayout.sidebarWidth - 8 }}>
+  return <TitleBar contentClass="flex-row items-center" contentStyle={{ paddingHorizontal: 0, paddingLeft: space.inline, gap: space.inline }} style={{ height: shellLayout.titleHeight, minHeight: shellLayout.titleHeight, borderBottomWidth: 0, backgroundColor: colors.background }}>
+    <View class="flex-row items-center" style={{ width: shellLayout.sidebarWidth - 2 * space.inline }}>
       <Menu open={props.menuOpen} onOpenChange={props.setMenuOpen} onOpen={refreshAutostart} onClose={() => {
         if (selectedPanel) props.manage(selectedPanel, trigger);
         selectedPanel = null;
       }}>
         <MenuTrigger>
-          <View ref={node => { trigger = node; }} testID="brand-menu" focusVisibleStyle={feedback.hoverStyle()} accessibilityLabel={props.label("menu_settings")} role="button"
+          <View ref={node => { trigger = node; }} testID="brand-menu" focusVisibleStyle={feedback.focusRing()} accessibilityLabel={props.label("menu_settings")} role="button"
             accessibilityState={{ expanded: props.menuOpen }}
-            hoverStyle={feedback.hoverStyle()} activeStyle={feedback.press("ghost").activeStyle}
+            hoverStyle={feedback.hoverStyle()} activeStyle={feedback.pressStyle("ghost")}
             class="flex-row items-center gap-1 rounded px-2" style={{ height: shellLayout.titleButtonSize }}>
             <Icon icon={brand} size={20} class="text-foreground" />
             <Wordmark />
             <BrandChevron open={props.menuOpen} />
           </View>
         </MenuTrigger>
-        <MenuContent minWidth={128} collisionPadding={8}>
-          <MenuSub><MenuSubTrigger>{props.label("settings_theme_label")}</MenuSubTrigger>
-            <MenuSubContent><Each of={["system", "light", "dark"] as const}>{item =>
-              <MenuRadioItem value={item()} checked={settings.scheme() === item()} onSelect={() => settings.setScheme(item())}>
-                {props.label("settings_theme_" + item())}
-              </MenuRadioItem>}</Each></MenuSubContent>
-          </MenuSub>
-          <MenuSub><MenuSubTrigger testID="brand-zoom">{props.label("settings_zoom_label")}</MenuSubTrigger>
-            <MenuSubContent><Each of={zoomChoices}>{item =>
-              <MenuRadioItem testID={"brand-zoom-" + item()[0]} value={item()[0]} checked={settings.zoom() === item()[1]}
-                onSelect={() => settings.setZoom(item()[1])}>
-                {props.label("settings_zoom_" + item()[0])}
-              </MenuRadioItem>}</Each></MenuSubContent>
-          </MenuSub>
-          <MenuSub><MenuSubTrigger testID="brand-language">{props.label("settings_language_label")}</MenuSubTrigger>
-            <MenuSubContent><Each of={["system", "zh-CN", "en-US"]}>{item =>
-              <MenuRadioItem testID={"brand-language-" + item()} value={item()} checked={settings.language() === item()} onSelect={() => settings.setLanguage(item())}>
-                {props.label("settings_language_" + item().replace("-", "_").toLowerCase())}
-              </MenuRadioItem>}</Each></MenuSubContent>
-          </MenuSub>
-          <MenuSub><MenuSubTrigger testID="brand-close">{props.label("settings_close_action")}</MenuSubTrigger>
-            <MenuSubContent><Each of={["tray", "exit"] as const}>{item =>
-              <MenuRadioItem testID={"brand-close-" + item()} value={item()} checked={settings.closeAction() === item()}
-                onSelect={() => settings.setCloseAction(item())}>
-                {props.label("settings_close_" + item())}
-              </MenuRadioItem>}</Each></MenuSubContent>
-          </MenuSub>
+        <MenuContent width={shellLayout.menuWidth.navigation} collisionPadding={space.related}>
+          <PreferenceMenus location="brand" settings={settings} />
           <If when={autostart() != null}>
             <MenuCheckboxItem testID="brand-autostart" checked={autostart() === true}
               onSelect={toggleAutostart}>{props.label("settings_autostart")}</MenuCheckboxItem>
@@ -113,13 +91,13 @@ export function WindowChrome(props: {
           <MenuSeparator />
           <MenuSub>
             <MenuSubTrigger testID="brand-exclude-ignore">{props.label("settings_exclude_ignore")}</MenuSubTrigger>
-            <MenuSubContent>
-              <Each of={searchChoices.slice(0, 2)}>{choice =>
+            <MenuSubContent width={shellLayout.menuWidth.search}>
+              <Each of={exclusionChoices}>{choice =>
                 <MenuCheckboxItem testID={"brand-" + choice()[0]} closeOnSelect={false} checked={settings.search()[choice()[0]]}
                   onSelect={() => settings.toggle(choice()[0])}>{props.label(choice()[1])}</MenuCheckboxItem>
               }</Each>
               <MenuSeparator />
-              <Each of={searchChoices.slice(2)}>{choice =>
+              <Each of={ignoreChoices}>{choice =>
                 <MenuCheckboxItem testID={"brand-" + choice()[0]} closeOnSelect={false} checked={settings.search()[choice()[0]]}
                   onSelect={() => settings.toggle(choice()[0])}>{props.label(choice()[1])}</MenuCheckboxItem>
               }</Each>
@@ -134,12 +112,18 @@ export function WindowChrome(props: {
       </Menu>
       <View class="flex-1" />
       <View focusable={false} class="flex-row items-center gap-1">
+        <DisabledHint reach="hover" shortcut="Alt+←" testID="nav-back-hint" disabled={!props.active.canBack()} reason={props.label("nav_back_unavailable")}>
         <IconButton icon={ArrowLeft} size="sm" {...shellLayout.compactIconButton} accessibilityLabel={props.label("nav_back")}
-          tooltip={tooltipBubble(props.label("nav_back"), { shortcut: "Alt+←", placement: "bottom" })}
+          tooltip={props.active.canBack() ? tooltipBubble(props.label("nav_back"), { shortcut: "Alt+←", placement: "bottom" }) : undefined}
+          accessibilityHint={props.active.canBack() ? undefined : props.label("nav_back_unavailable")}
           disabled={!props.active.canBack()} onPress={() => props.active.back()} />
+        </DisabledHint>
+        <DisabledHint reach="hover" shortcut="Alt+→" disabled={!props.active.canForward()} reason={props.label("nav_forward_unavailable")}>
         <IconButton icon={ArrowRight} size="sm" {...shellLayout.compactIconButton} accessibilityLabel={props.label("nav_forward")}
-          tooltip={tooltipBubble(props.label("nav_forward"), { shortcut: "Alt+→", placement: "bottom" })}
+          tooltip={props.active.canForward() ? tooltipBubble(props.label("nav_forward"), { shortcut: "Alt+→", placement: "bottom" }) : undefined}
+          accessibilityHint={props.active.canForward() ? undefined : props.label("nav_forward_unavailable")}
           disabled={!props.active.canForward()} onPress={() => props.active.forward()} />
+        </DisabledHint>
         <IconButton icon={PanelLeftClose} size="sm" {...shellLayout.compactIconButton} testID="sidebar-toggle" accessibilityLabel={props.label("sidebar_toggle")}
           tooltip={tooltipBubble(props.label("sidebar_toggle"), { shortcut: "Ctrl+\\", placement: "bottom" })} onPress={props.toggleSidebar} />
       </View>

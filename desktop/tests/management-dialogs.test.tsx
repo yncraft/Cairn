@@ -1,5 +1,176 @@
 import { expect, open, test } from "nsh/test";
 
+test("removing an index source waits for undo and cancels on dialog close", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { removable: true } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:remove-1");
+  await app.press("id:remove-1");
+  await app.waitFor("id:toast-action-remove-source");
+  expect(app.shows("id:folder-source-1")).toBe(false);
+  await app.press("id:toast-action-remove-source");
+  await app.clock!.runFor(7000);
+  expect(app.shows("id:remove-1")).toBe(true);
+  await app.press("id:remove-1");
+  await app.keyboard.press("Escape");
+  await app.waitFor("id:folders");
+  await app.clock!.runFor(7000);
+  await app.press("id:folders");
+  await app.waitFor("id:remove-1");
+  await app.press("id:remove-1");
+  await app.clock!.runFor(5000);
+  expect(app.shows("id:remove-1")).toBe(false);
+  expect(app.shows("id:toast-action-remove-source")).toBe(true);
+  await app.clock!.runFor(1800);
+  expect(app.shows("id:toast-action-remove-source")).toBe(false);
+  expect(app.shows("id:remove-1")).toBe(false);
+});
+
+test("closing the removal notice leaves the source pending until its original deadline", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { removable: true, sourceCount: 2 } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:remove-1");
+  await app.press("id:remove-1");
+  await app.waitFor("id:toast-close-remove-source");
+  await app.clock!.runFor(3000);
+  expect(app.accessibility("id:toast-close-remove-source")?.name).toBe("关闭通知");
+  await app.press("id:toast-close-remove-source");
+  await app.waitFor("id:toast-remove-source", { state: "gone" });
+  await app.clock!.runFor(2000);
+  expect(app.shows("id:folder-source-1")).toBe(false);
+  expect(app.enabled("id:remove-2")).toBe(false);
+  await app.clock!.runFor(1800);
+  await app.waitUntil(() => app.enabled("id:remove-2"));
+  expect(app.shows("id:folder-source-1")).toBe(false);
+});
+
+test("the pending removal prevents both add and Enter without discarding the path", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { add: true, removable: true } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:remove-1");
+  await app.press("id:remove-1");
+  await app.waitFor("id:toast-action-remove-source");
+  const path = "C:\\工作资料\\" + "工程归档\\".repeat(12) + "设计稿";
+  await app.type("id:folder-path", path);
+  expect(app.enabled("id:folder-add")).toBe(false);
+  await app.keyboard.press("Enter");
+  expect(app.value("id:folder-path")).toBe(path);
+  expect(app.shows("id:folder-source-2")).toBe(false);
+  await app.press("id:toast-action-remove-source");
+  expect(app.shows("id:folder-source-1")).toBe(true);
+  expect(app.enabled("id:folder-add")).toBe(true);
+});
+
+test("disabled controls expose a named keyboard target and a reason for recovery", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { journalError: true } },
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:folder-source-1");
+  await app.keyboard.press("Tab");
+  await app.waitFor("输入路径或选择要索引的文件夹");
+  expect(app.accessibility("id:folder-add-hint")).toMatchObject({
+    role: "group", name: "添加", description: "输入路径或选择要索引的文件夹",
+  });
+  expect(app.accessibility("id:folder-add")).toMatchObject({ role: "button", name: "添加", disabled: true });
+  await app.keyboard.press("Escape");
+  await app.press("id:journal");
+  await app.waitFor("无法读取索引日志");
+  expect(app.accessibility("id:journal-record")).toMatchObject({ role: "checkbox", disabled: true });
+  expect(app.accessibility("id:journal-record-hint")).toMatchObject({
+    role: "group", name: "记录索引变更", description: "请刷新索引日志后再更改记录设置。",
+  });
+});
+
+test("loading explains disabled actions without marking them busy", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { wait: 2000 } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:folder-add");
+  await app.type("id:folder-path", "C:\\Projects");
+  expect(app.accessibility("id:folder-add")).toMatchObject({ busy: false });
+  await app.hover("id:folder-add-hint");
+  await app.clock!.runFor(450);
+  await app.waitFor("请等待当前文件夹操作完成");
+  await app.keyboard.press("Escape");
+  await app.press("id:journal");
+  await app.waitFor("id:journal-refresh-hint");
+  expect(app.accessibility("id:journal-refresh")).toMatchObject({ busy: false });
+  await app.hover("id:journal-refresh-hint");
+  await app.clock!.runFor(450);
+  await app.waitFor("请等待索引日志更新完成");
+});
+
+test("adding a folder marks only the add button busy", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { add: true, wait: 600 } },
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:folder-source-1");
+  await app.type("id:folder-path", "C:\\Projects");
+  await app.waitUntil(() => app.enabled("id:folder-add"));
+  await app.press("id:folder-add");
+  expect(app.accessibility("id:folder-add")?.busy).toBe(true);
+  expect(app.accessibility("id:rescan-1")?.busy).not.toBe(true);
+});
+
+test("adding a folder keeps its acknowledge checkmark after clearing the path disables the button", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { add: true } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitFor("id:folder-source-1");
+  await app.type("id:folder-path", "C:\\Projects");
+  await app.waitUntil(() => app.enabled("id:folder-add"));
+  app.clock!.pause();
+  await app.press("id:folder-add");
+  await app.clock!.runFor(150);
+  expect(app.value("id:folder-path")).toBe("");
+  expect(app.enabled("id:folder-add")).toBe(false);
+  expect(app.shows("id:folder-add >> id:action-mark-check")).toBe(true);
+  await app.clock!.runFor(1500);
+  expect(app.shows("id:folder-add >> id:action-mark-check")).toBe(false);
+});
+
+test("folder commands identify their directory when navigating by keyboard", async () => {
+  const app = await open("./management-dialogs.tsx", { platform: "windows", width: 1280, height: 800 });
+  await app.press("id:folders");
+  await app.waitFor("id:rescan-1");
+  const root = "C:\\工作资料\\" + "工程归档\\".repeat(12) + "设计稿";
+  await app.keyboard.press("Tab");
+  for (const action of ["rescan", "remove"]) {
+    await app.keyboard.press("Tab");
+    expect(app.accessibility("id:" + action + "-1")?.description).toBe(root);
+    await app.waitFor("text:" + root + " >> nth=1");
+  }
+});
+
+test("the rescan button stays busy through refresh and keeps its place beside remove", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { rescan: true, wait: 900 } }, clock: {},
+  });
+  await app.press("id:folders");
+  await app.waitUntil(() => app.enabled("id:rescan-1"));
+  const remove = app.layout("id:remove-1")!;
+  app.clock!.pause();
+  await app.press("id:rescan-1");
+  await app.waitFor("已启动索引扫描");
+  await app.clock!.runFor(400);
+  expect(app.accessibility("id:rescan-1")?.busy).toBe(true);
+  expect(app.enabled("id:remove-1")).toBe(false);
+  expect(app.layout("id:remove-1")!.x).toBe(remove.x);
+  await app.clock!.runFor(700);
+  expect(app.accessibility("id:rescan-1")?.busy).toBe(false);
+  expect(app.enabled("id:remove-1")).toBe(true);
+  expect(app.layout("id:remove-1")!.x).toBe(remove.x);
+});
+
 test("a folder rescan acknowledges only accepted requests and rejects in place", async () => {
   for (const rescan of [true, false]) {
     const app = await open("./management-dialogs.tsx", {
@@ -15,7 +186,7 @@ test("a folder rescan acknowledges only accepted requests and rejects in place",
   }
 });
 
-test("the folder toolbar keeps its actions aligned", async () => {
+test("the folder toolbar aligns actions and explains an empty path on hover", async () => {
   const app = await open("./management-dialogs.tsx", { platform: "windows", width: 1280, height: 800, clock: {} });
   await app.press("id:folders");
   await app.waitFor("id:rescan-1");
@@ -23,10 +194,15 @@ test("the folder toolbar keeps its actions aligned", async () => {
   const picker = app.layout("id:folder-picker")!;
   const add = app.layout("id:folder-add")!;
   const remove = app.layout("id:remove-1")!;
-  expect(path.x).toBe(app.layout("id:folder-source-1")!.x + 32);
+  const rescan = app.layout("id:rescan-1")!;
+  expect(rescan.x + rescan.width).toBeLessThan(remove.x);
   expect(picker.x + picker.width).toBeLessThan(path.x);
   expect(add.x + add.width / 2).toBe(remove.x + remove.width / 2);
   expect(app.enabled("id:folder-add")).toBe(false);
+  expect(app.shows("输入路径或选择要索引的文件夹")).toBe(false);
+  await app.hover("id:folder-add-hint");
+  await app.clock!.runFor(450);
+  await app.waitFor("输入路径或选择要索引的文件夹");
 });
 
 test("long folder sources keep two lines and a rename shares the journal row grid", async () => {
@@ -62,7 +238,6 @@ test("long folder sources keep two lines and a rename shares the journal row gri
   const firstTarget = app.layout("text:稿 >> nth=0")!;
   expect(Math.abs(center - (record.x + label.x) / 2)).toBeLessThan(1);
   const filter = app.layout("id:journal-filter")!;
-  expect(filter.x).toBe(renamed.x + 32);
   expect(latin.x).toBe(filter.x);
   expect(latin.x + latin.width).toBeLessThan(firstArrow.x);
   expect(firstArrow.x + firstArrow.width).toBeLessThan(firstTarget.x);
@@ -135,9 +310,26 @@ test("journal dates retain full details and changing filter kind keeps the toolb
   expect(app.shows("id:journal-entry-6")).toBe(true);
 });
 
+test("a recycled folder row cannot inherit a rescan acknowledgement", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, clock: {},
+    host: { params: { sourceCount: 48, rescan: true, wait: 900 } },
+  });
+  await app.press("id:folders");
+  await app.waitUntil(() => app.enabled("id:rescan-1"));
+  app.clock!.pause();
+  await app.press("id:rescan-1");
+  await app.clock!.runFor(200);
+  expect(app.shows("id:rescan-1 >> id:action-mark-spinner")).toBe(true);
+  await app.scroll("id:folder-list", 4000);
+  await app.clock!.runFor(800);
+  expect(app.shows("id:rescan-48")).toBe(true);
+  expect(app.shows("id:folder-list >> id:action-mark-check")).toBe(false);
+});
+
 test("scrollbars follow the two list viewports and leave when a journal filter fits", async () => {
   const app = await open("./management-dialogs.tsx", {
-    platform: "windows", width: 1280, height: 800, host: { params: { overflow: true } },
+    platform: "windows", width: 1280, height: 800, host: { params: { sourceCount: 12 } },
   });
   for (const [panel, list, last] of [
     ["folders", "folder-list", "folder-source-12"],
@@ -146,7 +338,12 @@ test("scrollbars follow the two list viewports and leave when a journal filter f
     await app.press("id:" + panel);
     await app.waitFor("label:Scrollbar");
     const viewport = app.layout("id:" + list)!;
-    expect(app.layout("label:Scrollbar")).toMatchObject({ y: viewport.y, height: viewport.height });
+    const track = app.layout("label:Scrollbar")!;
+    expect(track).toMatchObject({ y: viewport.y, height: viewport.height });
+    if (panel === "folders") {
+      const remove = app.layout("id:remove-1")!;
+      expect(remove.x + remove.width).toBeLessThanOrEqual(track.x);
+    }
     await app.scroll("id:" + list, viewport.height / 2);
     await app.drag("label:Scrollbar", { y: viewport.height });
     const end = app.layout("id:" + last)!;
@@ -164,6 +361,22 @@ test("scrollbars follow the two list viewports and leave when a journal filter f
   await app.keyboard.press("Backspace");
   await app.waitFor("label:Scrollbar");
   expect(app.layout("id:journal-entry-12")!.y).toBe(top);
+});
+
+test("one extra folder remains reachable with the shortest scrollbar travel", async () => {
+  const app = await open("./management-dialogs.tsx", {
+    platform: "windows", width: 1280, height: 800, host: { params: { sourceCount: 7 } },
+    modules: { "cairn-native": { "ScrollbarSettings.autoHide": false } },
+  });
+  await app.press("id:folders");
+  await app.waitFor("label:Scrollbar");
+  const viewport = app.layout("id:folder-list")!;
+  const row = app.layout("id:folder-source-1")!;
+  await app.drag("label:Scrollbar", { y: row.height });
+  const last = app.layout("id:folder-source-7")!;
+  expect(last.y + last.height).toBe(viewport.y + viewport.height);
+  await app.drag("label:Scrollbar", { y: -row.height });
+  expect(app.layout("id:folder-source-1")).toEqual(row);
 });
 
 test("empty sources and journal share the toolbar inset and keep one line of space", async () => {

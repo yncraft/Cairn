@@ -1,4 +1,4 @@
-import { signal, type ReadonlyListSource } from "nsh";
+import { batch, signal, type ReadonlyListSource } from "nsh";
 import type { BinMatches, ContentSnippet, SearchSnapshot } from "cairn-native";
 
 export type VisibleRow = { index: number; result: ReturnType<SearchSnapshot["row"]> };
@@ -17,6 +17,64 @@ export interface ResultRows {
   /** Sorted, merged cache ranges `[start, end)`. */
   loadedRanges(): { start: number; end: number }[];
   dispose(): void;
+}
+
+/** A sparse selection changes display ranks, without fetching any additional pages. */
+export class RemainingRows implements ResultRows {
+  constructor(readonly source: ResultRows, readonly removed: readonly number[]) {}
+
+  private countBefore(index: number, visible: boolean) {
+    let lo = 0, hi = this.removed.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      const before = visible ? this.removed[mid] - mid <= index : this.removed[mid] < index;
+      if (before) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+  }
+
+  original(index: number) { return index + this.countBefore(index, true); }
+  get firstRemoved() { return this.removed[0]; }
+  originalSpans(first: number, last: number): (readonly [number, number])[] {
+    const spans: [number, number][] = [];
+    let start = this.original(first);
+    const end = this.original(last);
+    for (let i = start - first; i < this.removed.length && this.removed[i] < end; i++) {
+      const gap = this.removed[i];
+      if (start < gap) spans.push([start, gap - 1]);
+      start = gap + 1;
+    }
+    spans.push([start, end]);
+    return spans;
+  }
+
+  rank(index: number) { return index - this.countBefore(index, false); }
+  get propertyIndexDisabled() { return this.source.propertyIndexDisabled; }
+  get indexVersion() { return this.source.indexVersion; }
+  get loadedCount() { return this.source.loadedCount - this.removed.length; }
+  readonly totalSize = null;
+  current(): ReadonlyListSource<VisibleRow> {
+    const base = this.source.current();
+    return {
+      length: base.length - this.removed.length,
+      at: index => ({ index, result: base.at(this.original(index)).result }),
+    };
+  }
+  preview(index: number) { return this.source.preview?.(this.original(index)) ?? []; }
+  peek(index: number) { return this.source.peek(this.original(index)); }
+  loadedRanges() {
+    return this.source.loadedRanges().map(({ start, end }) => ({ start: this.rank(start), end: this.rank(end) }))
+      .filter(range => range.start < range.end);
+  }
+  loadedIndices(limit: number) {
+    const out: number[] = [];
+    for (const { start, end } of this.loadedRanges()) {
+      for (let i = start; i < end && out.length < limit; i++) out.push(i);
+      if (out.length === limit) break;
+    }
+    return out;
+  }
+  dispose() { this.source.dispose(); }
 }
 
 export function binRows(matches: BinMatches): ResultRows {
@@ -62,7 +120,8 @@ export class SearchRows {
   private revision = 0;
   private state: "active" | "expired" | "disposed" = "active";
 
-  constructor(private snapshot: SearchSnapshot, private onError: (message: string) => void, private onExpired: () => void) {
+  constructor(private snapshot: SearchSnapshot, private onError: (message: string) => void, private onExpired: () => void,
+    private onPage?: (rows: SearchRows, start: number, end: number) => void) {
     this.indexVersion = snapshot.indexVersion;
     this.propertyIndexDisabled = snapshot.propertyIndexDisabled;
     this.pageSize = snapshot.pageSize;
@@ -102,7 +161,11 @@ export class SearchRows {
         return;
       }
       this.available.set(page, ++this.revision);
-      this.current.set(new RowSource(this.snapshot.count, this.revision, this, page));
+      const start = page * this.pageSize;
+      batch(() => {
+        this.onPage?.(this, start, Math.min(start + this.pageSize, this.snapshot.count));
+        this.current.set(new RowSource(this.snapshot.count, this.revision, this, page));
+      });
     } catch (error) {
       if (this.state === "active") this.onError(String(error));
     } finally {

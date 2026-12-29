@@ -5,6 +5,7 @@ import { computed, linkedSignal, signal, split } from "nsh";
 import { Tooltip as BaseTooltip, type TooltipProps as BaseTooltipProps } from "nsh/base";
 
 import { font, layerSurface, surfaceBorderWidth } from "../../lib/ui/theme";
+import { shellLayout } from "../../lib/shell-layout";
 import { ShortcutHint } from "../shortcut-hint";
 import { layerMaterial } from "../../lib/ui/layer";
 import { joinClass, lookClasses } from "../../lib/ui/look";
@@ -17,6 +18,7 @@ export type TooltipContentProps = Omit<
 > &
   PopupPositioning & {
     shortcut?: string;
+    shortcutDisabled?: boolean;
     children?: string | JSX.Element;
   };
 
@@ -47,7 +49,8 @@ export function createScrollHints(reset?: () => unknown) {
   const onScroll = () => {
     if (state().kind !== "scrolled") state.set({ kind: "scrolled" });
   };
-  function Hint(props: Omit<TooltipContentProps, "open" | "defaultOpen" | "onOpenChange" | "onLayout">) {
+  function Hint(props: Omit<TooltipContentProps, "open" | "defaultOpen" | "onOpenChange" | "onLayout"> & { when?: () => boolean }) {
+    const [, bubble] = split(props, ["when"]);
     const id = Symbol();
     let frame: Bounds | undefined;
     const visible = () => {
@@ -56,8 +59,8 @@ export function createScrollHints(reset?: () => unknown) {
     };
     return (
       <Bubble
-        {...props}
-        open={visible()}
+        {...bubble}
+        open={visible() && (props.when?.() ?? true)}
         onLayout={({ bounds }) => {
           if (!visible()) return;
           if (frame && frame.size.height === bounds.size.height && frame.origin.y !== bounds.origin.y) onScroll();
@@ -103,7 +106,7 @@ function tooltipLook(material: ViewStyle) {
 }
 
 function tooltipLabel(): TextStyle {
-  return { fontSize: font.size("detail"), lineHeight: font.lineHeight("detail") };
+  return { fontSize: font.size("detail"), lineHeight: font.lineHeight("detail"), maxWidth: shellLayout.hintWidth, flexShrink: 1 };
 }
 
 type BubbleProps = TooltipContentProps & {
@@ -116,6 +119,7 @@ function Bubble(props: BubbleProps) {
   const [, rest] = split(props, [
     "children",
     "shortcut",
+    "shortcutDisabled",
     "class",
     "side",
     "sideOffset",
@@ -154,7 +158,7 @@ function Bubble(props: BubbleProps) {
         {(chord) => (
           <ShortcutHint
             chord={chord()}
-            visible={props.open ?? shown()}
+            enabled={!props.shortcutDisabled && (props.open ?? shown())}
             ink={layerSurface("tooltip").ink}
           />
         )}

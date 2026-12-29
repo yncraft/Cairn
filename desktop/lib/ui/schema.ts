@@ -236,7 +236,8 @@ export type EasingName =
   | "emphasized-accelerate"
   | "decelerate"
   | "accelerate"
-  | "point-to-point";
+  | "point-to-point"
+  | "press-in";
 
 export interface TimingSpec {
   readonly duration: number;
@@ -274,7 +275,7 @@ export interface MetricsSpec {
     readonly bleed: number;
   }>;
   readonly hit: Tiered<number>;
-  readonly stroke: { readonly hairline: number; readonly control: number };
+  readonly stroke: { readonly hairline: number; readonly control: number; readonly progressRing: number };
   readonly typography: Record<TypeRole, TypographyMetric>;
 }
 
@@ -732,6 +733,7 @@ export const EASING_BEZIERS: Record<EasingName, readonly [number, number, number
   decelerate: [0, 0, 0, 1],
   accelerate: [1, 0, 1, 1],
   "point-to-point": [0.55, 0.55, 0, 1],
+  "press-in": [0.3, 0.6, 0.3, 1],
 };
 
 function mergeTokens(base: TokensSpec, patch: ThemePatch["tokens"]): TokensSpec {

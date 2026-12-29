@@ -27,6 +27,7 @@ pub(crate) enum Hosts {
 }
 
 impl Hosts {
+    #[cfg(feature = "desktop-tests")]
     pub(crate) fn configure(self, command: &mut Command) -> Result<(), String> {
         use clap::ValueEnum;
         route(

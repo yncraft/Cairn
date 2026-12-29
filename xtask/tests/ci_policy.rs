@@ -64,6 +64,8 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             }
             $warm = Get-Plan @('desktop/src/results-table.tsx')
             if ($warm.cache -cne 'warm') { throw 'Source changes must keep the warm budget' }
+            $workloads = @($warm.desktop | ConvertFrom-Json)
+            if ($workloads.Count -ne 1 -or $workloads[0].stage -cne 'ui') { throw 'Desktop workloads must stay one UI suite' }
             $jobs = Get-Jobs $warm
             if ($jobs.Count -ne 3 -or ($jobs.stage -join ',') -cne 'headless,headless,windows') { throw 'Warm UI matrix mismatch' }
             if (($jobs | Where-Object shard).shard.Count -ne 2 -or (($jobs | Where-Object shard).shard -join ',') -cne '1/2,2/2') { throw 'Warm UI shards mismatch' }

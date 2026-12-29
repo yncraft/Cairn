@@ -17,6 +17,6 @@
 
 ## 4. 本地命令与验证
 
-在 `desktop/` 运行 `nsh run --target windows` 连接本机服务。运行[桌面测试](testing.md)时，每个集成与实窗测试文件独享模拟服务。仅非 `application` 构建接受 `CAIRN_TEST_PIPE`。连接模拟服务的测试窗口将全局快捷键留给交互式应用。
+在 `desktop/` 运行 `nsh run --target windows` 连接本机服务。运行[桌面测试](testing.md)时，每个集成与隔离桌面测试文件独享模拟服务。仅非 `application` 构建接受 `CAIRN_TEST_PIPE`。连接模拟服务的测试窗口将全局快捷键留给交互式应用。
 
 IME（搜索框、文件夹路径、行内重命名）、150%/200% 多屏缩放与测试分层见 [testing.md](testing.md)。

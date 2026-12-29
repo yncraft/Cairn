@@ -1,10 +1,13 @@
 import { host, mount, signal, Text } from "nsh";
 import { Window } from "nsh/desktop";
-import { Locale, type SearchClient, type SearchRow } from "cairn-native";
+import { DesktopShell, Locale, type SearchClient, type SearchRow } from "cairn-native";
+import { recordFileCommands } from "./file-commands";
+import { createShortcutKeys, ShortcutKeys } from "../components/shortcut-hint";
 import { ResultColumns } from "../src/result-columns";
 import { ConfirmationPanel, type Confirmation } from "../components/panel";
 import { createToasts, Toaster } from "../components/ui/toast";
 import { createTableModes, ResultsTable } from "../src/results-table";
+import { createRecycleSelection } from "../src/recycle-selection";
 import { SearchTab } from "../src/search-tab";
 
 const snippets = [
@@ -16,14 +19,20 @@ const content = host.params.content === true;
 const language = content || host.params.degraded || host.params.many ? "zh-CN" : "en-US";
 const label = (key: string) => Locale.text(language, key);
 const folders = host.params.many ? Array.from({ length: 1001 }, (_, i) => "folder-" + i) : ["draft", "archive"];
+const parent = typeof host.params.parent === "string" ? host.params.parent : "C:\\fictional";
 const rows: SearchRow[] = host.params.empty ? [] : folders.map(folder => ({
   name: typeof host.params.filename === "string" ? host.params.filename : "fictional-report.txt",
-  path: "C:\\fictional\\" + folder, size: "0", modified: "",
-  directory: false, icon: "fileText", snippetCount: content && folder === "draft" ? snippets.length : 0, payload: null, binKey: host.params.category === "bin" ? folder : null, created: null, details: null, nameHighlights: [], pathHighlights: [],
+  path: parent + "\\" + folder, size: "0", modified: "",
+  directory: false, icon: "fileText", snippetCount: content && folder === "draft" ? snippets.length : 0, payload: null, indexedIdentity: { kind: "folder", identity: folder }, binKey: host.params.category === "bin" ? folder : null, created: null,
+  details: host.params.properties ? {
+    author: folder === "draft" ? "Alexandra Henderson" : "Chen",
+    tags: folder === "draft" ? "Architecture, Design, Research" : "Design",
+    length: "", dimensions: "", framerate: "",
+  } : null, nameHighlights: [], pathHighlights: [],
 }));
 
 function recoveringClient(): SearchClient {
-  const notices = host.params.degraded ? [] : ["unreachable", "contentUnreadable"] as const;
+  const notices = !host.params.recovery ? [] : ["unreachable", "contentUnreadable"] as const;
   let attempts = 0;
   return {
     async query() {
@@ -42,7 +51,7 @@ function recoveringClient(): SearchClient {
 mount(() => {
   const toasts = createToasts();
   const modes = createTableModes(() => "fixture");
-  const tab = new SearchTab(host.params.recovery || host.params.degraded ? recoveringClient() : undefined);
+  const tab = new SearchTab(recoveringClient());
   const dialog = signal<Confirmation | null>(null);
   const applied = signal(0);
   tab.location.set({ ...tab.location(), category: host.params.category === "bin" ? "bin" : "all",
@@ -58,14 +67,39 @@ mount(() => {
   showRows(rows);
   host.on<number>("rowCount", count => showRows(rows.slice(0, count)));
   if (host.params.recovery || host.params.degraded) tab.reload();
+  const files = recordFileCommands();
+  const trash = createRecycleSelection(toasts, {
+    async trashTargets(items) {
+      if (host.params.hold) await new Promise<void>(resolve => host.on("ready", () => resolve()));
+      if (host.params.reject === "prepare") throw new Error("Access denied");
+      return items.map(({ path }, index) => ({ path, identity: String(index) }));
+    },
+    async trash(targets) {
+      applied.update(count => count + 1);
+      if (host.params.reject === "move") throw new Error("Selection changed");
+      if (host.params.reject === "partial") {
+        const first = targets[0].path;
+        const index = rows.findIndex(row => row.path + "\\" + row.name === first);
+        rows.splice(index, 1);
+        throw new Error("Access denied");
+      }
+      return true;
+    },
+  });
+  const shortcuts = createShortcutKeys(DesktopShell.pressedShortcutKeys);
+  const layout = new ResultColumns(!!host.params.properties);
+  if (host.params.properties) layout.hidden.set(["framerate"]);
   return <Window id="main" title="Cairn">
-    <ResultsTable toasts={toasts} tab={tab} modes={modes} layout={new ResultColumns()} viewportWidth={content ? 1280 : 800}
-      label={label} language={language}
-      confirm={request => dialog.set({ ...request, apply: async () => { applied.update(count => count + 1); } })}
-      blocked={dialog() != null} />
+    <ShortcutKeys.Provider value={shortcuts}>
+      <ResultsTable files={files} trash={trash}
+        toasts={toasts} tab={tab} modes={modes} layout={layout} viewportWidth={content ? 1280 : 800}
+        label={label} language={language}
+        confirm={request => dialog.set({ ...request, apply: async () => { applied.update(count => count + 1); } })}
+        blocked={dialog() != null} />
+    </ShortcutKeys.Provider>
     <Toaster queue={toasts} dismissLabel={label("toast_dismiss")} blocked={dialog() != null} />
     <If when={!content}><Text testID="outcome" accessibilityLabel={"Rows " + tab.tableRowCount()}>{tab.error() || "applied=" + applied()}</Text></If>
     <If when={host.params.degraded}><Text role="button" testID="reload" onPress={() => tab.reload()}>{label("status_refresh")}</Text></If>
-    <If when={dialog()}>{request => <ConfirmationPanel request={request()} cancel={label("delete_confirm_cancel")} close={() => dialog.set(null)} />}</If>
+    <If when={dialog()}>{request => <ConfirmationPanel request={request()} cancel={label("delete_confirm_cancel")} busyReason={label("confirm_action_busy")} close={() => dialog.set(null)} />}</If>
   </Window>;
 });

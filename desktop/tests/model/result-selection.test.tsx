@@ -1,3 +1,5 @@
+import { computed } from "nsh";
+import { recordFileCommands } from "../file-commands";
 import { expect, test } from "nsh/test";
 import type { SearchClient, SearchRow, SearchSnapshot } from "cairn-native";
 import type { ToastMessage } from "../../components/ui/toast";
@@ -11,12 +13,12 @@ import { highlightSegments } from "../../src/highlights";
 const fictionalRow = (index: number, bin = false): SearchRow => ({
   name: "fictional-" + index + ".txt", path: "C:\\fictional", size: "0", modified: "",
   directory: false, icon: "file", snippetCount: 0, payload: bin ? "fictional-payload-" + index : null,
-  binKey: bin ? "fictional-bin-" + index : null, created: null, details: null, nameHighlights: [], pathHighlights: [],
+  indexedIdentity: null, binKey: bin ? "fictional-bin-" + index : null, created: null, details: null, nameHighlights: [], pathHighlights: [],
 });
 
-function fakeRows(total: number, held: Set<number>): ResultRows & { peekCalls: number[] } {
+function fakeRows(total: number, held: Set<number>, bin = false): ResultRows & { peekCalls: number[] } {
   const peekCalls: number[] = [];
-  const peek = (index: number) => { peekCalls.push(index); return held.has(index) ? fictionalRow(index) : null; };
+  const peek = (index: number) => { peekCalls.push(index); return held.has(index) ? fictionalRow(index, bin) : null; };
   return {
     current: () => ({ length: total, at: index => ({ index, result: peek(index) }) }),
     totalSize: null, peek, loadedCount: held.size,
@@ -148,13 +150,50 @@ test("a shift span over four million rows stays spans and the menu reads only he
   expect(tab.selectedIntervals()).toEqual([[0, 4_000_127]]);
 });
 
-const actions = { toasts: { show: (_message: ToastMessage) => {}, dismiss: () => {} }, language: "en-US", blocked: () => false, revealLimit: revealNotice, rename: () => {}, confirm: () => {} };
+test("hiding sparse results maps cached rows and restores the selection across page gaps", () => {
+  const rows = fakeRows(4_000_000, new Set([0, 1, 3_999_997, 3_999_998, 3_999_999]));
+  const tab = fictionalTab(rows);
+  tab.plainSelect(1);
+  tab.pressRow(3_999_997, false, true);
+  const removal = tab.hideSelection(tab.selectionTargets()!)!;
+  expect(rows.peekCalls.toSorted((a, b) => a - b)).toEqual([1, 3_999_997]);
+  expect(tab.tableRowCount()).toBe(3_999_998);
+  expect(tab.rows()!.loadedCount).toBe(3);
+  expect(tab.rows()!.loadedIndices(3)).toEqual([0, 3_999_996, 3_999_997]);
+  expect(tab.rows()!.current().at(3_999_996).result?.name).toBe("fictional-3999998.txt");
+  expect(tab.selectionTargets()).toBe(undefined);
+  removal.undo();
+  expect(tab.tableRowCount()).toBe(4_000_000);
+  expect(tab.selectedIntervals()).toEqual([[1, 3_999_997]]);
+  expect(tab.selected()).toBe(3_999_997);
+});
+
+test("undo keeps a new selection on the same names and never overwrites a replacement query", () => {
+  const tab = fictionalTab(fakeRows(6, new Set([0, 1, 2, 3, 4, 5])));
+  tab.selectRangeRows(1, 2, 2);
+  tab.pressRow(4, true, false);
+  const removal = tab.hideSelection(tab.selectionTargets()!)!;
+  tab.selectAllLoaded();
+  const names = () => tab.selectionTargets()!.rows.map(row => row.name);
+  expect(names()).toEqual(["fictional-0.txt", "fictional-3.txt", "fictional-5.txt"]);
+  removal.undo();
+  expect(names()).toEqual(["fictional-0.txt", "fictional-3.txt", "fictional-5.txt"]);
+  const stale = tab.hideSelection(tab.selectionTargets()!)!;
+  tab.result.set(fakeRows(1, new Set([0])));
+  tab.plainSelect(0);
+  stale.undo();
+  stale.reconcile();
+  expect(tab.tableRowCount()).toBe(1);
+  expect(names()).toEqual(["fictional-0.txt"]);
+});
+
+const actions = { files: recordFileCommands(), trash: { busy: () => false, start: async () => {} }, toasts: { show: (_message: ToastMessage) => {}, dismiss: () => {} }, language: "en-US", blocked: () => false, revealLimit: revealNotice, rename: () => {}, confirm: () => {} };
 
 test("result commands refuse to run while the table is blocked", async () => {
   const tab = fictionalTab(fakeRows(1, new Set([0])));
   const row = fictionalRow(0);
   const confirmations: Confirmation[] = [];
-  const commands = resultCommands({ target: row, rows: [row] }, tab, key => key, {
+  const commands = resultCommands({ source: tab.rows()!, indices: [0], target: row, rows: [row] }, tab, key => key, {
     ...actions, blocked: () => true, confirm: request => confirmations.push(request),
   });
   commands.remove!();
@@ -188,12 +227,12 @@ test("result menu advertises the primary shortcut of each bound command", () => 
   const shortcuts = (items: ReturnType<typeof resultMenu>) => Object.fromEntries(items.flatMap(item =>
     "label" in item && item.shortcut ? [[item.label, item.shortcut]] : []));
   const row = fictionalRow(0);
-  expect(shortcuts(resultMenu({ target: row, rows: [row] }, tab, label, actions))).toEqual({
+  expect(shortcuts(resultMenu({ source: tab.rows()!, indices: [0], target: row, rows: [row] }, tab, label, actions))).toEqual({
     ctx_open: "enter", ctx_rename: "f2", ctx_open_path: "ctrl+enter", ctx_copy_path: "ctrl+c",
     ctx_copy_name: "ctrl+shift+n", ctx_delete: "delete", ctx_properties: "alt+enter",
   });
   const trashed = fictionalRow(0, true);
-  expect(shortcuts(resultMenu({ target: trashed, rows: [trashed] }, tab, label, actions))).toEqual({
+  expect(shortcuts(resultMenu({ source: tab.rows()!, indices: [0], target: trashed, rows: [trashed] }, tab, label, actions))).toEqual({
     ctx_open: "enter", ctx_copy_original_location: "ctrl+c", ctx_copy_name: "ctrl+shift+n", ctx_delete_permanently: "delete",
   });
 });
@@ -211,7 +250,7 @@ test("reveal over the folder cap opens nothing and reports the limit", async () 
   }));
   const tab = fictionalTab(fakeRows(9, new Set(rows.map((_, i) => i))));
   const messages: ToastMessage[] = [];
-  const menu = resultMenu({ target: rows[0], rows }, tab, key => key, {
+  const menu = resultMenu({ source: tab.rows()!, indices: rows.map((_, index) => index), target: rows[0], rows }, tab, key => key, {
     ...actions, toasts: { ...actions.toasts, show: message => messages.push(message) },
   });
   const item = menu.find(entry => "label" in entry && entry.label === "ctx_open_path") as { onSelect?: () => void };
@@ -222,12 +261,35 @@ test("reveal over the folder cap opens nothing and reports the limit", async () 
   expect(tab.error()).toBe("");
 });
 
+test("the permanent deletion title and preview identify the item submitted after Ctrl deselection", async () => {
+  const tab = fictionalTab(fakeRows(2, new Set([0, 1]), true));
+  tab.plainSelect(0);
+  tab.pressRow(1, true, false);
+  tab.pressRow(1, true, false);
+  const confirmations: Confirmation[] = [];
+  const commands = resultCommands(tab.selectionTargets()!, tab, key => key, {
+    ...actions, confirm: request => confirmations.push(request),
+  });
+  const deleted: string[] = [];
+  tab.binAction = async (_language, ...args) => {
+    if (args[0] === "delete") deleted.push(...args[1]);
+    return { failure: null };
+  };
+  commands.remove!();
+  await Promise.resolve();
+  const request = confirmations[0];
+  expect(request.title).toContain("fictional-0.txt");
+  expect(request.item).toEqual({ name: "fictional-0.txt", location: "C:\\fictional" });
+  await request.apply();
+  expect(deleted).toEqual(["fictional-bin-0"]);
+});
+
 test("a recycle bin toast reports unfinished items after a write and clears on success", async () => {
   const tab = fictionalTab(fakeRows(1, new Set([0])));
   const row = fictionalRow(0, true);
   const notices = new Map<string, ToastMessage>();
   const confirmations: Confirmation[] = [];
-  const commands = resultCommands({ target: row, rows: [row] }, tab, key => key, {
+  const commands = resultCommands({ source: tab.rows()!, indices: [0], target: row, rows: [row] }, tab, key => key, {
     ...actions, confirm: request => confirmations.push(request),
     toasts: { show: message => notices.set(message.id, message), dismiss: id => notices.delete(id) },
   });
@@ -265,6 +327,65 @@ function pagedSnapshot(calls: number[]) {
     indexVersion: "1:1", notice: null, propertyIndexDisabled: false,
   } satisfies SearchSnapshot;
 }
+
+test("a pending move follows its file through sorting and late pages without hiding a namesake", async () => {
+  const pages: number[] = [];
+  const tab = new SearchTab({
+    async query() {
+      return { ...pagedSnapshot(pages), row: index => {
+        if (index === 129) return fictionalRow(1);
+        if (index === 1) return { ...fictionalRow(1), path: "C:\\other" };
+        return fictionalRow(index);
+      } };
+    },
+    async cancel() {}, release() {}, dispose() {}, [Symbol.dispose]() {},
+  });
+  tab.result.set(fakeRows(3, new Set([0, 1, 2])));
+  tab.plainSelect(1);
+  const move = tab.hideSelection(tab.selectionTargets()!)!;
+  const sorted = new Promise(resolve => tab.onResult(resolve));
+  tab.order("size");
+  await sorted;
+  expect(tab.rows()!.peek(1)?.path).toBe("C:\\other");
+  expect(pages).toEqual([]);
+  tab.rows()!.current().at(129);
+  await Promise.resolve();
+  expect(pages).toEqual([128]);
+  expect(tab.rows()!.peek(129)?.name).toBe("fictional-130.txt");
+  tab.plainSelect(129);
+  move.undo();
+  expect(tab.rows()!.peek(129)?.name).toBe("fictional-1.txt");
+  expect(tab.selectionTargets()!.target.name).toBe("fictional-130.txt");
+  tab.close();
+});
+
+test("a late last row cannot leave a hidden focus or shift anchor, and undo resumes live refresh", async () => {
+  const tab = new SearchTab({
+    async query() { return pagedSnapshot([]); },
+    async cancel() {}, release() {}, dispose() {}, [Symbol.dispose]() {},
+  });
+  tab.result.set(fakeRows(300, new Set([299])));
+  tab.plainSelect(299);
+  const move = tab.hideSelection(tab.selectionTargets()!)!;
+  const sorted = new Promise(resolve => tab.onResult(resolve));
+  tab.order("size");
+  await sorted;
+  const refreshable = computed(() => tab.canRefresh());
+  expect(refreshable()).toBe(false);
+  tab.rows()!.current().at(299);
+  tab.plainSelect(299);
+  await Promise.resolve();
+  expect(tab.tableRowCount()).toBe(299);
+  expect(tab.selected()).toBe(-1);
+  expect(tab.selectedCount()).toBe(0);
+  tab.pressRow(298, false, true);
+  expect(selectedList(tab)).toEqual([298]);
+  tab.clearSelection();
+  move.undo();
+  expect(refreshable()).toBe(true);
+  expect(tab.tableRowCount()).toBe(300);
+  tab.close();
+});
 
 test("a live refresh prepares only the pages intersecting a deep viewport", async () => {
   const calls: number[] = [];
@@ -530,6 +651,36 @@ test("base columns share the viewport by weight until their minimum widths", () 
   expect(Math.round(name / path * 360)).toBe(310);
 });
 
+test("optional columns preserve readable names and paths before widening author and tag cells", () => {
+  const layout = new ResultColumns(true);
+  layout.hidden.set(["framerate"]);
+  const total = (room: number) => {
+    const { widths } = layout.fit(room);
+    return layout.order().filter(key => !layout.hidden().includes(key)).reduce((sum, key) => sum + widths[key], 0);
+  };
+  const minimum = total(0);
+  expect(total(minimum - 1)).toBe(minimum);
+  expect(total(minimum)).toBe(minimum);
+  const tight = layout.fit(minimum).widths;
+  const middle = layout.fit(minimum + 24).widths;
+  const ample = layout.fit(minimum + 96).widths;
+  expect(tight.created).toBe(tight.modified);
+  expect(middle.author).toBeGreaterThan(tight.author);
+  expect(middle.name).toBe(tight.name);
+  expect(middle.path).toBe(tight.path);
+  expect(middle.tags).toBe(middle.author);
+  expect(ample.tags).toBeGreaterThan(middle.tags);
+  expect(ample.path).toBeGreaterThan(middle.path);
+  expect(total(minimum + 96)).toBe(minimum + 96);
+  layout.resize("name", tight.name + 32, 1068);
+  const resized = layout.fit(1068).widths;
+  expect(resized.name).toBe(tight.name + 32);
+  expect(resized.path).toBe(tight.path - 32);
+  expect(total(1068)).toBe(minimum);
+  layout.hidden.set(["framerate", "author"]);
+  expect(layout.fit(minimum).widths.tags).toBe(ample.tags);
+});
+
 test("resizing trades width with the next visible base column and keeps the new proportions", () => {
   const layout = new ResultColumns(true);
   layout.resize("path", 380, 940);
@@ -552,7 +703,7 @@ test("publishes a fetched page as a splice without changing the preceding snapsh
   const calls: number[] = [];
   const snapshot = {
     count: 100_000, pageSize: 128, totalSize: null,
-    row: (index: number) => ({ name: String(index), path: "", directory: false, icon: "file", snippetCount: 0, size: "0", modified: "", payload: null, binKey: null, created: null, details: null, nameHighlights: [], pathHighlights: [] }),
+    row: (index: number) => ({ name: String(index), path: "", directory: false, icon: "file", snippetCount: 0, size: "0", modified: "", payload: null, indexedIdentity: null, binKey: null, created: null, details: null, nameHighlights: [], pathHighlights: [] }),
     load: async (index: number) => { calls.push(index); return true; },
     dispose() {}, [Symbol.dispose]() {},
     preview: () => [],
@@ -576,7 +727,7 @@ test("an expired session asks for one fresh query while its cached page stays vi
   let refreshes = 0;
   const snapshot = {
     count: 500, pageSize: 128, totalSize: null,
-    row: (index: number) => ({ name: String(index), path: "", directory: false, icon: "file", snippetCount: 0, size: "0", modified: "", payload: null, binKey: null, created: null, details: null, nameHighlights: [], pathHighlights: [] }),
+    row: (index: number) => ({ name: String(index), path: "", directory: false, icon: "file", snippetCount: 0, size: "0", modified: "", payload: null, indexedIdentity: null, binKey: null, created: null, details: null, nameHighlights: [], pathHighlights: [] }),
     load: async (index: number) => { calls.push(index); return false; },
     dispose() {}, [Symbol.dispose]() {},
     preview: () => [],

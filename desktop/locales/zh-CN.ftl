@@ -80,7 +80,6 @@ scope_all = 所有位置
 ctx_restore = 还原
 ctx_delete_permanently = 永久删除
 ctx_properties = 属性
-rename_failed_title = 重命名失败
 file_action_failed_title = 无法完成文件操作
 file_open_invalid = 此路径无效，无法打开。
 file_open_missing = 找不到该项目，它可能已被移动或删除。
@@ -98,11 +97,13 @@ rename_error_access_denied = 没有重命名权限。检查项目权限后重试
 rename_error_read_only = 项目为只读。取消只读后重试。
 rename_error_path_too_long = 路径过长。缩短路径后重试。
 rename_error_shell = Windows 无法重命名此项目，请重试。
-delete_confirm_title = 删除“{ $name }”？
-delete_confirm_title_many = 删除 { $count } 个项目？
-delete_confirm_description = 删除后可从回收站还原。
-delete_confirm_description_many = 这些项目可从回收站还原。
-delete_confirm_action = 删除
+trash_pending = 即将移入回收站
+trash_pending_many = 即将把 { $count } 项移入回收站
+trash_busy = 请等待上一次移入回收站的操作完成。
+trash_changed = 所选项目已变化，请重新选择。
+folder_wait_removal = 请先撤销移除或等待移除完成。
+folder_remove_pending = 即将停止索引此文件夹
+toast_undo = 撤销
 delete_confirm_cancel = 取消
 recycle_bin_delete_confirm_title = 永久删除“{ $name }”？
 recycle_bin_delete_confirm_title_many = 永久删除 { $count } 个项目？
@@ -150,6 +151,9 @@ settings_folder_picker_title = 选择要索引的文件夹
 settings_source_kind_folder = 文件夹源
 settings_index = 索引设置
 index_read_failed = 无法读取索引设置
+index_retry_settings = 重新加载索引设置
+index_settings_loading = 正在读取索引设置
+index_settings_saving = 正在保存索引设置
 index_change_failed = 无法更改索引设置
 index_clear_failed = 无法清空内容索引
 settings_content_index = 内容索引
@@ -189,6 +193,12 @@ scope_manage = 管理文件夹源
 sidebar_toggle = 显示或隐藏侧边栏
 nav_back = 后退
 nav_forward = 前进
+nav_back_unavailable = 没有可后退的位置
+nav_forward_unavailable = 没有可前进的位置
+clipboard_write_failed = 无法写入剪贴板，请重试。
+copied = 已复制
+confirm_action_busy = 请等待当前操作完成
+result_retry_unavailable = 请等待当前搜索完成
 empty_index_empty_title = 索引为空，检查后台服务是否已完成扫描
 recycle_bin_empty_title = 回收站为空
 recycle_bin_no_matches_title = 没有匹配的项目，清空搜索可查看全部
@@ -222,7 +232,6 @@ query_degraded_property_index = 开启属性索引后才能按属性搜索
 result_content_match = 内容
 tray_show = 显示 Cairn
 tray_search = 搜索
-tray_settings = 设置
 tray_check_updates = 检查更新
 tray_exit = 退出
 
@@ -249,9 +258,6 @@ toggle_exclude_hidden_label = 排除隐藏文件
 
 toggle_exclude_system_label = 排除系统文件
 
-tray_theme_cycle = 切换主题
-tray_language_cycle = 切换语言
-tray_close_cycle = 切换窗口关闭方式
 tray_about = 关于 Cairn
 
 journal_dialog_record_toggle = 记录索引变更
@@ -260,6 +266,9 @@ journal_dialog_disable_hint = 关闭记录会清空已有日志
 journal_dialog_status_summary = 共 { $count } 条（{ $size }）
 
 journal_dialog_refresh = 刷新
+journal_dialog_busy = 请等待索引日志更新完成
+journal_dialog_retry = 请刷新索引日志后再更改记录设置。
+journal_dialog_loading = 请等待索引日志加载完成
 
 journal_dialog_col_kind = 类型
 
@@ -298,6 +307,9 @@ folder_sources_remove = 移除
 folder_sources_rescan = 重新扫描
 
 folder_sources_empty = 输入路径或选择要索引的文件夹
+folder_sources_busy = 请等待当前文件夹操作完成
 
 tab_scroll_left = 向左滚动标签页
 tab_scroll_right = 向右滚动标签页
+tab_scroll_left_unavailable = 已经是第一个标签页
+tab_scroll_right_unavailable = 已经是最后一个标签页

@@ -378,10 +378,11 @@ fn rows_for_all_files(
         source_id: view.source_id,
     };
     let mut rows = Vec::new();
-    let mut push_row = |source: &SourceView<'_>, idx: u32| {
+    let mut push_row = |source: &SourceView<'_>, idx: u32, identity| {
         if let Some(row) = build_file_row(
             source,
             idx,
+            identity,
             &[],
             |_| Vec::new(),
             |frn, modified_ts| {
@@ -400,14 +401,18 @@ fn rows_for_all_files(
                 return Err(stale());
             };
             let source = volume.view();
-            view.visit_visible(volume, offset, limit, |idx| push_row(&source, idx))
+            view.visit_visible(volume, offset, limit, |idx| {
+                push_row(&source, idx, volume.row_identity())
+            })
         }
         AllFilesOrigin::Folder => {
             let Some(folder) = sources.folders.get(&view.source_id) else {
                 return Err(stale());
             };
             let source = folder.view();
-            view.visit_visible_folder(folder, offset, limit, |idx| push_row(&source, idx))
+            view.visit_visible_folder(folder, offset, limit, |idx| {
+                push_row(&source, idx, folder.row_identity(idx))
+            })
         }
     };
     if current { Ok(rows) } else { Err(stale()) }
@@ -428,13 +433,16 @@ fn rows_for_items(
     let mut rows = Vec::with_capacity(end - offset);
 
     for item in items.iter().skip(offset).take(end - offset) {
-        let Some(source) = item
-            .source_id
-            .drive_letter()
-            .and_then(|drive| sources.volumes.get(&drive).map(VolumeIndex::view))
-            .or_else(|| sources.folders.get(&item.source_id).map(FolderSource::view))
-        else {
-            continue;
+        let (source, identity) = if let Some(drive) = item.source_id.drive_letter() {
+            let Some(volume) = sources.volumes.get(&drive) else {
+                continue;
+            };
+            (volume.view(), volume.row_identity())
+        } else {
+            let Some(folder) = sources.folders.get(&item.source_id) else {
+                continue;
+            };
+            (folder.view(), folder.row_identity(item.record_idx))
         };
         if source.generation != item.generation {
             return Err(RowsError::Stale {
@@ -450,6 +458,7 @@ fn rows_for_items(
         if let Some(row) = build_file_row(
             &source,
             item.record_idx,
+            identity,
             &session.pre_folded_terms,
             |frn| {
                 session
@@ -1271,6 +1280,18 @@ mod tests {
 
         let volumes = HashMap::new();
         let mut folders = HashMap::from([(source_id, source)]);
+        let listed = folders[&source_id].identity(idx);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTimesExt;
+            let path = root.join("report.mp4");
+            let created = std::fs::metadata(&path).unwrap().created().unwrap();
+            std::fs::rename(&path, dir.path().join("original.mp4")).unwrap();
+            std::fs::File::create(path)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_created(created))
+                .unwrap();
+        }
         let rows = sessions
             .get_rows_multi(
                 &client,
@@ -1285,11 +1306,17 @@ mod tests {
             )
             .expect("folder source row");
         assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].identity,
+            Some(cairn_protocol::message::RowIdentity::Folder(listed))
+        );
         assert_eq!(rows[0].name, "report.mp4");
         assert_eq!(rows[0].snippets, vec!["first snippet", "second snippet"]);
         assert_eq!(rows[0].properties.as_ref(), Some(&expected_props));
 
         folders.get_mut(&source_id).unwrap().rescan(&[]).unwrap();
+        #[cfg(windows)]
+        assert_ne!(folders[&source_id].identity(idx), listed);
         assert_eq!(
             sessions.get_rows_multi(
                 &client,

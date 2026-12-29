@@ -897,6 +897,7 @@ mod tests {
         }
 
         let sample_row = FileRowData {
+            identity: None,
             frn: 42,
             name: "报告.docx".to_string(),
             path: r"C:\docs\报告.docx".to_string(),

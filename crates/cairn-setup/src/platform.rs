@@ -21,18 +21,14 @@ use windows_sys::Win32::Foundation::{
     ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, WAIT_ABANDONED, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
-use windows_sys::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
-    CoTaskMemFree, CoUninitialize,
-};
+use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::SystemInformation::{GetSystemDirectoryW, GetWindowsDirectoryW};
 use windows_sys::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows_sys::Win32::UI::Shell::{
-    FOLDERID_ProgramData, FOLDERID_PublicDesktop, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
-    FOS_PICKFOLDERS, FileOpenDialog, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SIGDN_FILESYSPATH,
+    FOLDERID_ProgramData, FOLDERID_PublicDesktop, KF_FLAG_DEFAULT, SHGetKnownFolderPath,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowTextW, SW_RESTORE, SetForegroundWindow, ShowWindow,
+    EnumWindows, GetWindowTextW, SW_RESTORE, SetForegroundWindow, ShowWindow,
 };
 use windows_sys::core::GUID;
 
@@ -142,136 +138,6 @@ pub fn activate_window(window_title: &str) -> bool {
         true
     } else {
         false
-    }
-}
-
-struct ComApartment {
-    initialized: bool,
-}
-
-impl ComApartment {
-    fn enter() -> Self {
-        // SAFETY: standard COM apartment initialization on the calling thread. A changed-mode
-        // failure means the host already initialized this thread with another model, so Drop
-        // must not unbalance it by calling CoUninitialize.
-        let hr = unsafe { CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32) };
-        Self {
-            initialized: hr >= 0,
-        }
-    }
-}
-
-impl Drop for ComApartment {
-    fn drop(&mut self) {
-        if self.initialized {
-            // SAFETY: paired with the successful CoInitializeEx in enter().
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-
-struct ComPtr(*mut std::ffi::c_void);
-
-impl ComPtr {
-    unsafe fn vtable_slot<T: Copy>(&self, slot: usize) -> T {
-        const { assert!(std::mem::size_of::<T>() == std::mem::size_of::<usize>()) };
-        // SAFETY: callers pass only documented method indices for the shell interfaces used
-        // here; the object outlives every call made through the returned pointer.
-        unsafe {
-            let vtbl = *(self.0 as *const *const usize);
-            let value = vtbl.add(slot).read();
-            std::mem::transmute_copy(&value)
-        }
-    }
-}
-
-impl Drop for ComPtr {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            let release: unsafe extern "system" fn(*mut std::ffi::c_void) -> u32 =
-                // SAFETY: slot 2 is IUnknown::Release on every COM interface.
-                unsafe { self.vtable_slot(2) };
-            // SAFETY: slot 2 is IUnknown::Release on every COM interface.
-            unsafe { release(self.0) };
-            self.0 = std::ptr::null_mut();
-        }
-    }
-}
-
-pub fn browse_for_folder(title: &str) -> Option<PathBuf> {
-    // SAFETY: calls standard shell COM dialog APIs on the UI thread; `title` stays alive across
-    // `SetTitle`, COM objects are released through ComPtr, and `display` is freed via
-    // `CoTaskMemFree`. Vtable slots are the documented IFileOpenDialog/IShellItem positions:
-    // Show 3, SetOptions 9, GetOptions 10, SetTitle 17, GetResult 20, GetDisplayName 5.
-    unsafe {
-        let _apartment = ComApartment::enter();
-        let iid = GUID::from_u128(0xd57c7288_d4ad_4768_be02_9d969532d960);
-        let mut dialog_raw: *mut std::ffi::c_void = std::ptr::null_mut();
-        if CoCreateInstance(
-            &FileOpenDialog,
-            std::ptr::null_mut(),
-            CLSCTX_INPROC_SERVER,
-            &iid,
-            &mut dialog_raw,
-        ) < 0
-            || dialog_raw.is_null()
-        {
-            return None;
-        }
-        let dialog = ComPtr(dialog_raw);
-        let mut options: u32 = 0;
-        let get_options: unsafe extern "system" fn(*mut std::ffi::c_void, *mut u32) -> i32 =
-            dialog.vtable_slot(10);
-        if get_options(dialog.0, &mut options) < 0 {
-            return None;
-        }
-        let set_options: unsafe extern "system" fn(*mut std::ffi::c_void, u32) -> i32 =
-            dialog.vtable_slot(9);
-        if set_options(
-            dialog.0,
-            options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST,
-        ) < 0
-        {
-            return None;
-        }
-        let title_wide = crate::win32_wide::to_wide_os_nul_checked(OsStr::new(title))?;
-        let set_title: unsafe extern "system" fn(*mut std::ffi::c_void, *const u16) -> i32 =
-            dialog.vtable_slot(17);
-        if set_title(dialog.0, title_wide.as_ptr()) < 0 {
-            return None;
-        }
-        let show: unsafe extern "system" fn(*mut std::ffi::c_void, HWND) -> i32 =
-            dialog.vtable_slot(3);
-        if show(dialog.0, GetForegroundWindow()) < 0 {
-            return None;
-        }
-        let mut item_raw: *mut std::ffi::c_void = std::ptr::null_mut();
-        let get_result: unsafe extern "system" fn(
-            *mut std::ffi::c_void,
-            *mut *mut std::ffi::c_void,
-        ) -> i32 = dialog.vtable_slot(20);
-        if get_result(dialog.0, &mut item_raw) < 0 || item_raw.is_null() {
-            return None;
-        }
-        let item = ComPtr(item_raw);
-        let mut display: *mut u16 = std::ptr::null_mut();
-        let get_display_name: unsafe extern "system" fn(
-            *mut std::ffi::c_void,
-            i32,
-            *mut *mut u16,
-        ) -> i32 = item.vtable_slot(5);
-        if get_display_name(item.0, SIGDN_FILESYSPATH, &mut display) < 0 || display.is_null() {
-            return None;
-        }
-        let mut length = 0usize;
-        while *display.add(length) != 0 {
-            length += 1;
-        }
-        let path = String::from_utf16(std::slice::from_raw_parts(display, length))
-            .ok()
-            .map(PathBuf::from);
-        CoTaskMemFree(display.cast());
-        path
     }
 }
 

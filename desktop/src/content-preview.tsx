@@ -1,7 +1,8 @@
+import { space } from "../lib/ui/spacing";
 import { keymap, linkedSignal, Text, View } from "nsh";
 import type { ContentSnippet } from "cairn-native";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "../components/ui/hover-card";
-import { feedback } from "../lib/ui/theme";
+import { feedback, motion } from "../lib/ui/theme";
 import { highlightSegments } from "./highlights";
 import type { ResultRows } from "./search-rows";
 import type { SearchTab } from "./search-tab";
@@ -66,17 +67,17 @@ export function ContentPreview(props: { preview: ReturnType<typeof createPreview
     return active?.row === props.row ? active : null;
   };
   const label = () => props.count > 1 ? props.label + " (" + props.count + ")" : props.label;
-  return <HoverCard open={!!current()} openDelay={180} closeDelay={current()?.mode === "pinned" ? Infinity : 120}
+  return <HoverCard open={!!current()} openDelay={motion.delay.previewOpen} closeDelay={current()?.mode === "pinned" ? Infinity : motion.delay.previewClose}
     onOpenChange={(open, details) => props.preview.change(props.row, open, details.reason)}>
     <HoverCardTrigger>
       <View role="button" testID={"content-match-" + props.row} accessibilityLabel={label()}
-        class={"shrink-0 rounded-sm px-1.5 py-0.5 focus-visible:bg-accent " + feedback.hoverClass + " " + feedback.pressClass}
+        class={"shrink-0 justify-center rounded-sm px-2 h-6 focus-visible:bg-accent " + feedback.hoverClass + " " + feedback.pressClass}
         classList={{ "bg-accent": !!current() }} onPress={() => props.preview.pin(props.row)}>
         <Text class={current() ? "text-foreground" : "text-muted-foreground"} style={{ fontSize: shellLayout.labelSize }}>{label()}</Text>
       </View>
     </HoverCardTrigger>
     <HoverCardContent testID="content-preview" compact width={360} align="end" sideOffset={4} collisionPadding={8}
-      class="bg-popover rounded-lg" style={{ gap: 8 }}>
+      class="rounded-lg" style={{ gap: space.related }}>
       {current()?.snippets.map((snippet, index) =>
         <View class={index === 0 ? "" : "border-t border-line pt-2"}>
           <Text class="text-muted-foreground" style={{ fontSize: shellLayout.labelSize, lineHeight: 19, numberOfLines: 4, textOverflow: "ellipsis" }}>

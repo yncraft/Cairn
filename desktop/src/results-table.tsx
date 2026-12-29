@@ -1,30 +1,34 @@
-import { AnimatedValue, cleanup, computed, effect, keymap, linkedSignal, PanResponder, pixelRatio, reduceMotion, signal, Text, untracked, View, windowSize, type ViewRef } from "nsh";
-import { ContextMenu } from "nsh/base";
+import { AnimatedValue, cleanup, computed, effect, keymap, linkedSignal, PanResponder, reduceMotion, signal, Text, untracked, View, type ViewRef } from "nsh";
+import type { DataTableCell } from "nsh/base";
 import type { MenuItem } from "nsh/desktop";
-import { Locale, Shell, type SearchRow } from "cairn-native";
+import { Locale, Shell, type RenameOutcome, type SearchRow } from "cairn-native";
 import { Icon } from "nsh-icon";
 import { ChevronDown, ChevronUp } from "../lib/icons";
-import { DataTable, type DataTableColumn, type DataTableRef } from "../components/ui/data-table";
-import { MenuCheckboxItem, MenuItem as MenuRow, menuPopup, MenuSeparator } from "../components/ui/menu";
+import { createColumnScrollbar, DataTable, type DataTableColumn, type DataTableRef } from "../components/ui/data-table";
+import { CommandMenu, createCommandMenu } from "../components/command-menu";
 import { ToolbarInput } from "../components/toolbar-input";
 import type { SearchTab } from "./search-tab";
 import { baseColumns, propertyColumns, type Column } from "./preferences";
-import { feedback, shape } from "../lib/ui/theme";
+import { colors, feedback, shape } from "../lib/ui/theme";
 import { ResultStatus } from "./result-status";
 import { shellLayout, searchMetrics, type SearchMetrics } from "../lib/shell-layout";
 import { fadeTiming } from "../lib/shell-motion";
 import type { Confirmation } from "../components/panel";
 import type { ToastSink } from "../components/ui/toast";
-import { fileActionFailed, openResult, resultCommandBindings, resultCommands, resultMenu, resultPath, type ResultActions, type ResultCommand } from "./result-menu";
+import { fileActionFailed, resultPath } from "./file-actions";
+import { openResult, resultCommandBindings, resultCommands, resultMenu, type ResultActions, type ResultCommand } from "./result-menu";
 import { ContentPreview, createPreview } from "./content-preview";
 import { resultIcons } from "./result-icon";
 import { highlightSegments } from "./highlights";
-import { createScrollHints } from "../components/ui/tooltip";
+import { measureTextAt, trackTruncation } from "../lib/ui/text";
+import { createScrollHints, TooltipContent } from "../components/ui/tooltip";
+import { createRejectShake } from "../lib/ui/motion";
+import { createRowMotion } from "../lib/ui/row-motion";
+import { RemainingRows } from "./search-rows";
 
-import { minimumWidths, type ResultColumns } from "./result-columns";
+import { isTextProperty, minimumWidths, type ResultColumns } from "./result-columns";
 
 type Labels = (key: string) => string;
-const menuClientInset = 8;
 const standardMetrics = searchMetrics(1);
 const tabularColumns = new Set<string>(["size", "modified", "created", "length", "dimensions", "framerate"]);
 
@@ -61,22 +65,21 @@ function ResultsReveal(props: { tab: SearchTab; top: number }) {
     }} />;
 }
 
-export type TableEdit = { row: SearchRow; stage: "editing" | "saving" };
-export type TableMenu = {
-  items: MenuItem[]; point: { x: number; y: number }; origin: { x: number; y: number };
-  outer: { width: number; height: number } | null;
-};
+type RenameFailure = Extract<RenameOutcome, { message: string }>;
+export type TableEdit =
+  | { stage: "editing"; row: SearchRow; failure?: RenameFailure }
+  | { stage: "saving"; row: SearchRow };
 
 export function createTableModes(reset: () => unknown) {
   const editing = linkedSignal<TableEdit | null>(() => { reset(); return null; });
-  const contextMenu = linkedSignal<TableMenu | null>(() => { reset(); return null; });
+  const contextMenu = createCommandMenu(reset);
   const busy = computed(() => editing() !== null || contextMenu() !== null);
   return { editing, contextMenu, busy };
 }
 export type TableModes = ReturnType<typeof createTableModes>;
 
 export function ResultsTable(props: { tab: SearchTab; label: Labels; language: string; layout: ResultColumns; viewportWidth: number;
-  toasts: ToastSink; confirm: (request: Confirmation) => void; blocked: boolean; metrics?: SearchMetrics; modes: TableModes; queryFocused?: boolean; blurQuery?: () => void;
+  files: ResultActions["files"]; trash: ResultActions["trash"]; toasts: ToastSink; confirm: (request: Confirmation) => void; blocked: boolean; metrics?: SearchMetrics; modes: TableModes; queryFocused?: boolean;
 }) {
   const tab = untracked(() => props.tab);
   const metrics = () => props.metrics ?? standardMetrics;
@@ -99,38 +102,30 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       degradedShown = false;
       toasts.dismiss("property-index");
     }
-    toasts.dismiss("rename-" + tab.id);
   });
   const range = signal({ start: tab.firstVisibleRow, end: tab.firstVisibleRow + 40 });
   const { editing, contextMenu } = props.modes;
-  const menuItems = computed(() => contextMenu()?.items);
-  const menuAnchor = computed(() => {
-    const menu = contextMenu();
-    if (!menu) return { x: 0, y: 0 };
-    if (!menu.outer) return { x: menu.point.x - menu.origin.x, y: menu.point.y - menu.origin.y };
-    const size = windowSize();
-    const scale = pixelRatio();
-    const pixels = (value: number) => Math.round(value * scale);
-    const inset = Math.ceil(menuClientInset * scale);
-    const fit = (start: number, end: number) => Math.max(inset, Math.min(start, end)) / scale;
-    const lastX = pixels(size.width) - inset - pixels(menu.outer.width);
-    const lastY = pixels(size.height) - inset - pixels(menu.outer.height);
-    const clickY = pixels(menu.point.y);
-    const rootX = fit(pixels(menu.point.x), lastX);
-    const rootY = fit(clickY <= lastY ? clickY : clickY - pixels(menu.outer.height), lastY);
-    return { x: rootX - menu.origin.x, y: rootY - menu.origin.y };
-  });
-  const isBin = () => props.tab.location().category === "bin";
+  const isBin = computed(() => props.tab.isBin());
   const title = (key: Column) => props.label("col_" + (isBin() && key === "path" ? "original_location" :
     isBin() && key === "modified" ? "deleted" : key));
   let table: DataTableRef | undefined;
+  const { sync: syncColumns, ColumnScrollbar } = createColumnScrollbar(() => table);
   let surface: ViewRef | undefined;
+  let liveOffset = { x: 0, y: 0 };
+  let pendingRestore: { target: { x: number; y: number }; attempts: number } | null =
+    tab.scrollOffset.x || tab.scrollOffset.y ? { target: { ...tab.scrollOffset }, attempts: 0 } : null;
+  const restoreScroll = (node: DataTableRef) => {
+    const target = tab.scrollOffset;
+    const needsRestore = (target.x !== 0 || target.y !== 0)
+      && (Math.abs(liveOffset.x - target.x) > 1 || Math.abs(liveOffset.y - target.y) > 1);
+    pendingRestore = needsRestore ? { target: { ...target }, attempts: 0 } : null;
+    node.scrollToOffset(target);
+  };
+  const cancelRestore = () => { pendingRestore = null; };
   effect(() => {
     const rows = tab.rows();
-    if (!table || !rows || untracked(range).start === tab.firstVisibleRow) return;
-    if (untracked(() => rows.current().length)) table.scrollToRow(tab.firstVisibleRow);
+    if (table && rows && untracked(() => rows.current().length)) restoreScroll(table);
   });
-  const closeContextMenu = () => { contextMenu.set(null); table?.clearMenuTarget(); };
   keymap.bind("ctrl+a", () => {
     if (props.blocked || contextMenu() || editing()) return;
     const selection = props.tab.selectAllLoaded();
@@ -139,30 +134,32 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     else toasts.dismiss("selection-limit");
   });
   const source = () => props.tab.rows()?.current();
+  const rowMotion = createRowMotion(() => tab.rows(), (prior, rows) => {
+    if (rows instanceof RemainingRows && rows.source === prior) return { index: rows.firstRemoved, direction: "remove" };
+    if (prior instanceof RemainingRows && prior.source === rows) return { index: prior.firstRemoved, direction: "restore" };
+    return null;
+  });
   effect(() => {
     if (!props.queryFocused || props.blocked || contextMenu()) return;
-    table?.blur();
     const enterTable = () => {
       if (!source()?.length) return;
       const row = Math.max(0, props.tab.selected());
-      props.blurQuery?.();
       props.tab.plainSelect(row);
       table?.select({ row });
       table?.focus();
     };
     cleanup(keymap.bind({ up: enterTable, down: enterTable, enter: () => open(0) }, { when: "always" }));
   });
-  const definitions = untracked(() => props.layout.order());
   const fitted = computed(() => props.layout.fit(props.viewportWidth).widths);
   const columns = computed(() => {
     const widths = fitted();
-    return definitions.map((key): DataTableColumn => {
+    return props.layout.order().map((key): DataTableColumn => {
       const next = props.layout.neighbor(key);
       return {
         key, title: title(key), hidden: props.layout.hidden().includes(key),
         width: widths[key], minWidth: minimumWidths[key],
         maxWidth: next && widths[key] + widths[next] - minimumWidths[next],
-        cellClass: key === "name" ? "ps-3" : undefined,
+        ...(key === "name" ? { cellClass: "ps-3", renderCell: nameCell } : {}),
       };
     });
   });
@@ -178,43 +175,115 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     return page;
   });
   const preview = createPreview(() => props.tab, range, () => props.blocked || !!contextMenu() || !!editing());
+  let pressedPath: string | undefined;
   const open = (index: number) => {
     if (props.blocked) return;
     const row = source()?.at(index).result;
     if (!row) return;
-    void openResult(row, props.language)?.catch(error => fileActionFailed(toasts, props.label, error));
+    void openResult(row, props)?.catch(error => fileActionFailed(toasts, props.label, error));
   };
-  const clearRenameError = () => toasts.dismiss("rename-" + tab.id);
-  const beginName = (row: SearchRow) => {
-    clearRenameError();
-    editing.set({ row, stage: "editing" });
+  const renameShake = createRejectShake();
+  const failure = computed(() => {
+    const draft = editing();
+    return draft?.stage === "editing" ? draft.failure : undefined;
+  });
+  const invalidName = () => failure()?.kind === "invalidName";
+  const beginName = (row: SearchRow) => editing.set({ row, stage: "editing" });
+  const clearRenameError = () => {
+    const draft = editing();
+    if (draft?.stage === "editing" && draft.failure) beginName(draft.row);
   };
   const cancelName = () => {
     if (editing()?.stage !== "editing") return;
     editing.set(null);
-    clearRenameError();
     table?.focus();
   };
   const commitName = async (value: string) => {
     const draft = editing();
     if (draft?.stage !== "editing") return;
     if (value === draft.row.name) { cancelName(); return; }
-    const tab = props.tab;
-    editing.set({ row: draft.row, stage: "saving" });
-    try {
-      const renamed = await Shell.rename(resultPath(draft.row), value, props.language);
-      clearRenameError();
+    const request = { row: draft.row, stage: "saving" } as const;
+    editing.set(request);
+    const outcome = await Shell.rename(resultPath(draft.row), value, props.language)
+      .catch((error: unknown): RenameFailure => ({
+        kind: "operationFailed", message: error instanceof Error ? error.message : String(error),
+      }));
+    if (editing() !== request) return;
+    if (outcome.kind === "renamed" || outcome.kind === "cancelled") {
       editing.set(null);
-      if (renamed) tab.reload();
+      if (outcome.kind === "renamed") tab.reload();
       table?.focus();
-    } catch (error) {
-      editing.set(draft);
-      toasts.show({ id: "rename-" + tab.id, kind: "error", escape: "passThrough", title: props.label("rename_failed_title"),
-        description: error instanceof Error ? error.message : String(error) });
+      return;
     }
+    editing.set({ row: request.row, stage: "editing", failure: outcome });
+    renameShake.play();
   };
+  const measure = computed(() => measureTextAt(metrics().label));
+  const measureMatch = computed(() => measureTextAt(metrics().label, 600));
+  function cellLabel(cell: DataTableCell) {
+    const searchable = cell.key === "name" || cell.key === "path";
+    const segments = computed(() => {
+      if (!searchable) return;
+      const row = visible()[cell.row - range().start];
+      const ranges = cell.key === "name" ? row?.nameHighlights : row?.pathHighlights;
+      return ranges?.length ? highlightSegments(cell.text, ranges) : undefined;
+    });
+    const overflow = searchable || isTextProperty(cell.key) ? trackTruncation(() => segments()?.reduce((width, part) =>
+      width + (part.match ? measureMatch() : measure())(part.text), 0) ?? measure()(cell.text)) : undefined;
+    return <Text testID={overflow && cell.text ? "result-" + cell.key + "-" + cell.row : undefined}
+      onLayout={overflow?.onLayout}
+      tooltip={overflow && cell.text && !preview.active() ? <Hint when={overflow.truncated}>{cell.text}</Hint> : undefined}
+      class={cell.selected ? "flex-1 min-w-0 text-foreground" : "flex-1 min-w-0 text-muted-foreground"}
+      style={{ fontSize: metrics().label, numberOfLines: 1, textOverflow: "ellipsis",
+        ...(tabularColumns.has(cell.key) ? { fontVariant: ["tabular-nums"] } : {}) }}>
+      {segments()?.map(part => part.match
+        ? <Text class="text-foreground" style={{ fontWeight: "600" }}>{part.text}</Text> : part.text) ?? cell.text}
+    </Text>;
+  }
+
+  function nameCell(cell: DataTableCell) {
+    const result = () => visible()[cell.row - range().start];
+    const renaming = () => {
+      const draft = editing()?.row;
+      return draft != null && draft.name === cell.text && draft.path === result()?.path;
+    };
+    return <View class="flex-1 min-w-0 flex-row items-center"
+      style={{ height: metrics().row, gap: shellLayout.itemGap - (renaming() ? shellLayout.panelInset : 0), ...rowMotion(cell.row) }}
+      testID={cell.text && !renaming() ? "result-row-" + cell.row : undefined}>
+      <View class="items-center justify-center shrink-0" style={{ width: shellLayout.iconSize }}>
+        <If when={result()?.icon}>{icon =>
+          <Icon icon={resultIcons[icon()]} size={metrics().icon} class="shrink-0 text-muted-foreground" />}
+        </If>
+      </View>
+      <If when={renaming()} else={cellLabel(cell)}>
+        <View class="flex-1 min-w-0" style={renameShake.style}
+          tooltip={<TooltipContent open={!!failure()} side="bottom" align="start"
+            role="alert" testID="rename-error" accessibilityLabel={failure()?.message}>
+            {failure()?.message}
+          </TooltipContent>}>
+          <ToolbarInput testID="rename-result" focusStyle={feedback.focusRing({ ink: invalidName() ? colors.destructive : colors.mutedForeground })}
+            autoFocus defaultValue={cell.text} submitBehavior="submit"
+            readonly={editing()?.stage === "saving"} style={{ fontFamily: "system-ui", fontSize: metrics().label,
+              paddingHorizontal: shellLayout.panelInset, borderRadius: shape.control, height: metrics().row - 2 }}
+            accessibilityLabel={props.label("ctx_rename")} accessibilityDescription={failure()?.message} accessibilityState={{ invalid: invalidName() }}
+            ref={node => {
+              const dot = cell.text.lastIndexOf(".");
+              node.setSelection(0, dot > 0 && dot + 1 < cell.text.length ? dot : cell.text.length);
+            }}
+            onKeyPress={({ key }) => { if (key === "Escape") cancelName(); }}
+            onChange={clearRenameError}
+            onBlur={() => { if (editing()?.stage === "editing") editing.set(null); }}
+            onSubmit={({ text }) => void commitName(text)} />
+        </View>
+      </If>
+      <If when={!renaming() && (result()?.snippetCount ?? 0) > 0}>
+        <ContentPreview preview={preview} row={cell.row} count={result()!.snippetCount!} label={props.label("result_content_match")} />
+      </If>
+    </View>;
+  }
+
   const actions: ResultActions = {
-    rename: beginName, confirm: props.confirm, language: props.language, toasts, blocked: () => props.blocked,
+    files: props.files, trash: props.trash, rename: beginName, confirm: props.confirm, language: props.language, toasts, blocked: () => props.blocked,
     revealLimit: (count, limit) => Locale.revealLimit(props.language, count, limit),
   };
   for (const [command, binding] of Object.entries(resultCommandBindings) as [ResultCommand, (typeof resultCommandBindings)[ResultCommand]][]) {
@@ -226,10 +295,8 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       }, { when: "notEditing", overFocused: true });
     }
   }
-  return <View ref={node => { surface = node; }} class="flex-1" style={{ minHeight: 0 }}
+  const body = <View ref={node => { surface = node; }} class="flex-1" style={{ minHeight: 0 }}
     onLayout={() => syncDegraded(tab.rows())}
-    onWheel={onScroll} onMouseMove={onMouseMove}
-    onTouchStart={event => event.stopPropagation()}
     onMouseUp={event => {
       if (event.button !== "left" || contextMenu()) return;
       const y = event.position.y;
@@ -237,7 +304,7 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     }}>
     <DataTable ref={node => {
       table = node;
-      if (tab.firstVisibleRow) node.scrollToRow(tab.firstVisibleRow);
+      if (tab.scrollOffset.x || tab.scrollOffset.y) restoreScroll(node);
     }} class="flex-1" testID="results-table" accessibilityLabel={props.label("result_list_label")}
     columns={columns()} classes={{ root: "bg-card border-0 rounded-none", row: "border-t-0 border-transparent",
       header: "bg-card border-b border-line", headerContent: "",
@@ -247,18 +314,14 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
     style={{ borderWidth: 0 }} fontSize={metrics().label} rowCount={tab.tableRowCount()} dataStart={range().start}
     data={visible()} rowClasses={visible().map((_, offset) => props.tab.hasSelected(range().start + offset) ? "bg-accent" : "")}
     rowHeight={metrics().row} headerHeight={metrics().header} rowSelectable columnSelectable={false}
-    cellSelectable={false} selectOnModifierPress={false} stripe={false} resizableColumns={false} scrollbar
+    cellSelectable={false} selectOnModifierPress={false} stripe={false} resizableColumns={false} horizontalScrollbar={false}
     movableColumns sort={{ key: props.tab.sort()[0].column, direction: props.tab.sort()[0].descending ? "descending" : "ascending" }}
-    onColumnPress={({ column, shift }) => props.tab.order(definitions[column], shift)}
+    onColumnPress={({ column, shift }) => props.tab.order(props.layout.order()[column], shift)}
     onColumnResize={({ key, width }) => {
       props.layout.resize(key as Column, width, props.viewportWidth);
       props.layout.commitWidths();
     }}
-    onColumnMove={({ order }) => {
-      const hidden = props.layout.hidden();
-      let shown = 0;
-      props.layout.order.set(props.layout.order().map(key => hidden.includes(key) ? key : order[shown++] as Column));
-    }}
+    onColumnMove={({ order }) => props.layout.order.set(order as Column[])}
     onContextMenu={async event => {
       if (props.blocked || tab.awaitingViewport()) return;
       let items: MenuItem[] | undefined;
@@ -285,7 +348,8 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       // The event point is in root coordinates; the anchor is absolute within this surface.
       const origin = (await surface?.measure())?.pagePosition;
       if (!origin || tab.awaitingViewport()) return;
-      contextMenu.set({ items, point: { x: event.x, y: event.y }, origin, outer: null });
+      const width = event.row != null ? shellLayout.menuWidth.results : shellLayout.menuWidth.navigation;
+      contextMenu.set({ items, width, point: { x: event.x, y: event.y }, origin, outer: null });
     }}
     renderHeaderCell={cell => {
       const rank = () => props.tab.sort().findIndex(item => item.column === cell.key);
@@ -313,50 +377,46 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       else if (selection.range) props.tab.selectRangeRows(selection.range.start.row, selection.range.end.row, selection.row ?? selection.range.end.row);
       else if (selection.row != null) props.tab.plainSelect(selection.row);
     }}
-    onRowPress={({ row, control, shift }) => props.tab.pressRow(row, control, shift)}
-    onRowActivate={({ row }) => open(row)}
-    renderCell={cell => {
-      const result = () => visible()[cell.row - range().start];
-      const cellText = () => {
-        const ranges = cell.key === "name" ? result()?.nameHighlights : cell.key === "path" ? result()?.pathHighlights : undefined;
-        if (!ranges?.length) return cell.text;
-        return highlightSegments(cell.text, ranges).map(segment => segment.match
-          ? <Text class="text-foreground" style={{ fontWeight: "600" }}>{segment.text}</Text> : segment.text);
-      };
-      const isEditingName = () => {
-        const draft = editing()?.row;
-        return cell.key === "name" && draft != null && draft.name === cell.text && draft.path === result()?.path;
-      };
-      return <View class="flex-1 min-w-0 flex-row items-center gap-2" style={{ height: metrics().row, gap: metrics().gap }}
-        testID={cell.key === "name" && cell.text && !isEditingName() ? "result-row-" + cell.row : undefined}>
-        <If when={cell.key === "name" ? result()?.icon : undefined}>{icon =>
-          <Icon icon={resultIcons[icon()]} size={metrics().icon} class="shrink-0 text-muted-foreground" />}
-        </If>
-        <If when={isEditingName()}
-          else={<Text testID={cell.key === "name" && cell.text ? "result-name-" + cell.row : undefined}
-            tooltip={cell.text && (cell.key === "name" || cell.key === "path") && !preview.active() ? <Hint>{cell.text}</Hint> : undefined}
-            class={cell.selected ? "flex-1 min-w-0 text-foreground" : "flex-1 min-w-0 text-muted-foreground"}
-            style={{ fontSize: metrics().label, numberOfLines: 1, textOverflow: "ellipsis", ...(tabularColumns.has(cell.key) ? { fontVariant: ["tabular-nums"] } : {}) }}>{cellText()}</Text>}>
-          <ToolbarInput testID="rename-result" focusStyle={feedback.focusRing()} autoFocus defaultValue={cell.text} submitBehavior="submit"
-            readonly={editing()?.stage === "saving"} style={{ fontFamily: "system-ui", fontSize: metrics().label, height: metrics().row - 2 }}
-            accessibilityLabel={props.label("ctx_rename")}
-            ref={node => {
-              const dot = cell.text.lastIndexOf(".");
-              node.setSelection(0, dot > 0 && dot + 1 < cell.text.length ? dot : cell.text.length);
-            }}
-            onKeyPress={({ key }) => { if (key === "Escape") cancelName(); }}
-            onChange={clearRenameError}
-            onBlur={() => { if (editing()?.stage === "editing") { editing.set(null); clearRenameError(); } }}
-            onSubmit={({ text }) => void commitName(text)} />
-        </If>
-        <If when={cell.key === "name" && !isEditingName() && (result()?.snippetCount ?? 0) > 0}>
-          <ContentPreview preview={preview} row={cell.row} count={result()!.snippetCount!} label={props.label("result_content_match")} />
-        </If>
-      </View>;
+    onRowPress={({ row, control, shift, clicks }) => {
+      const result = source()?.at(row).result;
+      const path = result ? result.binKey ?? resultPath(result) : undefined;
+      const plain = !control && !shift;
+      const activate = plain && clicks === 2 && path != null && path === pressedPath && props.tab.hasSelected(row);
+      pressedPath = plain && clicks === 1 ? path : undefined;
+      props.tab.pressRow(row, control, shift);
+      if (activate) open(row);
     }}
-    onDoublePress={({ target }) => { if (target.row != null) open(target.row); }}
+    onRowActivate={({ row }) => open(row)}
+    renderCell={cell => <View class="flex-1 min-w-0 flex-row items-center" style={{ height: metrics().row, ...rowMotion(cell.row) }}>
+      {cellLabel(cell)}
+    </View>}
+    onScroll={event => {
+      const { offset, contentSize, size } = event;
+      liveOffset = offset;
+      if (!tab.rows()) {
+        syncColumns(event);
+        return;
+      }
+      if (pendingRestore) {
+        if (size.height <= 0 || contentSize.height <= 0) return;
+        const target = {
+          x: Math.min(pendingRestore.target.x, Math.max(0, contentSize.width - size.width)),
+          y: Math.min(pendingRestore.target.y, Math.max(0, contentSize.height - size.height)),
+        };
+        const atTarget = Math.abs(offset.x - target.x) <= 1 && Math.abs(offset.y - target.y) <= 1;
+        if (!atTarget && offset.x === 0 && offset.y === 0 && pendingRestore.attempts < 8) {
+          pendingRestore.attempts++;
+          table?.scrollToOffset(target);
+          return;
+        }
+        pendingRestore = null;
+      }
+      syncColumns(event);
+      if (offset.x !== tab.scrollOffset.x || offset.y !== tab.scrollOffset.y) onScroll();
+      tab.scrollOffset = offset;
+    }}
     onVisibleRowsChange={({ range: next }) => {
-      if (range().start !== next.start) onScroll();
+      if (!tab.rows() || pendingRestore) return;
       if (next.end > next.start) {
         tab.firstVisibleRow = next.start;
         tab.visibleRowCount = next.end - next.start;
@@ -368,23 +428,11 @@ export function ResultsTable(props: { tab: SearchTab; label: Labels; language: s
       <ResultStatus tab={props.tab} label={props.label} language={props.language} top={metrics().header} />
     </If>
     <If when={props.tab.reveal() != null}><ResultsReveal tab={props.tab} top={metrics().header} /></If>
-    <ContextMenu open={contextMenu() != null} presentation="popover" offset={0} margin={menuClientInset}
-      popupStyle={menuPopup().popupStyle} popupStartingStyle={menuPopup().popupStartingStyle}
-      backdropStyle={menuPopup().backdropStyle}
-      onOpenChange={event => { if (!event.open) closeContextMenu(); }}
-      onClose={() => table?.clearMenuTarget()}
-      onPosition={event => {
-        const menu = contextMenu();
-        if (!menu) return;
-        const { width, height } = event.bounds.size;
-        if (menu.outer?.width === width && menu.outer?.height === height) return;
-        contextMenu.set({ ...menu, outer: { width, height } });
-      }}
-      trigger={<View style={{ position: "absolute", left: menuAnchor().x, top: menuAnchor().y, width: 0, height: 0 }} />}>
-      {menuItems()?.map((item, index) => "type" in item ? <MenuSeparator /> :
-        item.checked != null ? <MenuCheckboxItem testID={"context-menu-item-" + index} accessibilityLabel={item.label} checked={item.checked} disabled={item.disabled} shortcut={item.shortcut}
-          onSelect={() => item.onSelect?.()}>{item.label}</MenuCheckboxItem> :
-        <MenuRow testID={"context-menu-item-" + index} accessibilityLabel={item.label} disabled={item.disabled} shortcut={item.shortcut} onSelect={() => item.onSelect?.()}>{item.label}</MenuRow>)}
-    </ContextMenu>
+    <CommandMenu menu={contextMenu} onClose={() => table?.clearMenuTarget()} />
+  </View>;
+  return <View class="flex-1 min-h-0" onTouchStart={event => { cancelRestore(); event.stopPropagation(); }}
+    onWheel={() => { cancelRestore(); onScroll(); }} onMouseMove={onMouseMove}>
+    {body}
+    <ColumnScrollbar />
   </View>;
 }

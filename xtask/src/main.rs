@@ -44,7 +44,9 @@ mod visibility;
 mod warmup;
 
 use clap::{Parser, Subcommand};
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(any(feature = "gates", feature = "package", feature = "bench"))]
+use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 #[cfg(feature = "gates")]
 use std::time::Instant;

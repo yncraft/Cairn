@@ -91,7 +91,7 @@ export const baseSpec: ThemeSpec = {
       touch: { inset: 8, pad: 8, bleed: 8 },
     },
     hit: { pointer: 0, touch: 44 },
-    stroke: { hairline: 1, control: 1 },
+    stroke: { hairline: 1, control: 1, progressRing: 1.5 },
     typography: {
       micro: { fontWeight: 400, letterSpacing: 0 },
       caption: { fontWeight: 400, letterSpacing: 0 },

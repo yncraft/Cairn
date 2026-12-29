@@ -4,6 +4,10 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "../../scrollbars.rs"]
+mod scrollbars;
+pub use scrollbars::ScrollbarSettings;
+
 use cairn_setup::maintenance::{self, Action, I18n, Launch, Screen, Session};
 use nsh_core::prelude::*;
 use std::sync::OnceLock;
@@ -22,7 +26,7 @@ pub fn run(launch: Launch, host: impl FnOnce()) {
 
 #[native_module("cairn-maintenance")]
 fn native(registry: &mut Registry) {
-    registry.class::<Setup>();
+    registry.module::<ScrollbarSettings>().class::<Setup>();
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PropEnum)]
@@ -197,14 +201,6 @@ impl Setup {
     /// Returns a localized error for an invalid destination.
     pub fn path_error(&self, path: String) -> Option<String> {
         maintenance::path_error(&path).map(|key| self.locale.get(key))
-    }
-
-    /// Opens the Windows folder picker and preserves the input when cancelled.
-    pub async fn browse(this: Instance<Self>) -> Result<Option<String>, String> {
-        let title = this.with(|client| client.locale.get("location_title"));
-        tokio::task::spawn_blocking(move || maintenance::browse(&title))
-            .await
-            .map_err(|e| e.to_string())
     }
 
     /// Reads only the log produced by this session.

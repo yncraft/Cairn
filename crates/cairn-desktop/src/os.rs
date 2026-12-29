@@ -4,19 +4,17 @@
 
 //! Windows Shell file operations and Recycle Bin access.
 
-mod clipboard;
+#[cfg(windows)]
+mod recycle_guard;
+mod recycle_identity;
+pub use recycle_identity::{RecycleIdentity, recycle_identity};
 mod explorer;
 pub use explorer::{
     OpenFileError, open_file, open_folder_and_select, open_url, show_properties_dialog,
 };
-#[cfg(windows)]
-mod folder_picker;
-#[cfg(windows)]
-pub use folder_picker::pick_folder;
 
 use super::os_text::log_failed;
 use super::os_text::recycle_bin_extension_lower;
-pub use clipboard::{copy_lines, get_clipboard_text, set_clipboard_text};
 #[cfg(windows)]
 use windows::Win32::Foundation::{FILETIME, HWND, PROPERTYKEY};
 #[cfg(windows)]
@@ -27,13 +25,13 @@ use windows::Win32::System::SystemServices::{SFGAO_FLAGS, SFGAO_FOLDER};
 use windows::Win32::UI::Shell::PropertiesSystem::PSGetPropertyKeyFromName;
 #[cfg(windows)]
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_WANTNUKEWARNING, FOFX_RECYCLEONDELETE,
-    FOLDERID_RecycleBinFolder, FileOperation, IEnumShellItems, IFileOperation, IShellItem,
-    IShellItem2, SHCreateItemFromIDList, SHEmptyRecycleBinW, SHGetKnownFolderIDList,
-    SHParseDisplayName, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY,
+    BHID_EnumItems, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_SILENT, FOF_WANTNUKEWARNING,
+    FOFX_RECYCLEONDELETE, FOLDERID_RecycleBinFolder, FileOperation, IEnumShellItems,
+    IFileOperation, IShellItem, IShellItem2, SHCreateItemFromIDList, SHEmptyRecycleBinW,
+    SHGetKnownFolderIDList, SHParseDisplayName, SIGDN_FILESYSPATH, SIGDN_NORMALDISPLAY,
 };
 #[cfg(windows)]
-use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 #[cfg(windows)]
 use windows::core::{Interface as _, PCWSTR, PWSTR, StaApartment, init_sta};
 
@@ -42,8 +40,22 @@ use crate::rename::RenameError;
 pub fn active_window_handle() -> isize {
     #[cfg(windows)]
     {
-        // SAFETY: `GetForegroundWindow` reads the current desktop foreground HWND (or null if none).
-        unsafe { GetForegroundWindow().0 as isize }
+        // SAFETY: `GetForegroundWindow` returns the current foreground HWND (or null).
+        // Restricting to the current process prevents delayed shell dialogs from attaching
+        // to another application's window.
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.0.is_null() {
+                return 0;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == std::process::id() {
+                hwnd.0 as isize
+            } else {
+                0
+            }
+        }
     }
     #[cfg(not(windows))]
     {
@@ -104,12 +116,21 @@ pub enum BinErrorKind {
     PathTooDeep,
     PathTooLong,
     MissingItem,
+    SelectionChanged,
     OriginalLocation,
     NoItems,
     Generic,
 }
 
 impl BinErrorKind {
+    pub fn identity_error(error: &std::io::Error) -> Self {
+        match error.kind() {
+            std::io::ErrorKind::NotFound => Self::SelectionChanged,
+            std::io::ErrorKind::PermissionDenied => Self::AccessDenied,
+            _ => Self::from_reason(&error.to_string()),
+        }
+    }
+
     pub fn from_reason(reason: &str) -> Self {
         let reason = reason.to_ascii_lowercase();
         if reason.contains("0x80270021") || reason.contains("0x80270022") {
@@ -502,7 +523,7 @@ pub fn restore_from_recycle_bin(
                     continue;
                 }
             }
-            let wide_name = to_wide_path(&item.name);
+            let wide_name = crate::win32::to_wide_literal(&item.name);
             let dst_dir = match shell_item_from_path(&item.original_dir) {
                 Ok(item) => item,
                 Err(err) => {
@@ -727,20 +748,47 @@ pub fn empty_recycle_bin(owner: isize) -> Result<(), BinOperationError> {
     }
 }
 
-/// The caller must confirm moving these paths to the Recycle Bin.
-pub fn delete_to_recycle_bin(paths: &[String], owner: isize) -> Result<(), BinOperationError> {
+pub struct RecycleTarget<'a> {
+    pub path: &'a str,
+    pub identity: &'a str,
+}
+
+impl RecycleTarget<'_> {
+    #[cfg(windows)]
+    fn verify(&self) -> Result<(), BinOperationError> {
+        let (kind, reason) = match recycle_identity(self.path) {
+            Ok(id) if id.key() == self.identity => return Ok(()),
+            Ok(_) => (
+                BinErrorKind::SelectionChanged,
+                "file identity changed".to_string(),
+            ),
+            Err(error) => (BinErrorKind::identity_error(&error), error.to_string()),
+        };
+        Err(BinOperationError::Failed {
+            kind,
+            reason,
+            items: vec![self.path.to_owned()],
+        })
+    }
+}
+
+/// Validates the complete selection after Shell item resolution, before executing the batch.
+pub fn delete_to_recycle_bin(
+    targets: &[RecycleTarget<'_>],
+    owner: isize,
+) -> Result<(), BinOperationError> {
     #[cfg(windows)]
     {
-        if paths.is_empty() {
+        if targets.is_empty() {
             return Ok(());
         }
-        let requested: Vec<String> = paths
+        let requested: Vec<String> = targets
             .iter()
-            .map(|path| {
-                std::path::Path::new(path)
+            .map(|target| {
+                std::path::Path::new(target.path)
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .unwrap_or(path)
+                    .unwrap_or(target.path)
                     .to_string()
             })
             .collect();
@@ -773,72 +821,42 @@ pub fn delete_to_recycle_bin(paths: &[String], owner: isize) -> Result<(), BinOp
             });
         }
 
-        let mut queued_names: Vec<String> = Vec::new();
-        let mut failed_names: Vec<String> = Vec::new();
-        let mut first_error: Option<String> = None;
-        for (path, name) in paths.iter().zip(requested.iter()) {
-            if let Err(reason) = validate_delete_path(path) {
-                failed_names.push(name.clone());
-                first_error.get_or_insert(reason);
-                continue;
-            }
-            let item = match shell_item_from_path(path) {
-                Ok(item) => item,
-                Err(reason) => {
-                    failed_names.push(name.clone());
-                    first_error.get_or_insert(reason);
-                    continue;
-                }
-            };
-            // SAFETY: the item was parsed from a valid path; the native
-            // pipeline owns confirmation, progress and error UI for the batch.
-            match unsafe { operation.DeleteItem(&item, None) } {
-                Ok(()) => queued_names.push(name.clone()),
-                Err(err) => {
-                    failed_names.push(name.clone());
-                    first_error.get_or_insert(format!("DeleteItem({path}): {err}"));
-                }
-            }
+        let guard = recycle_guard::RecycleGuard::default();
+        for (target, name) in targets.iter().zip(&requested) {
+            let fail = |reason| BinOperationError::failed(reason, vec![name.clone()]);
+            validate_delete_path(target.path).map_err(fail)?;
+            let item = shell_item_from_path(target.path).map_err(fail)?;
+            let sink = guard.for_item(target);
+            // SAFETY: the operation retains the parsed item and sink until PerformOperations.
+            unsafe { operation.DeleteItem(&item, &sink) }
+                .map_err(|err| fail(format!("DeleteItem: {err}")))?;
         }
-        if queued_names.is_empty() {
-            return Err(BinOperationError::failed(
-                first_error.unwrap_or_else(|| "no item could be deleted".to_string()),
-                dedup_names(if failed_names.is_empty() {
-                    requested
-                } else {
-                    failed_names
-                }),
-            ));
+        for target in targets {
+            target.verify()?;
         }
         // SAFETY: batched delete executes the operations queued above.
-        match unsafe { operation.PerformOperations() } {
+        let result = unsafe { operation.PerformOperations() };
+        guard.check()?;
+        match result {
             Ok(()) => {}
             Err(err) => {
                 if hresult_is_cancelled(err.code()) {
                     return Err(BinOperationError::Cancelled);
                 }
-                let mut failed = failed_names;
-                failed.extend(queued_names);
                 return Err(BinOperationError::failed(
                     format!("PerformOperations: {err}"),
-                    dedup_names(failed),
+                    dedup_names(requested),
                 ));
             }
         }
         if operation_was_aborted(&operation) {
             return Err(BinOperationError::Cancelled);
         }
-        if !failed_names.is_empty() {
-            return Err(BinOperationError::failed(
-                first_error.unwrap_or_else(|| "some items could not be deleted".to_string()),
-                dedup_names(failed_names),
-            ));
-        }
         Ok(())
     }
     #[cfg(not(windows))]
     {
-        let _ = paths;
+        let _ = (targets, owner);
         Ok(())
     }
 }
@@ -867,11 +885,10 @@ pub fn rename_path(path: &std::path::Path, new_name: &str) -> Result<(), RenameE
             message: format!("CoCreateInstance(FileOperation): {err}"),
         })?;
         // SAFETY: plain flags assignment on the freshly created handler.
-        unsafe { operation.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION) }.map_err(
-            |err| RenameError::Shell {
+        unsafe { operation.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT) }
+            .map_err(|err| RenameError::Shell {
                 message: format!("SetOperationFlags: {err}"),
-            },
-        )?;
+            })?;
 
         let wide_name = crate::win32::to_wide_literal(new_name);
         // SAFETY: both the source item and the null-terminated target name outlive the call; the
@@ -914,15 +931,6 @@ fn rename_conflicts(code: windows::core::HRESULT) -> bool {
     const ERROR_ALREADY_EXISTS: i32 = 0x8007_00B7u32 as i32;
     matches!(code.0, RENAMEFILE_EXISTS | ERROR_ALREADY_EXISTS)
         || matches!(code.0 as u32, 0x8027_0029..=0x8027_002C)
-}
-
-#[cfg(windows)]
-fn to_wide_path(path: &str) -> Vec<u16> {
-    let mut p = path.to_string();
-    if p.len() >= 260 && !p.starts_with(r"\\?\") {
-        p = format!(r"\\?\{p}");
-    }
-    crate::win32::to_wide_literal(&p)
 }
 
 fn same_file(first: &std::path::Path, second: &std::path::Path) -> bool {
@@ -1082,6 +1090,39 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn recycle_identity_tracks_the_file_across_a_rename_and_detects_replacement() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("selected");
+        let moved = temp.path().join("moved");
+        std::fs::write(&file, b"same contents").unwrap();
+        let id = recycle_identity(file.to_str().unwrap()).unwrap();
+        std::fs::rename(&file, &moved).unwrap();
+        assert_eq!(id, recycle_identity(moved.to_str().unwrap()).unwrap());
+        let missing = recycle_identity(file.to_str().unwrap()).expect_err("old name is gone");
+        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+        std::fs::write(&file, b"same contents").unwrap();
+        let replacement = recycle_identity(file.to_str().unwrap()).unwrap();
+        assert_ne!(id, replacement);
+        let stale = RecycleIdentity {
+            created: replacement.created,
+            ..id
+        };
+        let target = RecycleTarget {
+            path: file.to_str().unwrap(),
+            identity: &stale.key(),
+        };
+        assert!(matches!(
+            target.verify(),
+            Err(BinOperationError::Failed {
+                kind: BinErrorKind::SelectionChanged,
+                ..
+            })
+        ));
+        assert_ne!(id, recycle_identity(temp.path().to_str().unwrap()).unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn restore_and_delete_paths_reject_unc_parent_and_relative_forms() {
         assert!(validate_restore_directory(r"C:\work\archive").is_ok());
         assert!(validate_restore_directory(r"\\server\share").is_err());
@@ -1104,7 +1145,15 @@ mod tests {
         std::fs::write(&file, b"cairn").expect("create the probe file");
         let path = file.to_string_lossy().into_owned();
 
-        delete_to_recycle_bin(std::slice::from_ref(&path), 0).expect("move the probe to the bin");
+        let identity = recycle_identity(&path).unwrap().key();
+        delete_to_recycle_bin(
+            &[RecycleTarget {
+                path: &path,
+                identity: &identity,
+            }],
+            0,
+        )
+        .expect("move the probe to the bin");
         assert!(!file.exists(), "the probe must leave its original path");
 
         let listing = list_recycle_bin().expect("list the bin");

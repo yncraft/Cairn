@@ -1,12 +1,10 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
 import type { ViewStyle } from "nsh";
-import { reduceMotion } from "nsh";
 
 import type { AnyColorKey } from "../schema";
 import { alpha, colors, resolveColor } from "./colors";
 import { hitTarget } from "./metrics";
-import { motion } from "./motion";
 import { activeSpec, cache, terminal } from "./state";
 import { compileSurfaceLayer, mergeSurfaceSpec, surface, surfaceShadow } from "./surfaces";
 
@@ -80,22 +78,11 @@ export const feedback = {
   get hoverGrow(): number {
     return activeSpec().feedback.hover.grow;
   },
-  press(
+  pressStyle(
     intent: "surface" | "primary" | "ghost" | "outline" | "destructive" = "surface",
-    o?: { compact?: boolean; also?: string; ink?: AnyColorKey; outlineBorder?: string },
-  ): { readonly activeStyle: ViewStyle; readonly transition: ViewStyle } {
+    o?: { ink?: AnyColorKey; outlineBorder?: string },
+  ): ViewStyle {
     const p = activeSpec().feedback.press;
-    const sink = o?.compact ? p.compactScale : p.scale;
-    const transform = (() => {
-      if (reduceMotion() || p.scale >= 1) return undefined;
-      const list: NonNullable<ViewStyle["transform"]> = [];
-      list.push({ scale: sink });
-      if (p.translateY !== 0) list.push({ translateY: p.translateY });
-      return list;
-    })();
-    const transitionProp = o?.also ? `${o.also}, transform` : "transform";
-    const transition = motion.transition(transitionProp, "press");
-
     let shade: ViewStyle = {};
     if (p.overlay > 0) {
       shade = stateLayerStyle("pressed", o?.ink ?? "foreground");
@@ -128,10 +115,7 @@ export const feedback = {
       shade = compileSurfaceLayer(mergeSurfaceSpec(p.surface)).style;
     }
 
-    return {
-      activeStyle: transform ? { ...shade, transform } : shade,
-      transition,
-    };
+    return shade;
   },
   pressedInk(intent: "primary" | "surface"): string {
     const p = activeSpec().feedback.press;

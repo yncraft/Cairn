@@ -34,9 +34,10 @@ mod events;
 mod scan;
 mod watcher;
 
-pub(crate) use scan::metadata_win32_attributes;
+use cairn_protocol::message::FolderIdentity;
 pub use scan::normalize_folder_root;
 pub(super) use scan::normalize_folder_root_syntax;
+pub(crate) use scan::{folder_entry, metadata_win32_attributes};
 use scan::{metadata_record_fields, next_unique_key};
 #[cfg(test)]
 use watcher::parse_notify_buffer;
@@ -75,6 +76,7 @@ pub struct FolderSource {
     pub root_prefix: Arc<str>,
     pub(super) status: VolumeStatus,
     records: Vec<FileRecord>,
+    identities: Vec<FolderIdentity>,
     arena: NamePool,
     path_cache: DirectoryPathCache,
     frn_to_idx: FrnLookup,
@@ -109,6 +111,7 @@ impl FolderSource {
             root_prefix,
             status: VolumeStatus::rebuilding(),
             records: Vec::new(),
+            identities: Vec::new(),
             arena: NamePool::default(),
             path_cache: DirectoryPathCache::new(),
             frn_to_idx: FrnLookup::new(),
@@ -145,6 +148,17 @@ impl FolderSource {
 
     pub fn records(&self) -> &[FileRecord] {
         &self.records
+    }
+
+    pub(crate) fn row_identity(&self, index: u32) -> Option<cairn_protocol::message::RowIdentity> {
+        self.identities
+            .get(index as usize)
+            .copied()
+            .map(cairn_protocol::message::RowIdentity::Folder)
+    }
+
+    pub(crate) fn identity(&self, index: u32) -> FolderIdentity {
+        self.identities[index as usize]
     }
 
     pub fn arena(&self) -> &NamePool {
@@ -304,7 +318,8 @@ impl FolderSource {
         IndexMemoryFootprint {
             record_count: self.records.len(),
             live_count: self.live_count as usize,
-            records_bytes: self.records.capacity() * size_of::<FileRecord>(),
+            records_bytes: self.records.capacity() * size_of::<FileRecord>()
+                + self.identities.capacity() * size_of::<FolderIdentity>(),
             arena_bytes,
             folded_arena_bytes,
             frn_lookup_bytes: self.frn_to_idx.allocated_bytes(),
@@ -348,6 +363,7 @@ impl FolderSource {
         let previous_live = self.live_content_keys();
         self.status.set(VolumeState::Rebuilding);
         let mut records = Vec::new();
+        let mut identities = Vec::new();
         let mut arena = NamePool::default();
         let mut frn_to_idx = FrnLookup::new();
         let mut path_to_idx = HashMap::new();
@@ -382,7 +398,7 @@ impl FolderSource {
                     continue;
                 }
                 let name = entry.file_name().to_string_lossy().into_owned();
-                let Ok(meta) = fs::symlink_metadata(&entry_path) else {
+                let Ok((meta, identity)) = folder_entry(&entry_path) else {
                     skipped = skipped.saturating_add(1);
                     continue;
                 };
@@ -397,6 +413,7 @@ impl FolderSource {
                 let idx = records.len() as u32;
                 let key = next_unique_key(&rel_key, &frn_to_idx);
                 let (name_offset, name_len, ext_offset) = arena.insert(&name);
+                identities.push(identity);
                 records.push(FileRecord {
                     frn: key,
                     parent_idx,
@@ -430,6 +447,7 @@ impl FolderSource {
         DirectorySizeIndex::apply_directory_sizes(&mut records, &arena);
 
         self.records = records;
+        self.identities = identities;
         self.arena = arena;
         self.frn_to_idx = frn_to_idx;
         self.path_to_idx = path_to_idx;
@@ -552,7 +570,7 @@ impl FolderSource {
         {
             return None;
         }
-        let meta = fs::symlink_metadata(path).ok()?;
+        let (meta, identity) = folder_entry(path).ok()?;
         let (flags, is_dir, _is_reparse, size, created_ts, modified_ts) =
             metadata_record_fields(&meta);
 
@@ -572,7 +590,13 @@ impl FolderSource {
                     let dates_changed =
                         rec.created_ts != created_ts || rec.modified_ts != modified_ts;
                     let flags_changed = rec.flags != flags;
-                    if !name_changed && !size_changed && !dates_changed && !flags_changed {
+                    let identity_changed = identity != self.identity(idx);
+                    if !identity_changed
+                        && !name_changed
+                        && !size_changed
+                        && !dates_changed
+                        && !flags_changed
+                    {
                         return Some(LiveUpsertOutcome::Unchanged { frn });
                     }
                     let new_name = if name_changed {
@@ -580,6 +604,7 @@ impl FolderSource {
                     } else {
                         None
                     };
+                    self.identities[idx as usize] = identity;
                     let rec = &mut self.records[idx as usize];
                     if let Some((name_offset, name_len, ext_offset)) = new_name {
                         rec.name_offset = name_offset;
@@ -616,6 +641,7 @@ impl FolderSource {
         let (name_offset, name_len, ext_offset) = self.arena.insert(&name);
         let idx = self.records.len() as u32;
         let key = next_unique_key(&rel_key, &self.frn_to_idx);
+        self.identities.push(identity);
         self.records.push(FileRecord {
             frn: key,
             parent_idx,

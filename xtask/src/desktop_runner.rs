@@ -16,7 +16,7 @@ pub(crate) struct DesktopTestArgs {
     /// Run integration tests against an isolated synthetic Cairn IPC pipe
     #[arg(long, default_value_t = false)]
     integration: bool,
-    /// Run Win32 smoke tests in real windows
+    /// Run Win32 smoke tests with the native window host off screen
     #[arg(long, default_value_t = false)]
     windows_smoke: bool,
     /// Run headless fixtures, headless integration tests, and Win32 smoke tests
@@ -64,6 +64,16 @@ impl DesktopTestArgs {
         }
         #[cfg(windows)]
         {
+            if (self.windows_smoke || self.all)
+                && let Some(status) = test_desktop::run_isolated()
+                    .map_err(|err| format!("start Win32 test desktop: {err}"))?
+            {
+                return if status.success() {
+                    Ok(())
+                } else {
+                    Err(format!("Win32 test desktop exited with {status}"))
+                };
+            }
             windows_runner::run(self, workspace)
         }
     }
@@ -253,7 +263,7 @@ mod windows_runner {
                 .stderr(Stdio::inherit());
             self.hosts.configure(&mut command)?;
             if matches!(test.suite, Suite::Windows) {
-                command.args(["--target", "windows"]);
+                command.args(["--target", "windows", "--headless"]);
             }
             if let Some(filter) = self.filter {
                 command.args(["--filter", filter]);

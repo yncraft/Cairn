@@ -22,9 +22,9 @@ pub fn compile(
         || String::from_utf8_lossy(&cli.stdout)
             .split_whitespace()
             .nth(1)
-            != Some("0.10.1")
+            != Some("0.11.1")
     {
-        return Err("install NSH 0.10.1 to match the embedded QuickJS runtime".into());
+        return Err("install NSH 0.11.1 to match the embedded QuickJS runtime".into());
     }
     for entry in entries {
         let source = format!("{entry}.tsx");
@@ -40,6 +40,36 @@ pub fn compile(
         if !status.success() {
             return Err(format!("nsh build {source} exited with {status}"));
         }
+        if *entry == "Setup" {
+            let bundle = out.join(entry).join("bundle.js");
+            let code = std::fs::read_to_string(&bundle)
+                .map_err(|e| format!("read {}: {e}", bundle.display()))?;
+            check_setup_bundle(&code)?;
+        }
     }
     Ok(())
+}
+
+fn check_setup_bundle(code: &str) -> Result<(), String> {
+    if code.contains(r#""cairn-native""#) {
+        return Err(
+            "Setup.tsx bundles cairn-native, which the maintenance host does not register".into(),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_bundle_excludes_the_search_extension_after_tree_shaking() {
+        let setup = r#"import{Setup as e}from"cairn-maintenance";"#;
+        let desktop = r#"import{DesktopShell as t}from"cairn-native";"#;
+        check_setup_bundle(setup).expect("maintenance extension is registered");
+        let error = check_setup_bundle(&format!("{setup}{desktop}"))
+            .expect_err("a surviving search import would prevent startup");
+        assert!(error.contains("cairn-native"), "{error}");
+    }
 }

@@ -3,11 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 #[cfg(windows)]
-use super::to_wide_path;
-#[cfg(windows)]
 use crate::win32::{WIN32_ERROR_USER_CANCELLED, win32_code_from_hresult};
 #[cfg(windows)]
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, MAX_PATH};
 #[cfg(windows)]
 use windows::Win32::System::Com::CoTaskMemFree;
 #[cfg(windows)]
@@ -19,6 +17,27 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 #[cfg(windows)]
 use windows::core::{PCWSTR, init_sta};
+
+#[cfg(windows)]
+fn to_wide_path(path: &str) -> Vec<u16> {
+    use std::path::{Component, Path, Prefix};
+    let wide = crate::win32::to_wide_literal(path);
+    if wide.len() <= MAX_PATH as usize {
+        return wide;
+    }
+    let input = Path::new(path);
+    let Some(Component::Prefix(prefix)) = input.components().next() else {
+        return wide;
+    };
+    let normalized = path.replace('/', "\\");
+    match prefix.kind() {
+        Prefix::Disk(_) if input.is_absolute() => {
+            crate::win32::to_wide_literal(&format!(r"\\?\{normalized}"))
+        }
+        Prefix::UNC(..) => crate::win32::to_wide_literal(&format!(r"\\?\UNC\{}", &normalized[2..])),
+        _ => wide,
+    }
+}
 
 #[derive(Debug)]
 pub enum OpenFileError {

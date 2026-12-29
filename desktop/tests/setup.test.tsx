@@ -2,6 +2,17 @@ import { expect, open, test } from "nsh/test";
 
 const window = { platform: "windows", width: 520, height: 240 } as const;
 
+test("a picked installation folder is shown in full and ready to edit", async () => {
+  const folder = "D:\\应用程序\\Cairn";
+  const app = await open("./setup.tsx", { ...window, host: { params: { folder } } });
+  await app.press("id:setup-browse");
+  await app.waitUntil(() => app.enabled("id:setup-install"));
+  expect(app.value("id:setup-path")).toBe(folder);
+  await app.keyboard.press("ctrl+a");
+  await app.keyboard.press("Backspace");
+  expect(app.value("id:setup-path")).toBe("");
+});
+
 test("setup validates the folder, locks the transaction and returns from the log to retry", async () => {
   const app = await open("./setup.tsx", window);
   await app.waitFor("id:setup-path");
@@ -14,6 +25,10 @@ test("setup validates the folder, locks the transaction and returns from the log
   expect(app.value("id:setup-path")).toBe("");
   await app.press("id:setup-install");
   await app.waitFor("id:setup-error");
+  const pathErrorText = app.texts("id:setup-error")[0];
+  const pathErrorColor = app.spanStyle("text:" + pathErrorText).color;
+  const headingColor = app.spanStyle("text:Cairn").color;
+  expect(pathErrorColor).not.toBe(headingColor);
   expect(app.shows("id:setup-progress")).toBe(false);
   await app.type("id:setup-path", folder!);
   await app.press("id:setup-install");
@@ -28,8 +43,13 @@ test("setup validates the folder, locks the transaction and returns from the log
   await app.waitFor("id:setup-retry");
   await app.press("id:setup-view-log");
   await app.waitFor("text:Event 1");
+  expect(app.layout("id:setup-log")!.clipped).toBe(false);
+  const rows = Math.floor(app.layout("id:setup-log")!.height / app.layout("text:Event 1")!.height);
+  await app.keyboard.press("PageDown");
+  await app.waitUntil(() => app.layout("text:Event " + (rows + 1))?.y === app.layout("id:setup-log")!.y);
   await app.keyboard.press("End");
   await app.waitFor("text:Event 200");
+  expect(app.layout("text:Event 200")!.clipped).toBe(false);
   await app.keyboard.press("Home");
   await app.waitFor("text:Event 1");
   await app.keyboard.press("Escape");
@@ -40,10 +60,12 @@ test("setup validates the folder, locks the transaction and returns from the log
   await app.waitFor("id:setup-open");
   await app.press("id:setup-open");
   await app.waitFor("id:setup-error");
+  const actionErrorText = app.texts("id:setup-error")[0];
+  expect(app.spanStyle("text:" + actionErrorText).color).toBe(pathErrorColor);
 });
 
 test("removal requires confirmation, retains actual progress and never offers to launch", async () => {
-  const app = await open("./setup.tsx", { ...window, host: { params: { uninstall: true } } });
+  const app = await open("./setup.tsx", { ...window, clock: {}, host: { params: { uninstall: true } } });
   await app.waitFor("id:setup-uninstall");
   expect(app.shows("id:setup-close")).toBe(true);
   await app.press("id:setup-uninstall");
@@ -54,7 +76,9 @@ test("removal requires confirmation, retains actual progress and never offers to
   await app.keyboard.press("Escape");
   expect(app.shows("id:setup-progress")).toBe(true);
   expect(app.shows("id:setup-close")).toBe(false);
+  app.clock!.pause();
   await app.host.send("finish", true);
   await app.waitFor("id:setup-close");
+  expect(app.shows("id:setup-progress")).toBe(false);
   expect(app.shows("id:setup-open")).toBe(false);
 });

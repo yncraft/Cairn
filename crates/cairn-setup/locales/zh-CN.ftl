@@ -5,6 +5,7 @@ window_close = 关闭
 location_title = 安装位置
 install_summary = 为这台电脑上的所有用户安装，需要 100 MB 可用空间。
 action_browse = 浏览
+setup_busy = 请等待当前操作完成
 error_browse = 无法打开文件夹选择器，请直接输入路径。
 error_maintenance = 操作未完成，请关闭窗口后重试。
 

@@ -18,9 +18,11 @@ type Scheme = "system" | "light" | "dark";
 export const zoomChoices = [["compact", 0.9], ["standard", 1], ["relaxed", 1.1]] as const;
 type Zoom = typeof zoomChoices[number][1];
 
-export const searchChoices = [
+export const exclusionChoices = [
   ["excludeHidden", "toggle_exclude_hidden_label"],
   ["excludeSystem", "toggle_exclude_system_label"],
+] as const;
+export const ignoreChoices = [
   ["ignorePunctuation", "settings_ignore_punctuation"],
   ["ignoreWhitespace", "settings_ignore_whitespace"],
   ["ignoreDiacritics", "settings_ignore_diacritics"],
@@ -50,7 +52,7 @@ const defaults: Settings = {
 function settingsFrom(text: string): Settings {
   const data = JSON.parse(text);
   const search = { ...defaultSearch };
-  for (const [key] of searchChoices) search[key] = data.search?.[key] === true;
+  for (const [key] of [...exclusionChoices, ...ignoreChoices]) search[key] = data.search?.[key] === true;
   const weights = { ...defaultWeights };
   for (const key of baseColumns) {
     const value = data.table?.weights?.[key];

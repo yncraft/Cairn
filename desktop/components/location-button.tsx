@@ -2,7 +2,7 @@ import { Text, View } from "nsh";
 import { Button } from "nsh/base";
 import { Icon } from "nsh-icon";
 import { feedback } from "../lib/ui/theme";
-import type { SearchMetrics } from "../lib/shell-layout";
+import { shellLayout, type SearchMetrics } from "../lib/shell-layout";
 import { fadeTiming } from "../lib/shell-motion";
 
 export function LocationButton(props: {
@@ -13,10 +13,12 @@ export function LocationButton(props: {
       pointerEvents: "none", opacity: props.selected ? 1 : 0, transitionProperty: "opacity",
       transitionDuration: fadeTiming().duration, transitionTimingFunction: "ease-out" }} />
     <Button testID={props.testID} selected={props.selected} accessibilityLabel={props.label} onPress={props.onPress}
-      hoverStyle={props.selected ? undefined : feedback.hoverStyle()} activeStyle={feedback.press("ghost").activeStyle}
-      focusVisibleStyle={props.selected ? feedback.focusRing() : feedback.hoverStyle()}
-      class="flex-row items-center justify-start px-2 rounded text-foreground" style={{ height: props.metrics.row, gap: props.metrics.gap }}>
-      <Icon icon={props.icon} size={props.metrics.icon} class="text-foreground" />
+      hoverStyle={props.selected ? undefined : feedback.hoverStyle()} activeStyle={feedback.pressStyle("ghost")}
+      focusVisibleStyle={feedback.focusRing()}
+      class="flex-row items-center justify-start px-2 rounded text-foreground" style={{ height: props.metrics.row, gap: shellLayout.itemGap }}>
+      <View class="items-center justify-center shrink-0" style={{ width: shellLayout.iconSize }}>
+        <Icon icon={props.icon} size={props.metrics.icon} class="text-foreground shrink-0" />
+      </View>
       <Text class="text-foreground" style={{ fontSize: props.metrics.label,
         fontWeight: props.selected ? "500" : "400" }}>{props.label}</Text>
     </Button>

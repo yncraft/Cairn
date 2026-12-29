@@ -85,7 +85,6 @@ scope_all = All locations
 ctx_restore = Restore
 ctx_delete_permanently = Delete permanently
 ctx_properties = Properties
-rename_failed_title = Rename failed
 file_action_failed_title = Could not complete the file operation
 file_open_invalid = This location is invalid and could not be opened.
 file_open_missing = This item could not be found. It may have been moved or deleted.
@@ -103,11 +102,13 @@ rename_error_access_denied = Access denied. Check the item's permissions and try
 rename_error_read_only = The item is read-only. Clear the read-only attribute and try again.
 rename_error_path_too_long = The path is too long. Shorten it and try again.
 rename_error_shell = Windows couldn't rename this item. Try again.
-delete_confirm_title = Delete “{ $name }”?
-delete_confirm_title_many = Delete { $count } items?
-delete_confirm_description = You can restore this item from the Recycle Bin.
-delete_confirm_description_many = These items can be restored from the Recycle Bin.
-delete_confirm_action = Delete
+trash_pending = Moving to the Recycle Bin
+trash_pending_many = Moving { $count } items to the Recycle Bin
+trash_busy = Wait for the previous move to the Recycle Bin to finish.
+trash_changed = The selection changed. Select the items again.
+folder_wait_removal = Undo the pending removal or wait for it to finish.
+folder_remove_pending = Indexing will stop for this folder
+toast_undo = Undo
 delete_confirm_cancel = Cancel
 recycle_bin_delete_confirm_title = Delete “{ $name }” permanently?
 recycle_bin_delete_confirm_title_many = Delete { $count } items permanently?
@@ -130,9 +131,9 @@ service_retry_button = Reconnect
 service_start_failed = Couldn’t start the background service
 service_start_button = Start service
 
-settings_section_about = About and updates
+settings_section_about = About & updates
 journal_dialog_title = Index journal
-settings_theme_label = Interface theme
+settings_theme_label = Theme
 settings_theme_system = Follow system
 settings_theme_light = Light
 settings_theme_dark = Dark
@@ -140,21 +141,24 @@ settings_zoom_label = Zoom
 settings_zoom_compact = Compact
 settings_zoom_standard = Standard
 settings_zoom_relaxed = Relaxed
-settings_language_label = Display language
+settings_language_label = Language
 settings_language_system = Follow system
-settings_language_zh_cn = Chinese (Simplified)
+settings_language_zh_cn = 简体中文
 settings_language_en_us = English
-settings_close_tray = Hide in system tray
+settings_close_tray = Keep in tray
 settings_close_exit = Exit Cairn
-settings_exclude_ignore = Exclude & ignore
+settings_exclude_ignore = Search options
 settings_ignore_punctuation = Ignore punctuation
 settings_ignore_whitespace = Ignore whitespace
 settings_ignore_diacritics = Ignore diacritics
 settings_add_folder_source = Add folder source
 settings_folder_picker_title = Choose a folder to index
-settings_source_kind_folder = Folder source
+settings_source_kind_folder = Folder sources
 settings_index = Indexing
 index_read_failed = Couldn’t load index settings
+index_retry_settings = Reload settings
+index_settings_loading = Loading index settings
+index_settings_saving = Saving index settings
 index_change_failed = Couldn’t change index settings
 index_clear_failed = Couldn’t clear the content index
 settings_content_index = Content index
@@ -190,10 +194,16 @@ update_interrupted_title = Update interrupted
 update_interrupted_body = Check for updates and try again.
 tab_new = New tab
 scope_select = Choose search scope
-scope_manage = Manage folder sources
+scope_manage = Manage sources
 sidebar_toggle = Show or hide sidebar
 nav_back = Back
 nav_forward = Forward
+nav_back_unavailable = No previous location
+nav_forward_unavailable = No next location
+clipboard_write_failed = Could not write to the clipboard. Try again.
+copied = Copied
+confirm_action_busy = Wait for the current action to finish
+result_retry_unavailable = Wait for the current search to finish
 empty_index_empty_title = The index is empty. Check whether the scan has finished
 recycle_bin_empty_title = The Recycle Bin is empty
 recycle_bin_no_matches_title = No matches. Clear the search to see all items
@@ -231,7 +241,6 @@ query_degraded_property_index = Property searches require indexing
 result_content_match = Content
 tray_show = Show Cairn
 tray_search = Search
-tray_settings = Settings
 tray_check_updates = Check for updates
 tray_exit = Exit
 
@@ -246,7 +255,7 @@ index_clear_description = This turns off content search. Turn it back on to rebu
 
 menu_index_journal_open = Index journal
 
-settings_autostart = Start with Windows
+settings_autostart = Run at sign-in
 
 settings_close_action = On close
 
@@ -258,9 +267,6 @@ toggle_exclude_hidden_label = Exclude hidden files
 
 toggle_exclude_system_label = Exclude system files
 
-tray_theme_cycle = Switch theme
-tray_language_cycle = Switch language
-tray_close_cycle = Switch close behavior
 tray_about = About Cairn
 
 journal_dialog_record_toggle = Record index changes
@@ -269,6 +275,9 @@ journal_dialog_disable_hint = Turning off recording clears the log
 journal_dialog_status_summary = Entries: { $count } ({ $size })
 
 journal_dialog_refresh = Refresh
+journal_dialog_busy = Wait for the journal to finish updating
+journal_dialog_retry = Refresh the journal to enable recording controls.
+journal_dialog_loading = Wait for the journal to finish loading
 
 journal_dialog_col_kind = Type
 
@@ -307,6 +316,9 @@ folder_sources_remove = Remove
 folder_sources_rescan = Rescan
 
 folder_sources_empty = Enter a path or choose a folder to index
+folder_sources_busy = Wait for the current folder action to finish
 
 tab_scroll_left = Scroll tabs left
 tab_scroll_right = Scroll tabs right
+tab_scroll_left_unavailable = Already at the first tab
+tab_scroll_right_unavailable = Already at the last tab

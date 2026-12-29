@@ -1,7 +1,8 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
+import { space } from "../../lib/ui/spacing";
 import type { JSX, StyleProp, TextStyle, ViewProps, ViewStyle } from "nsh";
-import { context, keymap, split, Text, View } from "nsh";
+import { computed, context, keymap, split, Text, View } from "nsh";
 import {
   Menu as BaseMenu,
   MenuItem as BaseMenuItem,
@@ -33,6 +34,7 @@ import {
   type ButtonSize,
   popupTriggerButton,
 } from "./button";
+import { ShortcutHint } from "../shortcut-hint";
 import { fillInkClass } from "../../lib/ui/feedback";
 import { ChevronLeft, ChevronRight, Icon, type IconSource } from "../../lib/ui/icons";
 import { layerMaterial } from "../../lib/ui/layer";
@@ -88,7 +90,7 @@ export interface MenuItemTextOptions {
 
 export interface MenuPopupOptions {
   side?: PopupSide;
-  minWidth?: number;
+  width?: number;
   presentation?: MenuPresentation;
 }
 
@@ -131,7 +133,7 @@ export type MenuContentProps = Omit<
     grabberStyle?: StyleProp<ViewStyle>;
     grabberContent?: JSX.Element;
     grabberAccessibilityLabel?: string | null;
-    minWidth?: number;
+    width?: number;
     onAction?: (value: string, details: ChangeDetails) => void;
     children?: JSX.Element;
   };
@@ -177,13 +179,6 @@ export type MenuRadioItemProps = Omit<MenuItemProps, "checked" | "role"> & {
 
 export type MenuSeparatorProps = BaseMenuSeparatorProps;
 
-type MenuShortcutProps = Omit<ViewProps, "children" | "style"> & {
-  shortcut?: string;
-  command?: string;
-  children?: string | JSX.Element;
-  style?: StyleProp<TextStyle>;
-};
-
 export type MenuSubProps = {
   children?: JSX.Element;
   disabled?: boolean;
@@ -195,6 +190,7 @@ export type MenuSubTriggerProps = Omit<SubmenuRowProps, "disabled"> & {
 
 export type MenuSubContentProps = Omit<BaseSubmenuProps, "trigger" | "children" | "offset"> & {
   sideOffset?: number;
+  width?: number;
   children?: JSX.Element;
 };
 
@@ -212,14 +208,14 @@ export function SubmenuRow(props: SubmenuRowProps) {
           <View style={{ flexGrow: 1, flexShrink: 1 }}>{kids}</View>
         );
       })()}
-      <Icon icon={ChevronRight} size={submenuChevron} tint={colors.mutedForeground} />
+      <Icon icon={ChevronRight} class="shrink-0" size={submenuChevron} tint={colors.mutedForeground} />
     </SubmenuRowFrame>
   );
 }
 
 export function SubmenuBack(props: Omit<ViewProps, "children"> & { label: string }) {
   const [, rest] = split(props, ["label", "class", "style"]);
-  const look = menuItemLook({ style: { gap: 6 } });
+  const look = menuRowLook({ style: { gap: space.related } }, "back");
   return (
     <View
       {...rest}
@@ -274,6 +270,15 @@ export function MenuTrigger(props: MenuTriggerProps) {
   return null;
 }
 
+function MenuItems(props: { width?: number; children?: JSX.Element }) {
+  const contentWidth = () => {
+    if (props.width == null) return undefined;
+    const inset = itemSpacing.inset + (popupSurface().borderWidth ?? 0);
+    return props.width - 2 * inset;
+  };
+  return <View style={{ width: contentWidth() }}>{props.children}</View>;
+}
+
 export function MenuContent(props: MenuContentProps) {
   const ctx = useMenu();
   const [, rest] = split(props, [
@@ -287,14 +292,11 @@ export function MenuContent(props: MenuContentProps) {
     "align",
     "sideOffset",
     "collisionPadding",
-    "minWidth",
+    "width",
   ]);
   const chrome = menuPopup({
     get side() {
       return props.side ?? "bottom";
-    },
-    get minWidth() {
-      return props.minWidth;
     },
     get presentation() {
       return props.presentation;
@@ -307,7 +309,7 @@ export function MenuContent(props: MenuContentProps) {
       trigger={ctx.trigger.get() ?? <View />}
       placement={props.side ?? "bottom"}
       align={props.align ?? "start"}
-      offset={props.sideOffset ?? 4}
+      offset={props.sideOffset ?? space.inline}
       margin={props.collisionPadding}
       onOpenChange={({ open, reason }) => ctx.setOpen(open, { reason, source: inputSource() })}
       onOpen={ctx.onOpen}
@@ -331,7 +333,7 @@ export function MenuContent(props: MenuContentProps) {
       <MenuActionContext.Provider
         value={(value, details) => props.onAction?.(value, details)}
       >
-        {props.children}
+        <MenuItems width={props.width}>{props.children}</MenuItems>
       </MenuActionContext.Provider>
     </BaseMenu>
   );
@@ -367,6 +369,7 @@ function MenuRow(props: MenuRowProps) {
     "command",
     "shortcut",
   ]);
+  const chord = computed(() => menuShortcutText(props));
   const look = menuItemLook({ inset: props.inset });
   const action = MenuActionContext();
   return (
@@ -385,26 +388,34 @@ function MenuRow(props: MenuRowProps) {
         ) : undefined
       }
       class={joinClass(look.class, props.class)}
-      style={[look.style, props.checked != null ? { flexDirection: "row-reverse" } : null, props.style ?? null]}
-      hoverStyle={[look.hoverStyle, props.hoverStyle ?? null]}
-      focusStyle={props.focusStyle}
+      style={[
+        look.style,
+        chord() && !props.description ? { paddingVertical: 0 } : null,
+        props.checked != null ? { flexDirection: "row-reverse", gap: space.inline } : null,
+        props.style ?? null,
+      ]}
+      hoverStyle={props.hoverStyle}
+      focusStyle={[look.highlightStyle, props.focusStyle ?? null]}
       activeStyle={[look.activeStyle, props.activeStyle ?? null]}
       disabledStyle={props.disabledStyle}
     >
-      {menuItemContent(props)}
+      {menuItemContent(props, chord)}
     </BaseMenuItem>
   );
 }
 
-function menuItemContent(props: MenuItemProps) {
+function menuItemContent(props: MenuItemProps, chord: () => string | undefined) {
   const kids = props.children;
   const destructive = { destructive: props.destructive };
-  const hasShortcut =
-    props.shortcut !== undefined ||
-    (props.command !== undefined && menuShortcutText({ command: props.command }) !== undefined);
-  const shortcut = hasShortcut ? (
-    <MenuShortcut shortcut={props.shortcut} command={props.command} />
-  ) : null;
+  const shortcut = (
+    <If when={chord()}>
+      {(text) => (
+        <View class="ml-auto shrink-0 pl-1">
+          <ShortcutHint chord={text()} enabled={!props.disabled} ink={colors.foreground} />
+        </View>
+      )}
+    </If>
+  );
   if (
     !(typeof kids === "string" || kids == null) ||
     (!props.icon && props.description === undefined)
@@ -476,45 +487,15 @@ export function MenuRadioItem(props: MenuRadioItemProps) {
 
 export function MenuSeparator(props: MenuSeparatorProps = {}) {
   const [, rest] = split(props, ["class", "style"]);
-  const look = menuSeparator();
   return (
     <BaseMenuSeparator
       {...rest}
-      class={joinClass(look.class, props.class)}
-      style={[look.rest, props.style ?? null]}
+      class={joinClass("shrink-0 bg-line", props.class)}
+      style={[
+        { height: stroke.hairline, marginVertical: space.inline, marginHorizontal: itemSpacing.inset },
+        props.style ?? null,
+      ]}
     />
-  );
-}
-
-function MenuShortcut(props: MenuShortcutProps) {
-  const [, rest] = split(props, ["shortcut", "command", "children", "class", "style"]);
-  const note = menuItemNote();
-  return (
-    <>
-      {(() => {
-        const kids = menuShortcutText(props) ?? props.children;
-        if (typeof kids !== "string" && kids != null) {
-          return (
-            <View
-              {...rest}
-              class={props.class}
-              style={[{ marginStart: "auto" }, props.style ?? null]}
-            >
-              {kids}
-            </View>
-          );
-        }
-        return (
-          <Text
-            {...rest}
-            class={joinClass(note.class, props.class)}
-            style={[note.style, { marginStart: "auto" }, props.style ?? null]}
-          >
-            {kids}
-          </Text>
-        );
-      })()}
-    </>
   );
 }
 
@@ -552,7 +533,7 @@ export function MenuSubTrigger(props: MenuSubTriggerProps) {
 export function MenuSubContent(props: MenuSubContentProps) {
   const ctx = SubContext();
   if (!ctx) throw new Error("MenuSubContent must be used within <MenuSub>");
-  const [, rest] = split(props, ["children", "disabled", "back", "sideOffset"]);
+  const [, rest] = split(props, ["children", "disabled", "back", "sideOffset", "width"]);
   const trigger = ctx.trigger.get() ?? <View />;
   const readName = () => ctx.label.read();
   const name = readName();
@@ -568,9 +549,9 @@ export function MenuSubContent(props: MenuSubContentProps) {
       disabled={props.disabled ?? ctx.disabled}
       trigger={trigger}
       back={back}
-      offset={props.sideOffset}
+      offset={props.sideOffset ?? space.inline}
     >
-      {props.children}
+      <MenuItems width={props.width}>{props.children}</MenuItems>
     </BaseSubmenu>
   );
 }
@@ -593,21 +574,21 @@ export const menuItemSize: MenuItemDimensions = {
 export const menuHighlight = (): ViewStyle => ({ backgroundColor: control("list").hover });
 
 export function menuItemLook(o?: MenuItemLookOptions) {
-  return menuRowLook(o, feedback.disabled.contentOpacity);
+  return menuRowLook(o, "item");
 }
 
-function menuRowLook(o: MenuItemLookOptions | undefined, fade: number) {
+function menuRowLook(o: MenuItemLookOptions | undefined, role: "item" | "trigger" | "back") {
   const row = lookClasses(menuRow(o));
-  const hoverInk = () => pairedInk(control("list").hover, "accent");
+  const fade = role === "trigger" ? feedback.disabled.triggerOpacity : feedback.disabled.contentOpacity;
+  const highlight = (state: "focus" | "hover") =>
+    joinClass(fillInkClass(pairedInk(control("list").hover, "accent"), state), lookClasses(menuHighlight(), state).class);
   return {
     get class(): string {
       return [
         "group text-popover-foreground data-destructive:text-destructive",
         row.class,
-        fillInkClass(hoverInk(), "focus"),
-        fillInkClass(hoverInk(), "hover"),
-        lookClasses(menuHighlight(), "focus").class,
-        lookClasses(menuHighlight(), "hover").class,
+        highlight("focus"),
+        role === "back" ? highlight("hover") : null,
         lookClasses(menuPressed(), "active").class,
         lookClasses({ opacity: fade }, "disabled").class,
       ]
@@ -617,7 +598,7 @@ function menuRowLook(o: MenuItemLookOptions | undefined, fade: number) {
     get style(): ViewStyle {
       return row.rest ?? {};
     },
-    get hoverStyle(): ViewStyle | undefined {
+    get highlightStyle(): ViewStyle | undefined {
       return lookClasses(menuHighlight()).rest;
     },
     get activeStyle(): ViewStyle | undefined {
@@ -630,7 +611,7 @@ function menuRow(o?: MenuItemLookOptions): ViewStyle {
   return {
     flexDirection: "row",
     alignItems: "center",
-    gap: ROW_GAP,
+    gap: space.related,
     minHeight: menuItemSize.height,
     paddingVertical: rowVerticalPad(),
     paddingHorizontal: itemSpacing.pad,
@@ -643,8 +624,10 @@ function menuRow(o?: MenuItemLookOptions): ViewStyle {
 export function menuItemLabel(): TextStyle {
   return {
     numberOfLines: 1,
+    minWidth: 0,
     flexGrow: 1,
-    flexShrink: 0,
+    flexShrink: 1,
+    textOverflow: "ellipsis",
     fontSize: menuItemSize.font,
   };
 }
@@ -673,7 +656,7 @@ export function menuPopup(o?: MenuPopupOptions) {
         return {
           ...popupSurface(),
           ...listPadding(),
-          minWidth: o?.minWidth ?? 0,
+          width: o?.width,
           ...popInStyles(o?.side).style,
         };
       }
@@ -704,25 +687,12 @@ export function menuPopup(o?: MenuPopupOptions) {
   };
 }
 
-function menuSeparator() {
-  return lookClasses({
-    flexShrink: 0,
-    backgroundColor: colors.line,
-    height: stroke.hairline,
-    marginTop: 4,
-    marginBottom: 5,
-    marginHorizontal: itemSpacing.inset,
-  });
-}
+const markRoom = () => menuItemSize.icon + space.related;
 
-const ROW_GAP = 8;
-
-const markRoom = () => menuItemSize.icon + ROW_GAP;
-
-const menuPressed = (): ViewStyle => {
-  if (feedback.pressOverlay > 0) return feedback.press("surface").activeStyle;
-  return feedback.press("ghost", { ink: "foreground" }).activeStyle;
-};
+const menuPressed = (): ViewStyle =>
+  feedback.pressOverlay > 0
+    ? feedback.pressStyle("surface")
+    : feedback.pressStyle("ghost", { ink: "foreground" });
 
 const submenuChevron = pointer ? 12 : 14;
 
@@ -741,14 +711,14 @@ function SubmenuRowFrame(
   },
 ) {
   const [, rest] = split(props, ["disabled", "inset", "class", "style", "children"]);
-  const look = menuRowLook({ inset: props.inset }, feedback.disabled.triggerOpacity);
+  const look = menuRowLook({ inset: props.inset }, "trigger");
   return (
     <View
       {...rest}
       disabled={props.disabled}
       class={joinClass(look.class, props.class)}
-      hoverStyle={[look.hoverStyle, props.hoverStyle ?? null]}
-      focusStyle={props.focusStyle}
+      hoverStyle={props.hoverStyle}
+      focusStyle={[look.highlightStyle, props.focusStyle ?? null]}
       activeStyle={[look.activeStyle, props.activeStyle ?? null]}
       disabledStyle={props.disabledStyle}
       style={[look.style, props.style ?? null]}

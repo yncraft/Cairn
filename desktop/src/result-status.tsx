@@ -3,6 +3,7 @@ import { Locale, type ResultArtwork } from "cairn-native";
 import { Icon } from "nsh-icon";
 import { Play, RefreshCw, RotateCw } from "../lib/icons";
 import { IconButton } from "../components/ui/button";
+import { DisabledHint } from "../components/ui/disabled-hint";
 import { tooltipBubble } from "../components/ui/tooltip";
 import { feedback } from "../lib/ui/theme";
 import { ResultIllustration } from "./result-illustration";
@@ -50,21 +51,23 @@ export function ResultStatus(props: { tab: SearchTab; label: (key: string) => st
   return <View testID="empty-results" class="absolute left-0 right-0 bottom-0 items-center justify-center gap-3 px-3"
     style={{ top: props.top, pointerEvents: "box-none" }}>
     <ResultIllustration art={status().art} introduce={introduce} engaged={props.tab.canRetry() && hovered() === props.tab.notice()} />
-    <View class="flex-row items-center justify-center gap-0.5 min-w-0" style={{ maxWidth: "100%" }}>
+    <View class="flex-row items-center justify-center gap-2 min-w-0" style={{ maxWidth: "100%" }}>
       <Text testID="empty-message" class="text-sm text-foreground min-w-0" accessibilityLiveRegion="polite"
         style={{ textAlign: "center", maxWidth: 460, flexShrink: 1 }}>{message()}</Text>
       <If when={status().action}>{action =>
-        <IconButton testID="result-retry" size="sm" {...shellLayout.compactIconButton} disabled={!props.tab.canRetry()}
-          accessibilityLabel={props.label(action())} tooltip={tooltipBubble(props.label(action()))}
-          focusVisibleStyle={feedback.hoverStyle()} onMouseEnter={() => hovered.set(props.tab.notice())} onMouseLeave={() => hovered.set(undefined)}
-          onPress={() => {
-            if (!props.tab.canRetry()) return;
-            hovered.set(undefined);
-            if (action() === "service_start_button") void props.tab.startService();
-            else props.tab.reload();
-          }}>
-          <Icon icon={action() === "service_start_button" ? Play : action() === "status_refresh" ? RefreshCw : RotateCw} size={shellLayout.iconSize} class="text-muted-foreground" />
-        </IconButton>}
+        <DisabledHint label={props.label(action())} testID="result-retry-hint" disabled={!props.tab.canRetry()} reason={props.label("result_retry_unavailable")}>
+          <IconButton testID="result-retry" size="sm" {...shellLayout.compactIconButton} disabled={!props.tab.canRetry()}
+            accessibilityLabel={props.label(action())} tooltip={props.tab.canRetry() ? tooltipBubble(props.label(action())) : undefined}
+            focusVisibleStyle={feedback.focusRing()} onMouseEnter={() => hovered.set(props.tab.notice())} onMouseLeave={() => hovered.set(undefined)}
+            onPress={() => {
+              if (!props.tab.canRetry()) return;
+              hovered.set(undefined);
+              if (action() === "service_start_button") void props.tab.startService();
+              else props.tab.reload();
+            }}>
+            <Icon icon={action() === "service_start_button" ? Play : action() === "status_refresh" ? RefreshCw : RotateCw} size={shellLayout.iconSize} class="text-muted-foreground" />
+          </IconButton>
+        </DisabledHint>}
       </If>
     </View>
   </View>;

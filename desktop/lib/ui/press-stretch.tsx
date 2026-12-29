@@ -26,13 +26,6 @@ export function pressStretchOwnsPress(): boolean {
   return !terminal && !reduceMotion() && (press.stretch !== 0 || press.follow !== 0);
 }
 
-export function withoutPressTransform(style: ViewStyle | undefined): ViewStyle | undefined {
-  if (!style || style.transform === undefined) return style;
-  const next = { ...style };
-  delete next.transform;
-  return next;
-}
-
 export function pressStretch(o?: PressStretchOptions): PressStretch {
   const makeValues = () => ({
     travelX: createAnimatedValue(0),

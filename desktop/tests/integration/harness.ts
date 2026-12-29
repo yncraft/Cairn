@@ -1,17 +1,16 @@
 import { open, type OpenOptions } from "nsh/test";
+import type { RenameOutcome } from "cairn-native";
 
 const defaultModules = {
   "cairn-native": {
     "Locale.system": "zh-CN",
     "DesktopShell.registerHotkey": () => {},
-    "DesktopShell.installTray": () => {},
     "Shell.open": async () => {},
     "Shell.reveal": async () => {},
     "Shell.properties": async () => {},
-    "Shell.rename": async () => true,
+    "Shell.rename": async (): Promise<RenameOutcome> => ({ kind: "renamed" }),
+    "Shell.trashTargets": async (items: { path: string }[]) => items.map(({ path }, index) => ({ path, identity: String(index) })),
     "Shell.trash": async () => true,
-    "Shell.copyText": () => {},
-    "Shell.pickFolder": async () => null,
   },
 };
 

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 /// Increment only when the frame payload layout or message semantics change. It is deliberately
 /// independent of the product version so a product release that does not touch the wire protocol
 /// keeps the same compatibility boundary.
-pub const PROTOCOL_VERSION: u16 = 3;
+pub const PROTOCOL_VERSION: u16 = 4;
 
 /// Maximum server-side wait duration honored by [`ClientRequest::WaitForIndexChange`].
 /// Requests asking for a longer timeout are clamped to this bound.
@@ -273,8 +273,22 @@ pub enum ResponsePayload {
     },
 }
 
+/// A folder record key names an index entry, independently of the file occupying that path.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum FolderIdentity {
+    Known { volume: u64, file_id: u128 },
+    Unavailable(i32),
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum RowIdentity {
+    Ntfs { serial: u32 },
+    Folder(FolderIdentity),
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
 pub struct FileRowData {
+    pub identity: Option<RowIdentity>,
     pub frn: u64,
     pub name: String,
     pub path: String,

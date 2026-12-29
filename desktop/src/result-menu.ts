@@ -1,11 +1,11 @@
 import type { Confirmation } from "../components/panel";
 import type { ToastSink } from "../components/ui/toast";
-import type { MenuItem } from "nsh/desktop";
-import { Locale, Shell, type SearchRow } from "cairn-native";
+import type { CommandMenuItem as MenuItem } from "../components/command-menu";
+import { Locale, type SearchRow } from "cairn-native";
 import type { ResultTargets, SearchTab } from "./search-tab";
 import type { Label } from "./window-chrome";
-
-export const resultPath = (row: SearchRow) => row.path + (/[\\/]$/.test(row.path) ? "" : "\\") + row.name;
+import type { RecycleSelection } from "./recycle-selection";
+import { resultPath, fileActionFailed, type FileCommands } from "./file-actions";
 
 const MAX_REVEAL_TARGETS = 8;
 
@@ -22,18 +22,15 @@ export function revealTargets(rows: SearchRow[]): SearchRow[] {
 }
 
 export type ResultActions = {
+  files: FileCommands;
   toasts: ToastSink;
+  trash: RecycleSelection;
   rename: (row: SearchRow) => void;
   confirm: (request: Confirmation) => void;
   language: string;
   blocked: () => boolean;
   revealLimit: (count: number, limit: number) => string;
 };
-
-export function fileActionFailed(toasts: ToastSink, label: Label, error: unknown) {
-  toasts.show({ id: "file-action", kind: "error", title: label("file_action_failed_title"),
-    description: error instanceof Error ? error.message : String(error) });
-}
 
 export function resultCommands(targets: ResultTargets, tab: SearchTab, label: Label, actions: ResultActions) {
   const { target: row, rows, renameTarget } = targets;
@@ -56,24 +53,30 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
       report(error instanceof Error ? error.message : String(error));
     }
   };
-  const copy = (value: (item: SearchRow) => string) => Shell.copyText(rows.map(value).join("\r\n"));
-  const remove = () => {
-    const many = rows.length > 1;
-    const description = bin
-      ? (many ? "recycle_bin_delete_confirm_description_many" : "recycle_bin_delete_confirm_description")
-      : (many ? "delete_confirm_description_many" : "delete_confirm_description");
-    actions.confirm({
-      title: Locale.deleteTitle(actions.language, bin, rows[0].name, rows.length),
-      description: label(description),
-      action: label(bin ? "recycle_bin_delete_confirm_action" : "delete_confirm_action"), destructive: true,
-      apply: async () => {
-        if (bin) await binOperation("delete");
-        else {
-          try { await Shell.trash(rows.map(resultPath), actions.language); }
-          finally { tab.reload(); }
-        }
-      },
+  const copy = async (value: (item: SearchRow) => string) => {
+    const result = await actions.files.writeText(rows.map(value).join("\r\n")).catch(error => {
+      console.error("Clipboard write failed", error);
+      return "failed" as const;
     });
+    if (result === "written") actions.toasts.show({ id: "copy", kind: "info", title: label("copied") });
+    else if (result === "failed") actions.toasts.show({ id: "copy", kind: "error",
+      title: label("file_action_failed_title"), description: label("clipboard_write_failed") });
+    else actions.toasts.dismiss("copy");
+  };
+  const remove = () => {
+    const first = rows[0];
+    const title = Locale.deleteTitle(actions.language, bin, first.name, rows.length);
+    if (bin) {
+      actions.confirm({
+        title, destructive: true,
+        item: rows.length === 1 ? { name: first.name, location: first.path } : undefined,
+        description: label(rows.length > 1 ? "recycle_bin_delete_confirm_description_many" : "recycle_bin_delete_confirm_description"),
+        action: label("recycle_bin_delete_confirm_action"),
+        apply: () => binOperation("delete"),
+      });
+      return;
+    }
+    return actions.trash.start({ targets, tab, title, label, language: actions.language });
   };
   const all = (operation: "restoreAll" | "empty") => {
     const empty = operation === "empty";
@@ -93,7 +96,7 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
       return;
     }
     actions.toasts.dismiss("reveal-limit");
-    for (const folder of folders) await Shell.reveal(resultPath(folder));
+    for (const folder of folders) await actions.files.reveal(resultPath(folder));
   };
   const searchHere = () => {
     const query = tab.location().text.replace(/(^|\s)parent:(?:"[^"]*(?:"|$)|[^\s]*)/i, " ").trim();
@@ -107,14 +110,14 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
     };
   }
   return {
-    open: command(row.payload === "" ? undefined : () => openResult(row, actions.language)),
+    open: command(row.payload === "" ? undefined : () => openResult(row, actions)),
     rename: command(!bin && renameTarget ? () => actions.rename(renameTarget) : undefined),
     reveal: command(bin ? undefined : reveal),
     searchHere: command(bin ? undefined : searchHere),
-    properties: command(bin ? undefined : () => Shell.properties(path)),
+    properties: command(bin ? undefined : () => actions.files.properties(path)),
     copyPath: command(() => copy(bin ? item => item.path : resultPath)),
     copyName: command(() => copy(item => item.name)),
-    remove: command(remove),
+    get remove() { return command(targets.indices.length && (bin || !actions.trash.busy()) ? remove : undefined); },
     restore: command(bin ? () => binOperation("restore") : undefined),
     restoreAll: command(bin ? () => all("restoreAll") : undefined),
     empty: command(bin ? () => all("empty") : undefined),
@@ -143,29 +146,36 @@ export const resultCommandBindings: Record<ResultCommand, ResultCommandBinding> 
   empty: { keys: [] },
 };
 
-export function openResult(row: SearchRow, language: string): Promise<void> | undefined {
+export function openResult(row: SearchRow, { files, language }: Pick<ResultActions, "files" | "language">): Promise<void> | undefined {
   if (row.payload === "") return undefined;
-  return Shell.open(row.payload ?? resultPath(row), language);
+  return files.open(row.payload ?? resultPath(row), language);
 }
 
 export function resultMenu(targets: ResultTargets, tab: SearchTab, label: Label, actions: ResultActions): MenuItem[] {
   const commands = resultCommands(targets, tab, label, actions);
   const bin = targets.target.binKey != null;
-  const item = (key: string, command: ResultCommand, onSelect?: () => void): MenuItem => {
+  const item = (key: string, command: ResultCommand): MenuItem => {
     const binding = resultCommandBindings[command];
     const shortcut = binding.hint ?? binding.keys[0];
-    return { label: label(key), disabled: !onSelect, onSelect, ...(shortcut !== undefined ? { shortcut } : {}) };
+    return {
+      label: label(key),
+      get disabled() { return !commands[command]; },
+      get disabledReason() { return command === "remove" && !bin && actions.trash.busy() ? label("trash_busy") : undefined; },
+      get onSelect() { return commands[command]; },
+      destructive: command === "remove" || command === "empty",
+      shortcut,
+    };
   };
-  const items = [item("ctx_open", "open", commands.open)];
+  const items = [item("ctx_open", "open")];
   if (bin) {
-    items.push(item("ctx_restore", "restore", commands.restore), item("ctx_restore_all", "restoreAll", commands.restoreAll));
+    items.push(item("ctx_restore", "restore"), item("ctx_restore_all", "restoreAll"));
   } else {
-    items.push(item("ctx_rename", "rename", commands.rename), item("ctx_open_path", "reveal", commands.reveal),
-      item("ctx_search_in_dir", "searchHere", commands.searchHere));
+    items.push(item("ctx_rename", "rename"), item("ctx_open_path", "reveal"),
+      item("ctx_search_in_dir", "searchHere"));
   }
-  items.push(item(bin ? "ctx_copy_original_location" : "ctx_copy_path", "copyPath", commands.copyPath),
-    item("ctx_copy_name", "copyName", commands.copyName), { type: "separator" },
-    item(bin ? "ctx_delete_permanently" : "ctx_delete", "remove", commands.remove), { type: "separator" },
-    bin ? item("ctx_empty_recycle_bin", "empty", commands.empty) : item("ctx_properties", "properties", commands.properties));
+  items.push(item(bin ? "ctx_copy_original_location" : "ctx_copy_path", "copyPath"),
+    item("ctx_copy_name", "copyName"), { type: "separator" },
+    item(bin ? "ctx_delete_permanently" : "ctx_delete", "remove"), { type: "separator" },
+    bin ? item("ctx_empty_recycle_bin", "empty") : item("ctx_properties", "properties"));
   return items;
 }

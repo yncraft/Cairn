@@ -1,4 +1,4 @@
-import { expect, test } from "nsh/test";
+import { expect, open, test } from "nsh/test";
 import { hasSelectedResult } from "../selection";
 import { openApp } from "./harness";
 
@@ -63,14 +63,16 @@ test("an input method composition blocks result commands until it is cancelled",
   await app.compose("id:search-input", "husky");
   await app.keyboard.press("Delete");
   expect(app.layout("id:confirmation")).toBeNull();
+  expect(app.layout("id:toast-trash")).toBeNull();
   await app.keyboard.press("F2");
   expect(app.layout("id:rename-result")).toBeNull();
   await app.compose("id:search-input", "");
-  await app.press("id:result-row-0");
+  await app.keyboard.press("down");
+  await app.waitFor("id:selected-count");
   await app.keyboard.press("Delete");
-  await app.waitFor("id:confirmation");
-  await app.press("id:confirm-cancel");
-  await app.waitFor("id:confirmation", { state: "gone" });
+  await app.waitFor("id:toast-action-trash");
+  await app.press("id:toast-action-trash");
+  await app.waitFor("id:toast-trash", { state: "gone" });
 });
 
 test("results reveal lifecycle, sort interruption, and excess content terms notice", async () => {
@@ -101,7 +103,9 @@ test("results reveal lifecycle, sort interruption, and excess content terms noti
 
   await app.press("id:result-row-0");
   await app.waitFor("id:selected-count");
-  await app.type("id:search-input", Array.from({ length: 17 }, (_, i) => "content:t" + i).join(" "));
+  const query = Array.from({ length: 17 }, (_, i) => "content:t" + i).join(" ");
+  await app.paste("id:search-input", { text: query });
+  expect(app.value("id:search-input")).toBe(query);
   await clock.runFor(64);
   await app.waitFor("id:empty-message");
   expect(app.accessibility("id:empty-results")!.name).toBe("内容搜索最多支持 \u206816\u2069 个关键词，请减少关键词");
@@ -113,4 +117,34 @@ test("results reveal lifecycle, sort interruption, and excess content terms noti
   await clock.runFor(64);
   await app.waitFor("id:result-row-0");
   expect(app.layout("id:empty-results")).toBeNull();
+});
+
+test("copy writes the selected path to the headless clipboard without claiming system confirmation", async () => {
+  const app = await openApp({ clock: {} });
+  await app.waitFor("id:result-row-0");
+  await app.press("id:result-row-0");
+  await app.keyboard.press("ctrl+c");
+  await app.waitUntil(() => app.clipboard() === "C:\\Workspace\\Cairn");
+  expect(app.shows("id:toast-copy")).toBe(false);
+  expect(app.shows("id:toast-file-action")).toBe(false);
+});
+
+test("successive clipboard outcomes replace stale feedback in the same window", async () => {
+  const writes = ["written", "failed", "written", "rejected", "requested"];
+  const app = await open("../search-window.tsx", {
+    platform: "windows", width: 1280, height: 800, locale: "zh-CN", clock: {},
+    storage: { preferences: JSON.stringify({ language: "zh-CN" }) }, host: { params: { writes: [...writes] } },
+  });
+  await app.waitFor("id:result-row-0");
+  await app.press("id:result-row-0");
+  for (const write of writes) {
+    await app.keyboard.press("ctrl+c");
+    await app.waitUntil(() => app.storage().write === write);
+    if (write === "requested") await app.waitFor("id:toast-copy", { state: "gone" });
+    else await app.waitFor(write === "written" ? "已复制" : "无法写入剪贴板，请重试。");
+    expect(app.shows("id:toast-file-action")).toBe(false);
+    expect(app.shows("已复制")).toBe(write === "written");
+    expect(app.shows("无法写入剪贴板，请重试。")).toBe(write === "failed" || write === "rejected");
+    expect(app.shows("clipboard unavailable")).toBe(false);
+  }
 });

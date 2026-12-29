@@ -66,11 +66,16 @@ pub(super) fn file_error(language: &str, kind: BinErrorKind, names: &[String]) -
         BinErrorKind::Conflict => "bin_error_conflict",
         BinErrorKind::PathTooDeep => "bin_error_path_too_deep",
         BinErrorKind::PathTooLong => "bin_error_path_too_long",
+        BinErrorKind::SelectionChanged => "trash_changed",
         BinErrorKind::MissingItem => "bin_error_missing_item",
         BinErrorKind::OriginalLocation => "bin_error_original_location",
         BinErrorKind::NoItems => "bin_error_no_items",
         BinErrorKind::Generic => "bin_error_generic",
     };
+    item_error(language, key, names)
+}
+
+pub(super) fn item_error(language: &str, key: &str, names: &[String]) -> String {
     MESSAGES.with(|messages| {
         let reason = messages
             .value(language, key)
@@ -141,7 +146,7 @@ impl Locale {
             .ok_or_else(|| "query_too_complex_title".to_owned())
     }
 
-    /// Names the selected file or the exact number of files being deleted.
+    /// Formats the confirmation or the pending operation above the selected filename.
     pub fn delete_title(
         language: String,
         permanent: bool,
@@ -151,8 +156,8 @@ impl Locale {
         let key = match (permanent, count) {
             (true, 1) => "recycle_bin_delete_confirm_title",
             (true, _) => "recycle_bin_delete_confirm_title_many",
-            (false, 1) => "delete_confirm_title",
-            (false, _) => "delete_confirm_title_many",
+            (false, 1) => "trash_pending",
+            (false, _) => "trash_pending_many",
         };
         let mut args = FluentArgs::new();
         args.set("name", name);
@@ -258,7 +263,8 @@ mod tests {
                     Locale::delete_title(language.into(), permanent, "demo.txt".into(), count)
                         .unwrap()
                 };
-                assert!(title(1).contains("demo.txt"));
+                assert_eq!(title(1).contains("demo.txt"), permanent);
+                assert!(!title(1).is_empty());
                 assert!(title(3).contains('3'));
                 assert!(!title(3).contains("demo.txt"));
             }
@@ -313,6 +319,18 @@ mod tests {
         assert_ne!(
             super::open_message("zh-CN", &OpenFileError::NotFound),
             super::open_message("en-US", &OpenFileError::NotFound)
+        );
+    }
+
+    #[test]
+    fn missing_text_reports_the_missing_key() {
+        assert_eq!(
+            Locale::text("zh-CN".into(), "nav_back_unavailable".into()).unwrap(),
+            "没有可后退的位置"
+        );
+        assert_eq!(
+            Locale::text("en-US".into(), "definitely_missing_key".into()).unwrap_err(),
+            "definitely_missing_key"
         );
     }
 

@@ -6,7 +6,7 @@ type Observation = { version: string; loading: boolean };
 
 export function bindLiveIndex(index: IndexClient, active: () => SearchTab, visible: () => boolean,
   blocked: () => boolean, alert: (drive: string, issue: VolumeIssue) => void) {
-  const indexed = computed(() => visible() && active().location().category !== "bin");
+  const indexed = computed(() => visible() && !active().isBin());
   const failed = signal<{ rows: ReturnType<SearchTab["rows"]> } | undefined>(undefined);
   const listeningEnabled = computed(() => {
     if (!indexed()) return false;
