@@ -16,7 +16,7 @@ path = "src/bin/cairn-uninstall.rs"
 test = false
 
 [dependencies]
-cairn-host = { workspace = true, features = ["setup"] }
+cairn-host = { path = "../cairn-host", default-features = false, features = ["setup"] }
 cairn-maintenance.workspace = true
 cairn-setup = { workspace = true, features = ["gui", "packaged"] }
 
