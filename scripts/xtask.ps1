@@ -37,17 +37,6 @@ if ($IsWindows -and !$env:CFLAGS_x86_64_pc_windows_msvc -and !$env:CC -and !$env
 $forge = Join-Path $env:FORGE_HOME 'bin/forge.exe'
 $warming = $args[0] -eq 'cache' -and $args[1] -eq 'warm'
 $cacheCommand = $args[0] -eq 'cache' -and !$warming
-$taskArgs = @($args)
-$snapshotWorkload = $null
-# Warm native hosts reuse the tool store, so validate their artifacts instead of Forge unit counters.
-if ($warming -and $args[2] -in 'nsh-ui','nsh-bytecode') {
-    $targetAt = [Array]::IndexOf($args, '--target')
-    if ($targetAt -ge 0 -and $targetAt + 1 -lt $args.Count -and $args[$targetAt + 1] -eq 'snapshot') {
-        $snapshotWorkload = $args[2]
-        $taskArgs = if ($snapshotWorkload -eq 'nsh-ui') { @('ci-verify', 'ui') } else { @('ci-bundles') }
-    }
-}
-
 function Invoke-CairnTool([Diagnostics.ProcessStartInfo]$start, [string[]]$arguments) {
     $start.WorkingDirectory = $root
     $start.Environment['RUSTUP_TOOLCHAIN'] = $toolchain
@@ -129,30 +118,7 @@ try {
 
     $dir = if ($profile -eq 'dev') { 'debug' } else { 'release' }
     $task = & $launcher -Task (Join-Path $xtaskTarget "$dir/CairnXtask.exe")
-    Invoke-CairnTool $task $taskArgs
-    if ($snapshotWorkload) {
-        $lineage = if ($snapshotWorkload -eq 'nsh-ui') { 'dev-ui' } else { 'dev-bytecode' }
-        $previousStore = $env:FORGE_STORE
-        try {
-            if ($env:CAIRN_TASK_STORE) { $env:FORGE_STORE = $env:CAIRN_TASK_STORE }
-            $status = @(& $forge store status)
-            $statusExit = $LASTEXITCODE
-        } finally {
-            if ($null -eq $previousStore) { Remove-Item Env:FORGE_STORE -ErrorAction SilentlyContinue }
-            else { $env:FORGE_STORE = $previousStore }
-        }
-        if ($statusExit) { exit $statusExit }
-        $status | ForEach-Object { Write-Host $_ }
-        $remote = $status | Where-Object { $_ -like 'remote stats*' } | Select-Object -First 1
-        if ($remote -and $remote -notmatch '(^|,\s*)0 errors(\s*,|\s*$)') {
-            throw "Forge store errors: $remote"
-        }
-        & pwsh -NoProfile -File (Join-Path $root 'xtask/native-input.ps1') -Lineage $lineage -Check
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        $message = "NSH snapshot: verified $lineage programs and build records"
-        Write-Host $message
-        if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $message }
-    }
+    Invoke-CairnTool $task $args
     exit 0
 } finally {
     Pop-Location

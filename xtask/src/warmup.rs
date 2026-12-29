@@ -65,7 +65,15 @@ impl Workload {
         if matches!(target, Target::Remote) {
             crate::forge::Store::Configure.run(workspace)?;
         }
-        let before = store_status(workspace)?;
+        enum Measurement {
+            Native(&'static str),
+            Forge(String),
+        }
+        let measurement = match (target, self) {
+            (Target::Snapshot, Self::NshUi) => Measurement::Native("dev-ui"),
+            (Target::Snapshot, Self::NshBytecode) => Measurement::Native("dev-bytecode"),
+            _ => Measurement::Forge(store_status(workspace)?),
+        };
         match self {
             Self::NshUi => ci::verify(workspace, ci::Stage::Ui)?,
             Self::NshBytecode => {
@@ -79,7 +87,21 @@ impl Workload {
             Self::ReleaseDesktop => ci::compile_binaries(workspace, Some(Binaries::Desktop))?,
         }
         let after = store_status(workspace)?;
-        let stats = target.summary(&before, &after)?;
+        let stats = match measurement {
+            Measurement::Forge(before) => target.summary(&before, &after)?,
+            Measurement::Native(lineage) => {
+                Activity::parse(&after)?;
+                crate::run(Command::new("pwsh").current_dir(workspace).args([
+                    "-NoProfile",
+                    "-File",
+                    "xtask/native-input.ps1",
+                    "-Lineage",
+                    lineage,
+                    "-Check",
+                ]))?;
+                format!("NSH snapshot: verified {lineage} programs and build records")
+            }
+        };
         println!("{stats}");
         if let Some(path) = env::var_os("GITHUB_STEP_SUMMARY") {
             use std::io::Write;
