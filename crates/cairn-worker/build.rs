@@ -6,26 +6,13 @@ include!("../../crates/cairn-shared/build_winres.rs");
 include!("../../crates/cairn-shared/identity.rs");
 
 fn main() {
-    let root = workspace_root();
-    let icon = icon_path(&root);
-    configure_program(&icon, &root.join("crates/cairn-shared/build_winres.rs"));
-    println!(
-        "cargo::rerun-if-changed={}",
-        root.join("crates/cairn-shared/identity.rs").display()
-    );
+    configure_program();
+    println!("cargo::rerun-if-changed=../cairn-shared/identity.rs");
 
     #[cfg(windows)]
-    if should_embed_winres()
-        && std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() == "windows"
-    {
-        let res = build_resource(
-            &icon,
-            "Cairn Service Worker",
-            Some(WORKER_EXE_NAME),
-            Some("Cairn Contributors"),
-        );
-        if let Err(e) = res.compile() {
-            panic!("failed to compile the Windows resource: {e}");
-        }
+    if should_embed_winres() {
+        build_resource("Cairn Service Worker", Some(WORKER_EXE_NAME))
+            .compile()
+            .expect("compile Cairn Service Worker resources");
     }
 }
