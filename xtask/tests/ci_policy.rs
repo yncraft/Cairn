@@ -113,6 +113,11 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $env:GITHUB_EVENT_NAME = 'push'
             $env:CAIRN_COLD_RUN = 'false'
             $env:CAIRN_REFERENCE_RUN = 'true'
+            $log = Get-Plan @('CHANGELOG.md')
+            if ($log.coordinate -ne 'true' -or $log.rust -ne 'false' -or (Get-Jobs $log)) { throw 'Changelog should coordinate without native builds' }
+            $release = Get-Plan @('desktop/nsh.json', 'CHANGELOG.md')
+            if ($release.coordinate -ne 'true' -or $release.rust -ne 'true' -or (Get-Jobs $release).stage -ne 'ui') { throw 'Release must follow native verification' }
+            if ((Get-Plan @('Cargo.lock')).coordinate -ne 'false') { throw 'Unrelated build triggered release' }
             $push = @{}
             foreach ($line in & ./changes.ps1) {
                 $name, $value = $line -split '=', 2

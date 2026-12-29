@@ -7,6 +7,7 @@ on:
   push:
     branches: ["main"]
     paths:
+      - "CHANGELOG.md"
       - "**/Cargo.toml"
       - "Cargo.lock"
       - "crates/**"
@@ -54,6 +55,7 @@ jobs:
     outputs:
       store: ${{ github.ref == 'refs/heads/main' && !inputs.read_only && 'forge-publish' || 'forge-read' }}
       rust: ${{ steps.plan.outputs.rust }}
+      coordinate: ${{ steps.plan.outputs.coordinate }}
       verify: ${{ steps.plan.outputs.verify }}
       tests: ${{ steps.plan.outputs.tests }}
       desktop_jobs: ${{ steps.plan.outputs.desktop_jobs }}
@@ -64,14 +66,19 @@ jobs:
       - name: Fetch the workflow revision and run metadata
         env:
           GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
         run: |
           git clone --quiet --depth=2 --revision="$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" . &
           checkout=$!
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/run.json"
           wait "$checkout"
+          if [[ "$GITHUB_EVENT_NAME" == push ]] && ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            git fetch --quiet --depth=1 origin "$BEFORE"
+          fi
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          CAIRN_PUSH_BASE: ${{ github.event.before }}
           CAIRN_COLD_RUN: ${{ inputs.cold }}
           CAIRN_REFERENCE_RUN: ${{ github.ref == 'refs/heads/main' && 'true' || 'false' }}
         shell: pwsh
@@ -331,3 +338,16 @@ jobs:
             test "${{ needs.bytecode.result }}" = success
           fi
       - *elapsed
+
+  coordinate:
+    needs: [changes, quality, system, policy, installer]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          needs.changes.outputs.coordinate == 'true' &&
+          needs.quality.result == 'success' && needs.system.result == 'success' &&
+          (needs.changes.outputs.rust != 'true' ||
+            (needs.policy.result == 'success' && needs.installer.result == 'success')) }}
+    uses: ./.github/workflows/release-coordinator.yml # zizmor: ignore[self-repository]
+    secrets:
+      RELEASE_APP_CLIENT_ID: ${{ secrets.RELEASE_APP_CLIENT_ID }}
+      RELEASE_APP_PRIVATE_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}

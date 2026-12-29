@@ -32,7 +32,7 @@
 
 ## 3. 发布门禁与自动化工作流
 
-[发布协调器](../../.github/workflows/release-coordinator.yml) 维护预发布分支和注解标签。标签发布以通过[验证](testing.md)的提交为准。
+`main` 上的 `CHANGELOG.md` 或 `desktop/nsh.json` 变更由 CI 调用[发布协调器](../../.github/workflows/release-coordinator.yml)。涉及原生输入时，CI 先完成[验证](testing.md)与缓存发布。协调器更新发布 PR 前核对主分支上这两个文件，跳过过期计划。注解标签指向触发协调的提交。
 
 ### 构建与缓存
 

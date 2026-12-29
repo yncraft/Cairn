@@ -24,18 +24,17 @@ if ($Warmup) {
 $cold = $env:CAIRN_COLD_RUN -eq 'true'
 $diffFailed = $false
 $event = $env:GITHUB_EVENT_NAME
-if (!$PSBoundParameters.ContainsKey('Paths') -and $event -eq 'push') {
-    $cold = $true
-    $Paths = @()
-} elseif (!$PSBoundParameters.ContainsKey('Paths') -and @('pull_request', 'merge_group') -contains $event) {
-    $diff = [Diagnostics.ProcessStartInfo]::new('git', 'diff --name-only --no-renames -z HEAD^1 HEAD --')
+$push = $event -eq 'push'
+if (!$PSBoundParameters.ContainsKey('Paths') -and (($push -and $env:CAIRN_PUSH_BASE) -or $event -in 'pull_request','merge_group')) {
+    $base = if ($push) { $env:CAIRN_PUSH_BASE } else { 'HEAD^1' }
+    $diff = [Diagnostics.ProcessStartInfo]::new('git', "diff --name-only --no-renames -z $base HEAD --")
     $diff.WorkingDirectory = Split-Path -Parent $PSScriptRoot
     $diff.RedirectStandardOutput = $true
     $git = [Diagnostics.Process]::Start($diff)
     $files = $git.StandardOutput.ReadToEnd()
     $git.WaitForExit()
     if ($git.ExitCode) {
-        if ($event -eq 'pull_request') { throw 'Cannot classify the pull request merge' }
+        if ($event -ne 'merge_group') { throw "Cannot classify $event changes" }
         $Paths = @()
         $diffFailed = $true
     } else {
@@ -43,7 +42,9 @@ if (!$PSBoundParameters.ContainsKey('Paths') -and $event -eq 'push') {
     }
 }
 
-if ($diffFailed -or @($Paths | Where-Object { Test-CacheInputPath $_ }).Count) { $cold = $true }
+$coordinate = $push -and ('CHANGELOG.md' -cin $Paths -or 'desktop/nsh.json' -cin $Paths)
+$native = @($Paths | Where-Object { Test-CacheInputPath $_ }).Count -gt 0
+$cold = $cold -or $diffFailed -or $native -or ($push -and !$Paths.Count)
 
 $work = [Collections.Generic.HashSet[string]]::new()
 foreach ($path in $Paths) {
@@ -56,7 +57,7 @@ foreach ($path in $Paths) {
     }
 }
 
-$full = !$Paths.Count -or $work.Contains('full')
+$full = !$Paths.Count -or $work.Contains('full') -or ($push -and $native)
 $rust = $full -or $work.Contains('engine')
 $ui = $full -or $work.Contains('ui')
 $stages = @(
@@ -109,6 +110,7 @@ $desktopJobs = @(
     if ($ui -and !$rust) { $workloads['nsh-bytecode'] }
 )
 "rust=$($rust.ToString().ToLowerInvariant())"
+"coordinate=$($coordinate.ToString().ToLowerInvariant())"
 "verify=$(ConvertTo-Json -InputObject $stages -Compress)"
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
 "desktop_jobs=$(ConvertTo-Json -InputObject $desktopJobs -Compress)"

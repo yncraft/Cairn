@@ -1,17 +1,18 @@
 name: Release Coordinator
 
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "CHANGELOG.md"
-      - "desktop/nsh.json"
+  workflow_call:
+    secrets:
+      RELEASE_APP_CLIENT_ID:
+        required: true
+      RELEASE_APP_PRIVATE_KEY:
+        required: true
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-main
+  group: release-coordinator-main
   cancel-in-progress: false
 
 jobs:
@@ -25,10 +26,11 @@ jobs:
       - name: Verify target branch
         env:
           EVENT_REF: ${{ github.ref }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [[ "$EVENT_REF" != "refs/heads/main" ]]; then
-            echo "::error::Release Coordinator must run on refs/heads/main (got ${EVENT_REF})."
+          if [[ "$EVENT_REF" != "refs/heads/main" || ! "$EVENT_NAME" =~ ^(push|workflow_dispatch)$ ]]; then
+            echo "::error::Release Coordinator requires a main push or manual dispatch on main."
             exit 1
           fi
 
@@ -42,6 +44,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PUSH_BASE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -101,6 +104,19 @@ jobs:
               sys.exit(f"Failed to query tag `{tag_name}` via GitHub API: {combined.strip()}")
 
           if stripped:
+              subprocess.run(
+                  ["git", "-c", "credential.helper=!gh auth git-credential", "fetch",
+                   "--no-tags", "--depth=1", "origin", "refs/heads/main"],
+                  check=True,
+              )
+              changed_inputs = subprocess.check_output(
+                  ["git", "diff", "--name-only", "HEAD", "FETCH_HEAD", "--", "CHANGELOG.md", "desktop/nsh.json"],
+              )
+              if changed_inputs:
+                  with output_path.open("a", encoding="utf-8") as fh:
+                      fh.write("mode=noop\n")
+                  print("Release inputs have changed on main; skipping outdated PR preparation.")
+                  sys.exit(0)
               next_patch = patch + 1
               if next_patch > 65535:
                   sys.exit(f"Next version {major}.{minor}.{next_patch} exceeds MSI limits")
@@ -122,6 +138,17 @@ jobs:
                   fh.write("mode=noop\n")
               print(f"No entries under `## Unreleased` and tag `{current_tag}` already exists; nothing to do.")
               sys.exit(0)
+
+          if os.environ["GITHUB_EVENT_NAME"] == "push":
+              previous = subprocess.check_output(
+                  ["gh", "api", f"repos/{repo}/contents/desktop/nsh.json?ref={os.environ['PUSH_BASE']}",
+                   "-H", "Accept: application/vnd.github.raw+json"],
+              )
+              if json.loads(previous)["version"] == current:
+                  with output_path.open("a", encoding="utf-8") as fh:
+                      fh.write("mode=noop\n")
+                  print("The product version is unchanged.")
+                  sys.exit(0)
 
           sec_pattern = re.compile(rf"^## \[{re.escape(current)}\] - \d{{4}}-\d{{2}}-\d{{2}}\r?$", re.MULTILINE)
           sec_body = section_body(text, sec_pattern)

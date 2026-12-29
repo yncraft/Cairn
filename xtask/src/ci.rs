@@ -513,6 +513,8 @@ mod tests {
                 $env:CAIRN_COLD_RUN = 'false'
                 $plan = Get-Plan @()
                 if (($plan.tests | ConvertFrom-Json).Where({ $_.inventory -or $_.wrapper }).Count) { throw 'Unexpected reference workload' }
+                Assert-Plan @('crates/cairn-worker/src/lib.rs') $full
+                $env:GITHUB_EVENT_NAME = 'workflow_dispatch'
                 Assert-Plan @('docs/a.md', 'README.md') 'docs'
                 Assert-Plan @('.github/workflows/forge-warmup.yml') 'automation'
                 Assert-Plan @('desktop/tests/a.test.tsx') 'repository,ui,bindings'
