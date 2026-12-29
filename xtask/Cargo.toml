@@ -15,21 +15,7 @@ path = "src/main.rs"
 [features]
 default = ["gates"]
 gates = ["dep:serde", "dep:syn", "dep:proc-macro2", "dep:serde_json"]
-cache = [
-    "dep:sha2",
-    "dep:serde",
-    "dep:serde_json",
-    "dep:sha1",
-    "dep:md-5",
-    "dep:base64",
-    "dep:httpdate",
-    "dep:url",
-    "dep:filetime",
-    "dep:quick-xml",
-    "dep:ureq",
-    "dep:tar",
-    "dep:zstd",
-]
+cache = ["dep:sha2", "dep:md-5", "dep:base64", "dep:url", "dep:quick-xml", "dep:ureq"]
 bench = ["dep:cairn-core", "dep:cairn-ntfs", "dep:cairn-service"]
 desktop-tests = ["dep:cairn-core", "dep:cairn-protocol", "dep:test-desktop", "dep:tokio"]
 package = ["gates", "dep:cairn-setup", "dep:semver", "dep:sha2"]
@@ -42,16 +28,11 @@ syn = { workspace = true, optional = true }
 proc-macro2 = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 sha2 = { workspace = true, optional = true }
-sha1 = { version = "0.11", optional = true }
 md-5 = { version = "0.11", optional = true }
 base64 = { version = "0.22", optional = true }
-httpdate = { version = "1.0", optional = true }
 url = { version = "2.5", optional = true }
-filetime = { version = "0.2", optional = true }
 quick-xml = { workspace = true, optional = true }
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"], optional = true }
-tar = { version = "0.4", optional = true }
-zstd = { version = "0.14", optional = true }
 cairn-core = { workspace = true, optional = true }
 cairn-protocol = { workspace = true, features = ["framed"], optional = true }
 cairn-ntfs = { workspace = true, optional = true }

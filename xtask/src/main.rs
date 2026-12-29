@@ -10,8 +10,6 @@
 mod bench;
 #[cfg(feature = "cache")]
 mod cache;
-#[cfg(any(feature = "cache", feature = "gates"))]
-mod cache_slots;
 #[cfg(feature = "gates")]
 mod changelog_check;
 mod ci;
@@ -174,18 +172,6 @@ enum Commands {
     },
     /// Run Forge with the pinned release configuration
     Forge(forge::ForgeArgs),
-    /// Restore toolchain, Cargo sources, and target caches from Cloudflare R2
-    #[cfg(feature = "cache")]
-    Restore,
-    /// Save toolchain, Cargo sources, and target caches to Cloudflare R2
-    #[cfg(feature = "cache")]
-    Save,
-    /// Maintain Cloudflare R2 cache slots, stale objects, and sccache LRU budget
-    #[cfg(feature = "cache")]
-    Maintain,
-    /// Report sccache statistics for the current job
-    #[cfg(feature = "cache")]
-    Stats,
     /// Run desktop tests (defaults to headless fixtures)
     #[cfg(feature = "desktop-tests")]
     TestDesktop(desktop_runner::DesktopTestArgs),
@@ -673,14 +659,6 @@ fn main() -> ExitCode {
             run_gate_command(&workspace, mode, &[&GATE_COMMENTS])
         }
         Commands::Forge(args) => finish_standalone(mode, "forge", Some(root), args.run(root)),
-        #[cfg(feature = "cache")]
-        Commands::Restore => cache::run_restore(),
-        #[cfg(feature = "cache")]
-        Commands::Save => cache::run_save(),
-        #[cfg(feature = "cache")]
-        Commands::Maintain => cache::run_maintain(),
-        #[cfg(feature = "cache")]
-        Commands::Stats => cache::run_stats(),
         #[cfg(feature = "desktop-tests")]
         Commands::TestDesktop(args) => {
             finish_standalone(mode, "test-desktop", Some(root), args.run(root))

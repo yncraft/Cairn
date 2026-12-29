@@ -92,10 +92,7 @@ impl Store {
                 dry_run,
             } => {
                 #[cfg(feature = "cache")]
-                return crate::cache::forge_store::maintain(
-                    matches!(self, Self::Purge { .. }),
-                    dry_run,
-                );
+                return crate::cache::maintain(matches!(self, Self::Purge { .. }), dry_run);
                 #[cfg(not(feature = "cache"))]
                 {
                     let _ = dry_run;

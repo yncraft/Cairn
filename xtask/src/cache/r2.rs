@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use super::profile::{hex_lower, sha256_hex};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::thread;
@@ -29,16 +28,7 @@ pub(crate) struct R2Client {
 #[derive(Debug)]
 pub(super) struct HttpResponse {
     pub(super) status: u16,
-    pub(super) headers: BTreeMap<String, String>,
     pub(super) body: Vec<u8>,
-}
-
-impl HttpResponse {
-    pub(super) fn header(&self, name: &str) -> Option<&str> {
-        self.headers
-            .get(&name.to_ascii_lowercase())
-            .map(String::as_str)
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -217,26 +207,8 @@ impl R2Client {
                 }
                 request.config().timeout_global(timeout).build().call()
             }
-            "HEAD" => {
-                let mut request = self.agent.head(&url);
-                for (name, value) in &signed.headers {
-                    request = request.header(name.as_str(), value.as_str());
-                }
-                request.config().timeout_global(timeout).build().call()
-            }
-            "DELETE" => {
-                let mut request = self.agent.delete(&url);
-                for (name, value) in &signed.headers {
-                    request = request.header(name.as_str(), value.as_str());
-                }
-                request.config().timeout_global(timeout).build().call()
-            }
-            "POST" | "PUT" => {
-                let mut request = if method == "POST" {
-                    self.agent.post(&url)
-                } else {
-                    self.agent.put(&url)
-                };
+            "POST" => {
+                let mut request = self.agent.post(&url);
                 for (name, value) in &signed.headers {
                     request = request.header(name.as_str(), value.as_str());
                 }
@@ -246,28 +218,14 @@ impl R2Client {
         }
         .map_err(|error| format!("R2 {method} {key} failed: {error}"))?;
         let status = response.status().as_u16();
-        let mut response_headers = BTreeMap::new();
-        for (name, value) in response.headers() {
-            if let Ok(value) = value.to_str() {
-                response_headers.insert(name.as_str().to_ascii_lowercase(), value.to_string());
-            }
-        }
         let mut response = response;
-        let body = if method == "HEAD" {
-            Vec::new()
-        } else {
-            response
-                .body_mut()
-                .with_config()
-                .limit(BODY_LIMIT)
-                .read_to_vec()
-                .map_err(|error| format!("R2 {method} {key} body read failed: {error}"))?
-        };
-        Ok(HttpResponse {
-            status,
-            headers: response_headers,
-            body,
-        })
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(BODY_LIMIT)
+            .read_to_vec()
+            .map_err(|error| format!("R2 {method} {key} body read failed: {error}"))?;
+        Ok(HttpResponse { status, body })
     }
 
     pub(super) fn raw_request(
@@ -328,6 +286,21 @@ pub(super) fn encode_path(key: &str) -> String {
         .map(encode_rfc3986)
         .collect::<Vec<_>>()
         .join("/")
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    let digest = Sha256::digest(data);
+    hex_lower(&digest)
+}
+
+pub(super) fn hex_lower(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        out.push(DIGITS[(byte >> 4) as usize] as char);
+        out.push(DIGITS[(byte & 0x0f) as usize] as char);
+    }
+    out
 }
 
 fn format_amz_date(now: SystemTime) -> (String, String) {
