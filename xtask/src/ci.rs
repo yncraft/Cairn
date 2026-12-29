@@ -73,12 +73,7 @@ pub(crate) enum Stage {
     Engine(TestOptions),
     Desktop(TestOptions),
     Bindings,
-    Ui,
-    Headless {
-        #[arg(long, value_name = "I/N")]
-        shard: Option<Shard>,
-    },
-    Windows {
+    Ui {
         #[arg(long, value_name = "I/N")]
         shard: Option<Shard>,
     },
@@ -266,19 +261,9 @@ fn verify_stage(workspace: &Path, stage: Stage) -> Result<(), String> {
             Ok(())
         }
         #[cfg(feature = "desktop-tests")]
-        Stage::Ui => crate::desktop_runner::DesktopTestArgs::all().run(workspace),
-        #[cfg(feature = "desktop-tests")]
-        Stage::Headless { shard } => {
-            crate::desktop_runner::DesktopTestArgs::headless(shard).run(workspace)
-        }
-        #[cfg(feature = "desktop-tests")]
-        Stage::Windows { shard } => {
-            crate::desktop_runner::DesktopTestArgs::windows(shard).run(workspace)
-        }
+        Stage::Ui { shard } => crate::desktop_runner::DesktopTestArgs::all(shard).run(workspace),
         #[cfg(not(feature = "desktop-tests"))]
-        Stage::Windows { .. } | Stage::Headless { .. } | Stage::Ui => {
-            Err("desktop verification requires the desktop-tests feature".into())
-        }
+        Stage::Ui { .. } => Err("desktop verification requires the desktop-tests feature".into()),
     }
 }
 

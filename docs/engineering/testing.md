@@ -30,7 +30,7 @@ $env:FORGE_HOME = ./scripts/install-forge.ps1
 ./scripts/xtask.ps1 ci-release --smoke
 ```
 
-[CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。PR 可复用宿主时，Headless 和 Win32 各自按耗时分片。main 和需要构建宿主的冷态作业在单机共享并发额度。
+[CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。PR 可复用宿主时，按耗时将 Win32 与 Headless 文件分配到同一组分片。main 和需要构建宿主的冷态作业在单机共享并发额度。
 
 UI 测试联合构建调试用描述程序和两个宿主。字节码与绑定检查共用独立的描述程序。CI 按原生输入分别恢复这两组程序及 NSH 构建记录。恢复 UI 宿主后，工具快照只保存启动工具，宿主重建使用独立的临时存储。
 

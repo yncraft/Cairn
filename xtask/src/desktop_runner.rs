@@ -34,24 +34,9 @@ pub(crate) struct DesktopTestArgs {
 }
 
 impl DesktopTestArgs {
-    pub(crate) fn all() -> Self {
+    pub(crate) fn all(shard: Option<Shard>) -> Self {
         Self {
             all: true,
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn headless(shard: Option<Shard>) -> Self {
-        Self {
-            headless: true,
-            shard,
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn windows(shard: Option<Shard>) -> Self {
-        Self {
-            windows_smoke: true,
             shard,
             ..Self::default()
         }
@@ -112,19 +97,18 @@ mod windows_runner {
             (Suite::Windows, "results.test.tsx") => 54,
             (Suite::Windows, "input.test.tsx") => 41,
             (Suite::Windows, "composition.test.tsx") => 3,
-            (Suite::Integration, "tab-strip.test.tsx") => 141,
-            (Suite::Integration, "result-navigation.test.tsx") => 130,
-            (Suite::Fixture, "about.test.tsx") => 118,
-            (Suite::Integration, "management-menu.test.tsx") => 117,
-            (Suite::Fixture, "result-name-hints.test.tsx") => 111,
-            (Suite::Integration, "result-columns.test.tsx") => 109,
-            (Suite::Integration, "closed-tabs.test.tsx") => 104,
-            (Suite::Integration, "shortcuts.test.tsx") => 77,
-            (Suite::Fixture, "management-dialogs.test.tsx") => 48,
-            (Suite::Fixture, "index-settings.test.tsx") => 27,
-            (Suite::Fixture, "setup.test.tsx") => 16,
+            (Suite::Integration, "result-columns.test.tsx") => 24,
+            (Suite::Fixture, "result-name-hints.test.tsx") => 21,
+            (Suite::Integration, "result-navigation.test.tsx" | "management-menu.test.tsx") => 17,
+            (Suite::Integration, "shortcuts.test.tsx") => 16,
+            (Suite::Fixture, "management-dialogs.test.tsx") => 15,
+            (Suite::Integration, "tab-strip.test.tsx") => 13,
+            (Suite::Integration, "closed-tabs.test.tsx") => 9,
+            (Suite::Fixture, "index-settings.test.tsx") => 8,
+            (Suite::Fixture, "setup.test.tsx") => 7,
+            (Suite::Fixture, "about.test.tsx" | "interaction-states.test.tsx") => 4,
             (Suite::Model, _) => 1,
-            _ => 100,
+            _ => 15,
         }
     }
 
@@ -137,13 +121,9 @@ mod windows_runner {
         if let Some(part) = shard {
             files = part.select(files, |file| file.cost);
         }
-        let (mut headless, windows): (Vec<_>, Vec<_>) = files
+        files
             .into_iter()
-            .partition(|file| file.suite != Suite::Windows);
-        if let Some((_, pending)) = headless.split_first_mut() {
-            pending.sort_by_key(|file| Reverse(file.cost));
-        }
-        (headless, windows)
+            .partition(|file| file.suite != Suite::Windows)
     }
 
     pub(super) fn run(args: DesktopTestArgs, workspace: &Path) -> Result<(), String> {
@@ -217,12 +197,9 @@ mod windows_runner {
 
     fn run_parallel(
         count: usize,
+        workers: usize,
         run: impl Fn(usize) -> Result<(), String> + Sync,
     ) -> Result<(), String> {
-        let workers = thread::available_parallelism()
-            .map_err(|err| format!("determine desktop test parallelism: {err}"))?
-            .get()
-            .min(count);
         let next = AtomicUsize::new(0);
         let worker = || {
             loop {
@@ -235,7 +212,9 @@ mod windows_runner {
             Ok::<_, String>(())
         };
         thread::scope(|scope| {
-            let handles: Vec<_> = (0..workers).map(|_| scope.spawn(worker)).collect();
+            let handles: Vec<_> = (0..workers.min(count))
+                .map(|_| scope.spawn(worker))
+                .collect();
             for handle in handles {
                 handle
                     .join()
@@ -259,28 +238,33 @@ mod windows_runner {
 
     impl NshRunner<'_> {
         fn run(&self, headless: &[TestFile], windows: &WindowsPlan) -> Result<(), String> {
-            let pending = if let Some((bootstrap, rest)) = headless.split_first() {
-                self.run_test(bootstrap)?;
-                rest
-            } else {
+            let cores = thread::available_parallelism()
+                .map_err(|err| format!("determine desktop test parallelism: {err}"))?
+                .get();
+            let pending = if headless.is_empty() {
                 headless
+            } else {
+                let models = headless.partition_point(|file| file.suite == Suite::Model);
+                let (bootstrap, rest) = headless.split_at(models.max(1));
+                self.run_tests(bootstrap, cores)?;
+                rest
             };
-            let parts = match *windows {
+            let lanes = match *windows {
                 WindowsPlan::Parallel(parts) => {
                     self.run_windows_part(parts, parts)?;
-                    parts
+                    parts - 1
                 }
-                WindowsPlan::Assigned(ref files) => {
-                    files.iter().try_for_each(|file| self.run_test(file))?;
-                    return run_parallel(pending.len(), |index| self.run_test(&pending[index]));
-                }
+                WindowsPlan::Assigned(ref files) => usize::from(!files.is_empty()),
             };
-            let remaining = parts - 1;
-            run_parallel(remaining + pending.len(), |index| {
-                if index < remaining {
-                    self.run_windows_part(index + 1, parts)
-                } else {
-                    self.run_test(&pending[index - remaining])
+            run_parallel(lanes + pending.len(), cores, |index| {
+                if index >= lanes {
+                    return self.run_tests(std::slice::from_ref(&pending[index - lanes]), 1);
+                }
+                match windows {
+                    WindowsPlan::Parallel(parts) => self.run_windows_part(index + 1, *parts),
+                    WindowsPlan::Assigned(files) => files
+                        .iter()
+                        .try_for_each(|file| self.run_tests(std::slice::from_ref(file), 1)),
                 }
             })
         }
@@ -298,8 +282,9 @@ mod windows_runner {
             crate::run(&mut command)
         }
 
-        fn run_test(&self, test: &TestFile) -> Result<(), String> {
+        fn run_tests(&self, tests: &[TestFile], jobs: usize) -> Result<(), String> {
             let started = std::time::Instant::now();
+            let test = &tests[0];
             let path = &test.path;
             let pipe = match test.suite {
                 Suite::Model | Suite::Fixture => None,
@@ -309,13 +294,15 @@ mod windows_runner {
             command
                 .current_dir(self.desktop)
                 .arg("test")
-                .arg(path)
+                .args(tests.iter().map(|file| &file.path))
                 .stdin(Stdio::null())
                 .stdout(Stdio::inherit())
                 .stderr(Stdio::inherit());
             self.hosts.configure(&mut command)?;
             if matches!(test.suite, Suite::Windows) {
                 command.args(["--target", "windows", "--headless"]);
+            } else if tests.len() > 1 {
+                command.arg("--jobs").arg(jobs.to_string());
             }
             if let Some(filter) = self.filter {
                 command.args(["--filter", filter]);
@@ -333,7 +320,16 @@ mod windows_runner {
             {
                 eprintln!(
                     "NSH {} {:.2}s",
-                    path.strip_prefix(self.desktop).unwrap_or(path).display(),
+                    tests
+                        .iter()
+                        .map(|file| file
+                            .path
+                            .strip_prefix(self.desktop)
+                            .unwrap_or(&file.path)
+                            .display()
+                            .to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
                     started.elapsed().as_secs_f64()
                 );
             }
@@ -406,10 +402,10 @@ mod tests {
             names,
             vec![
                 "tests/model/tiny.test.tsx",
+                "tests/model/big.test.tsx",
                 "tests/about.test.tsx",
                 "tests/integration/long.test.tsx",
                 "tests/integration/short.test.tsx",
-                "tests/model/big.test.tsx",
             ]
         );
         let costs = ["1/2", "2/2"].map(|part| {

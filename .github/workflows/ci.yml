@@ -118,7 +118,7 @@ jobs:
         with:
           install-workflow-lint: ${{ matrix.stage == 'rust-quality' || matrix.stage == 'automation' }}
           install-inventory: ${{ matrix.inventory == true }}
-          install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'headless' || matrix.stage == 'windows' || matrix.stage == 'bindings' }}
+          install-nsh: ${{ matrix.stage == 'ui' || matrix.stage == 'bindings' }}
           cache-lineage: ${{ matrix.lineage }}
       - name: Verify
         env: &verification-env

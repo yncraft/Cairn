@@ -80,29 +80,24 @@ $tests = @(
     }
 )
 
-$splitUi = $ui -and $env:GITHUB_REF -ne 'refs/heads/main' -and $env:CAIRN_COLD_RUN -ne 'true'
-if ($splitUi -and $cold) {
-    if ($event -eq 'pull_request' -and !$PSBoundParameters.ContainsKey('Paths')) {
+$splitUi = $ui -and $event -eq 'pull_request' -and $env:CAIRN_COLD_RUN -ne 'true'
+if ($splitUi) {
+    if (!$PSBoundParameters.ContainsKey('Paths')) {
         $key = (& "$PSScriptRoot/native-input.ps1" -Lineage dev-ui | ConvertFrom-Json).key
-        $UiHostRefs = gh api "repos/$env:GITHUB_REPOSITORY/actions/caches?key=$key" --jq '.actions_caches[].ref'
+        $UiHostRefs = gh api "repos/$env:GITHUB_REPOSITORY/actions/caches?key=$key" --paginate --jq '.actions_caches[].ref'
         if ($LASTEXITCODE) { throw 'Cannot read the NSH host cache scopes' }
     }
     $splitUi = $env:GITHUB_REF -cin $UiHostRefs -or "refs/heads/$env:GITHUB_BASE_REF" -cin $UiHostRefs
 }
 $desktopJobs = @(
     if ($splitUi) {
-        foreach ($suite in @(
-            @{ stage = 'headless'; name = 'Headless'; parts = 2 }
-            @{ stage = 'windows'; name = 'Win32'; parts = 3 }
-        )) {
-            foreach ($part in 1..$suite.parts) {
-                $job = $workloads['nsh-ui'].Clone()
-                $job.stage = $suite.stage
-                $job.shard = "$part/$($suite.parts)"
-                $job.name = "Desktop UI / $($suite.name) ($($job.shard))"
-                $job.publish = 'false'
-                $job
-            }
+        $parts = 3
+        foreach ($part in 1..$parts) {
+            $job = $workloads['nsh-ui'].Clone()
+            $job.shard = "$part/$parts"
+            $job.name = "Desktop UI ($($job.shard))"
+            $job.publish = 'false'
+            $job
         }
     } elseif ($ui) {
         $workloads['nsh-ui']

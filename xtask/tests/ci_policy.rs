@@ -62,12 +62,14 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             function Get-Jobs($plan) {
                 @($plan.desktop_jobs | ConvertFrom-Json)
             }
-            $warm = Get-Plan @('desktop/src/results-table.tsx')
+            $missing = Get-Plan @('desktop/src/results-table.tsx')
+            if ($missing.cache -ne 'warm' -or @(Get-Jobs $missing).Count -ne 1) { throw 'Missing snapshot must not multiply host builds or relax the budget' }
+            $warm = Get-Plan @('desktop/src/results-table.tsx') @($env:GITHUB_REF)
             if ($warm.cache -cne 'warm') { throw 'Source changes must keep the warm budget' }
             $jobs = Get-Jobs $warm
-            $stages = 'headless,headless,windows,windows,windows'
+            $stages = 'ui,ui,ui'
             if (($jobs.stage -join ',') -cne $stages) { throw 'Warm UI matrix mismatch' }
-            if (($jobs.shard -join ',') -cne '1/2,2/2,1/3,2/3,3/3') { throw 'Warm UI shards mismatch' }
+            if (($jobs.shard -join ',') -cne '1/3,2/3,3/3') { throw 'Warm UI shards mismatch' }
             if (@($jobs | Where-Object lineage -ne 'dev-ui').Count) { throw 'Warm UI lineage mismatch' }
             if (@($jobs | Where-Object publish -ne 'false').Count) { throw 'PR shards must not publish caches' }
             $cold = Get-Plan @('README.md', 'Cargo.lock')
@@ -82,7 +84,7 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             }
             $foreign = Get-Plan @('Cargo.lock') @('refs/pull/2/merge')
             if ((Get-Jobs $foreign).stage -cne 'ui') { throw 'Foreign host cache changed the UI plan' }
-            $uiOnly = Get-Plan @('desktop/tests/a.test.tsx')
+            $uiOnly = Get-Plan @('desktop/tests/a.test.tsx') @($env:GITHUB_REF)
             if ($uiOnly.rust -cne 'false') { throw 'UI-only change must skip Rust suites' }
             $uiJobs = Get-Jobs $uiOnly
             if (($uiJobs.stage -join ',') -cne "$stages,bindings") { throw 'UI-only matrix mismatch' }
