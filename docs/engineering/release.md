@@ -23,7 +23,7 @@
 
 - **每机器安装**：`CairnSetup.exe` 声明 `requireAdministrator`，MSI 注册 `CairnService`（LocalSystem），`%ProgramData%\Cairn` 与暂存目录 `%ProgramData%\CairnSetup` 均施加仅 SYSTEM / Administrators 的受保护 DACL（无法加固时 release 拒绝继续）。
 - **清理规则**：卸载移除服务、IPC、程序目录、机器数据与全部本地用户数据（占用中目录由退出后延迟清理）；升级安装清理旧 `%APPDATA%\Cairn\settings.toml` 与 `%LOCALAPPDATA%\Cairn\logs\`，保留 `%LOCALAPPDATA%\Cairn\updates\`。
-- **应用内更新**：以签名清单 `latest.json` 为唯一分发源；`nsh/updater` 先查 OTA 包，再查完整 app。完整包校验清单 SHA-256/大小后交 `CairnSetup.exe` 提权静默安装（`/expected-sha256` 复核），保留 service 停启、MSI 升级、注册表清理与安装守卫。原生安装执行器固定为 `CairnSetup.exe`（perMachine MSI）；NSH archive 替换仅适用于可写安装布局。OTA 包由 `cairn-host` 启动时试运行，首启失败自动回滚，下发受 `minRuntime` 与 nshm `requires` 约束。
+- **应用内更新**：以签名清单 `latest.json` 为唯一分发源；`nsh/updater` 仅向同版本宿主提供 OTA，跨版本升级使用完整安装包。完整包校验清单 SHA-256/大小后交 `CairnSetup.exe` 提权静默安装（`/expected-sha256` 复核），保留 service 停启、MSI 升级、注册表清理与安装守卫。原生安装执行器固定为 `CairnSetup.exe`（perMachine MSI）；NSH archive 替换仅适用于可写安装布局。OTA 包由 `cairn-host` 启动时试运行，首启失败自动回滚，下发受 `minRuntime` 与 nshm `requires` 约束。
 
 ### 密钥与 OTA 发布
 

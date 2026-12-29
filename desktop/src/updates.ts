@@ -7,7 +7,7 @@ import {
   type AppUpdate,
   type PackageUpdate,
 } from "nsh/updater";
-import type { DownloadProgress, UpdateClient, UpdateOutcome, UpdateReport } from "cairn-native";
+import { Brand, type DownloadProgress, type UpdateClient, type UpdateOutcome, type UpdateReport } from "cairn-native";
 
 export type UpdateAction = "check" | "download" | "restart" | "install";
 export type UpdateKind = "package" | "app";
@@ -137,7 +137,7 @@ export function createUpdates(updater: Updater, events: {
     const locale = options?.locale?.() || undefined;
     try {
       const pkg = await updater.checkForPackage({ locale });
-      if (pkg) {
+      if (pkg?.version === Brand.version()) {
         finish(statusOf("available", {
           kind: "package", version: pkg.version,
           size: pkg.size ? formatBytes(pkg.size) : undefined,
