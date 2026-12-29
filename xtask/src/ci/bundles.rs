@@ -41,7 +41,9 @@ pub(crate) fn with_bundles(
         move |cancelled| {
             let started = Instant::now();
             let result = match env::var("CAIRN_BUNDLE_ARTIFACT") {
-                Ok(name) if !name.is_empty() => artifacts::receive(dir, &name, cancelled),
+                Ok(name) if !name.is_empty() => {
+                    artifacts::receive(workspace, dir, &name, cancelled)
+                }
                 _ => compile(workspace, dir, Some(&dir.join("store"))),
             };
             drop(lock);

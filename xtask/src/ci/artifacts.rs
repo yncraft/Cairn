@@ -27,38 +27,52 @@ pub(super) fn prepare_while(
     })
 }
 
-pub(super) fn receive(dir: &Path, name: &str, cancelled: Receiver<()>) -> Result<(), String> {
+pub(super) fn receive(
+    workspace: &Path,
+    dir: &Path,
+    name: &str,
+    cancelled: Receiver<()>,
+) -> Result<(), String> {
     let repo = env::var("GITHUB_REPOSITORY").map_err(|e| e.to_string())?;
     let id = env::var("GITHUB_RUN_ID").map_err(|e| e.to_string())?;
     let token = env::var_os("CAIRN_ARTIFACT_TOKEN")
         .filter(|value| !value.is_empty())
         .ok_or("missing artifact download token")?;
-    let gh = || {
-        let mut command = Command::new("gh");
-        command
-            .env("GH_TOKEN", &token)
-            .env_remove("CAIRN_ARTIFACT_TOKEN");
-        command
-    };
     let endpoint = format!("repos/{repo}/actions/runs/{id}/artifacts?name={name}");
-    loop {
-        let query = gh()
-            .args(["api", &endpoint, "--jq", ".total_count"])
+    let output = |command: &mut Command| -> Result<String, String> {
+        let response = command
             .output()
-            .map_err(|e| format!("query {name}: {e}"))?;
-        if !query.status.success() {
-            return Err(String::from_utf8_lossy(&query.stderr).into_owned());
+            .map_err(|e| format!("receive {name}: {e}"))?;
+        if !response.status.success() {
+            return Err(format!(
+                "receive {name}: {}",
+                String::from_utf8_lossy(&response.stderr)
+            ));
         }
-        match String::from_utf8_lossy(&query.stdout).trim() {
-            "1" => {
-                return run(gh()
-                    .args([
-                        "run", "download", &id, "--repo", &repo, "--name", name, "--dir",
-                    ])
-                    .arg(dir));
+        Ok(String::from_utf8_lossy(&response.stdout).trim().to_owned())
+    };
+    let mut list = Command::new("gh");
+    list.env("GH_TOKEN", token)
+        .env_remove("CAIRN_ARTIFACT_TOKEN")
+        .args(["api", &endpoint, "--jq", ".artifacts[].id"]);
+    loop {
+        let ids = output(&mut list)?;
+        if !ids.is_empty() {
+            let artifact = ids
+                .parse::<u64>()
+                .map_err(|_| format!("expected one {name} artifact in run {id}"))?;
+            let state = output(
+                Command::new("pwsh")
+                    .current_dir(workspace)
+                    .args(["-NoProfile", "-File", "xtask/download-artifact.ps1"])
+                    .arg(artifact.to_string())
+                    .arg(dir),
+            )?;
+            match state.as_str() {
+                "ready" => return Ok(()),
+                "pending" => eprintln!("Waiting for {name} archive {artifact}"),
+                _ => return Err(format!("unknown download state for {name}: {state}")),
             }
-            "0" => {}
-            count => return Err(format!("unexpected artifact count for {name}: {count}")),
         }
         if !matches!(
             cancelled.recv_timeout(Duration::from_secs(3)),
@@ -80,7 +94,10 @@ pub(super) fn prepare_installer(
     let input = stage.join("programs");
     let wix = std::thread::scope(|scope| {
         let wix = scope.spawn(|| install_wix(workspace, &stage));
-        prepare_while(|cancelled| receive(&input, engine, cancelled), compile)?;
+        prepare_while(
+            |cancelled| receive(workspace, &input, engine, cancelled),
+            compile,
+        )?;
         wix.join().map_err(|_| "WiX installer thread panicked")?
     })?;
     stage_programs(programs, &input)?;
