@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-param([string[]]$Paths, [string]$Warmup)
+param([string[]]$Paths, [string]$Warmup, [string[]]$UiHostRefs)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
 
@@ -80,7 +80,15 @@ $tests = @(
     }
 )
 
-$splitUi = $ui -and !$cold -and $env:GITHUB_REF -notlike 'refs/heads/main'
+$splitUi = $ui -and $env:GITHUB_REF -ne 'refs/heads/main' -and $env:CAIRN_COLD_RUN -ne 'true'
+if ($splitUi -and $cold) {
+    if ($event -eq 'pull_request' -and !$PSBoundParameters.ContainsKey('Paths')) {
+        $key = (& "$PSScriptRoot/native-input.ps1" -Lineage dev-ui | ConvertFrom-Json).key
+        $UiHostRefs = gh api "repos/$env:GITHUB_REPOSITORY/actions/caches?key=$key" --jq '.actions_caches[].ref'
+        if ($LASTEXITCODE) { throw 'Cannot read the NSH host cache scopes' }
+    }
+    $splitUi = $env:GITHUB_REF -cin $UiHostRefs -or "refs/heads/$env:GITHUB_BASE_REF" -cin $UiHostRefs
+}
 $desktopJobs = @(
     if ($splitUi) {
         foreach ($part in 1, 2) {

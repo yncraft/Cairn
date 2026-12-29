@@ -51,9 +51,9 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $env:CAIRN_COLD_RUN = 'false'
             $env:GITHUB_EVENT_NAME = 'pull_request'
             $env:GITHUB_REF = 'refs/pull/1/merge'
-            function Get-Plan([string[]]$files) {
+            function Get-Plan([string[]]$files, [string[]]$uiHostRefs) {
                 $entries = @{}
-                foreach ($line in & ./changes.ps1 -Paths $files) {
+                foreach ($line in & ./changes.ps1 -Paths $files -UiHostRefs $uiHostRefs) {
                     $name, $value = $line -split '=', 2
                     $entries[$name] = $value
                 }
@@ -74,6 +74,13 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $coldJobs = Get-Jobs $cold
             if ($coldJobs.Count -ne 1 -or $coldJobs[0].stage -cne 'ui' -or $coldJobs[0].shard) { throw 'Cold UI must stay one suite' }
             if ($coldJobs[0].publish -eq 'false') { throw 'Cold main runs must retain cache publication' }
+            $env:GITHUB_BASE_REF = 'main'
+            foreach ($scope in 'refs/pull/1/merge', 'refs/heads/main') {
+                $cached = Get-Plan @('Cargo.lock') @($scope)
+                if (((Get-Jobs $cached).stage -join ',') -cne 'headless,headless,windows') { throw 'Cached UI must use the warm shards' }
+            }
+            $foreign = Get-Plan @('Cargo.lock') @('refs/pull/2/merge')
+            if ((Get-Jobs $foreign).stage -cne 'ui') { throw 'Foreign host cache changed the UI plan' }
             $uiOnly = Get-Plan @('desktop/tests/a.test.tsx')
             if ($uiOnly.rust -cne 'false') { throw 'UI-only change must skip Rust suites' }
             $uiJobs = Get-Jobs $uiOnly
