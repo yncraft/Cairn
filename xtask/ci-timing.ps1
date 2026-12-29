@@ -7,29 +7,48 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
 
-function Get-RunData([string]$path) {
+function Get-ApiData([string]$path) {
     $json = gh api "repos/{owner}/{repo}/actions/runs/$path" --paginate --slurp
     if ($LASTEXITCODE) { throw "Cannot read Actions run $RunId" }
-    $data = $json | ConvertFrom-Json
+    $json | ConvertFrom-Json
+}
+
+function Get-RunInfo([long]$runId) {
+    $data = Get-ApiData $runId
     if ($data -is [array]) { $data[0] } else { $data }
 }
 
-function Test-CacheInvalidatingRun($run) {
-    $files = @()
-    if ($run.event -eq 'pull_request') {
-        $number = @($run.pull_requests)[0].number
-        if ($number) {
-            $files = & gh api "repos/{owner}/{repo}/pulls/$number/files?per_page=100" --paginate --jq '.[].filename'
-            if ($LASTEXITCODE) { throw "Cannot read changed files for pull request $number" }
-        }
-    } elseif (@('push', 'merge_group') -contains $run.event) {
-        $files = & gh api "repos/{owner}/{repo}/commits/$($run.head_sha)" --jq '.files[].filename'
-        if ($LASTEXITCODE) { throw "Cannot read changed files for run $($run.id)" }
-    }
-    return @($files | Where-Object { $_ -and (Test-CacheInputPath $_) }).Count -gt 0
+function Get-CompareResult([string]$base, [string]$head) {
+    $json = gh api "repos/{owner}/{repo}/compare/${base}...${head}" --jq '{count: (.files | length), files: ([.files[] | .filename, (.previous_filename // empty)] | unique)}'
+    if ($LASTEXITCODE) { throw "Cannot read changed files for $base...$head" }
+    $json | ConvertFrom-Json
 }
 
-$run = if ($Plan) { Get-Content -Raw -LiteralPath $Plan | ConvertFrom-Json } else { Get-RunData $RunId }
+function Test-CacheInvalidatingRun($run) {
+    if ($run.event -eq 'push') { return $true }
+    $comparison = $null
+    if ($run.event -eq 'pull_request') {
+        $pull = $run.pull_requests
+        $pr = if ($pull) { @($pull)[0] } else { $null }
+        if (!$pr -or !$pr.base -or !$pr.base.sha) {
+            throw "Cannot determine base commit for pull request run $($run.id)"
+        }
+        $comparison = Get-CompareResult $pr.base.sha $run.head_sha
+    } elseif ($run.event -eq 'merge_group') {
+        $parentsJson = gh api "repos/{owner}/{repo}/git/commits/$($run.head_sha)" --jq '[.parents[].sha]'
+        if ($LASTEXITCODE) { throw "Cannot read merge-group commit $($run.head_sha)" }
+        $parents = @($parentsJson | ConvertFrom-Json)
+        if (!$parents.Count) { throw "Cannot determine parents for merge-group run $($run.id)" }
+        $comparison = Get-CompareResult $parents[0] $run.head_sha
+    }
+    if ($comparison) {
+        if ($comparison.count -ge 300) { return $true }
+        return @($comparison.files | Where-Object { $_ -and (Test-CacheInputPath $_) }).Count -gt 0
+    }
+    return $false
+}
+
+$run = if ($Plan) { Get-Content -Raw -LiteralPath $Plan | ConvertFrom-Json } else { Get-RunInfo $RunId }
 if ($run.path -ne '.github/workflows/ci.yml' -or (!$Plan -and $run.status -ne 'completed')) {
     throw 'Select a completed CI run.'
 }
@@ -42,8 +61,8 @@ if ($Plan) {
     "attempt=$($run.run_attempt)"
     return
 }
-$pages = Get-RunData "$RunId/attempts/$($run.run_attempt)/jobs?per_page=100"
-$jobs = @($pages.jobs | Where-Object { $_.conclusion -ne 'skipped' -and $_.started_at -and $_.completed_at })
+$pages = Get-ApiData "$RunId/attempts/$($run.run_attempt)/jobs?per_page=100"
+$jobs = @($pages | ForEach-Object { $_.jobs } | Where-Object { $_.conclusion -ne 'skipped' -and $_.started_at -and $_.completed_at })
 $rows = foreach ($job in $jobs) {
     $setup = $job.steps | Where-Object { $_.name -eq 'Run ./.github/actions/setup-windows-rust' -and $_.conclusion -ne 'skipped' }
     [pscustomobject]@{

@@ -132,8 +132,16 @@ try {
     Invoke-CairnTool $task $taskArgs
     if ($snapshotWorkload) {
         $lineage = if ($snapshotWorkload -eq 'nsh-ui') { 'dev-ui' } else { 'dev-bytecode' }
-        $status = @(& $forge store status)
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $previousStore = $env:FORGE_STORE
+        try {
+            if ($env:CAIRN_TASK_STORE) { $env:FORGE_STORE = $env:CAIRN_TASK_STORE }
+            $status = @(& $forge store status)
+            $statusExit = $LASTEXITCODE
+        } finally {
+            if ($null -eq $previousStore) { Remove-Item Env:FORGE_STORE -ErrorAction SilentlyContinue }
+            else { $env:FORGE_STORE = $previousStore }
+        }
+        if ($statusExit) { exit $statusExit }
         $status | ForEach-Object { Write-Host $_ }
         $remote = $status | Where-Object { $_ -like 'remote stats*' } | Select-Object -First 1
         if ($remote -and $remote -notmatch '(^|,\s*)0 errors(\s*,|\s*$)') {
