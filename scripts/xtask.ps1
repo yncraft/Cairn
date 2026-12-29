@@ -118,7 +118,9 @@ try {
         }
     )
     $profile = if ($args[0] -eq 'bench-query') { 'release' } else { 'dev' }
-    $xtaskTarget = if ($profile -eq 'dev') {
+    $xtaskTarget = if ($features -contains 'desktop-tests') {
+        Join-Path $root 'desktop/target'
+    } elseif ($profile -eq 'dev') {
         Join-Path (Split-Path -Parent $env:CARGO_TARGET_DIR) 'xtask-target'
     } else {
         $env:CARGO_TARGET_DIR
