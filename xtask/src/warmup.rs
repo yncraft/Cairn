@@ -14,7 +14,6 @@ pub(crate) enum Workload {
     DesktopTests,
     EngineTests,
     QualityWorkspace,
-    NshBindings,
     NshBytecode,
     NshUi,
     ReleaseEngine,
@@ -77,12 +76,12 @@ impl Workload {
         match self {
             Self::NshUi => ci::verify(workspace, ci::Stage::Ui)?,
             Self::NshBytecode => {
-                ci::bundles::compile(workspace, &workspace.join("desktop/.nsh/out"))?
+                ci::bundles::compile(workspace, &workspace.join("desktop/.nsh/out"))?;
+                nsh_hosts::check(workspace)?;
             }
             Self::DesktopTests => crate::verify::compile_suite(workspace, Suite::Desktop)?,
             Self::EngineTests => crate::verify::compile_suite(workspace, Suite::Engine)?,
             Self::QualityWorkspace => crate::verify::checks(workspace)?,
-            Self::NshBindings => nsh_hosts::check(workspace)?,
             Self::ReleaseEngine => ci::compile_binaries(workspace, Some(Binaries::Engine))?,
             Self::ReleaseDesktop => ci::compile_binaries(workspace, Some(Binaries::Desktop))?,
         }

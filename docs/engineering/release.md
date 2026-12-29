@@ -44,7 +44,7 @@ MSVC 发布程序保留行号和同名 PDB 引用。C 与 C++ 编译共用路径
 
 PR 只读访问 Actions 缓存（L1）和 R2（L2）。主分支限容后发布 L1 编译单元和依赖源。主分支和发布标签通过受保护环境写入 R2。
 
-- `cache warm <workload> --target snapshot` 刷新 L1。UI 与字节码宿主核验原生程序及构建记录，其余工作负载以复用或新增的编译单元验收，R2 保持只读。
+- `cache warm <workload> --target snapshot` 刷新 L1，R2 保持只读。`nsh-bytecode` 依次编译字节码、检查绑定，共用描述程序。UI 与字节码宿主核验原生程序及构建记录，其余工作负载以复用或新增的编译单元验收。
 - `--target remote` 使用干净的运行器直接验证 R2，必须有远端命中或上传。用 `cache configure` 检查访问权限，`cache status` 查看用量。
 
 每日维护任务负责删除。全桶达到 8 GB 时，按最后修改时间从早到晚回收 `forge/` 对象，目标为 7.5 GB；同时清理已关闭 PR 缓存，并将 `main` 各 L1 谱系收敛保留最近两代。用 `cache gc --remote --dry-run` 预览回收范围。

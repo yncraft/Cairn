@@ -8,8 +8,7 @@ $workloads = @{
     'desktop-tests' = @{ stage = 'desktop'; name = 'Desktop & Setup'; lineage = 'dev-desktop' }
     'quality-workspace' = @{ stage = 'rust-quality'; name = 'Quality / Workspace'; lineage = 'quality-workspace' }
     'nsh-ui' = @{ stage = 'ui'; name = 'Desktop UI'; lineage = 'dev-ui' }
-    'nsh-bindings' = @{ stage = 'bindings'; name = 'Desktop Bindings'; lineage = 'dev-bytecode' }
-    'nsh-bytecode' = @{ lineage = 'dev-bytecode' }
+    'nsh-bytecode' = @{ stage = 'bindings'; name = 'Desktop Bindings'; lineage = 'dev-bytecode' }
     'release-engine' = @{ lineage = 'release-engine' }
     'release-desktop' = @{ lineage = 'release-desktop' }
 }
@@ -107,7 +106,7 @@ $desktopJobs = @(
     } elseif ($ui) {
         $workloads['nsh-ui']
     }
-    if ($ui -and !$rust) { $workloads['nsh-bindings'] }
+    if ($ui -and !$rust) { $workloads['nsh-bytecode'] }
 )
 "rust=$($rust.ToString().ToLowerInvariant())"
 "verify=$(ConvertTo-Json -InputObject $stages -Compress)"

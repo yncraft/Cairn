@@ -20,7 +20,6 @@ on:
           - desktop-tests
           - engine-tests
           - quality-workspace
-          - nsh-bindings
           - nsh-bytecode
           - nsh-ui
           - release-engine

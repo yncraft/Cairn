@@ -88,7 +88,8 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             if (($uiJobs.stage -join ',') -cne "$stages,bindings") { throw 'UI-only matrix mismatch' }
             if (($uiJobs | Where-Object stage -eq 'bindings').lineage -cne 'dev-bytecode') { throw 'Bindings lineage mismatch' }
             if ((& ./changes.ps1 -Warmup 'nsh-ui') -cnotcontains 'lineage=dev-ui') { throw 'UI warmup lineage mismatch' }
-            if ((& ./changes.ps1 -Warmup 'nsh-bytecode') -cnotcontains 'lineage=dev-bytecode') { throw 'Bytecode warmup lineage mismatch' }
+            $bytecode = & ./changes.ps1 -Warmup 'nsh-bytecode'
+            if ($bytecode -cnotcontains 'lineage=dev-bytecode' -or $bytecode -cnotcontains 'install_nsh=true') { throw 'Bytecode warmup requires NSH and the bindings snapshot' }
             $env:GITHUB_REF = 'refs/heads/main'
             $env:GITHUB_EVENT_NAME = 'workflow_dispatch'
             $env:CAIRN_REFERENCE_RUN = 'true'
