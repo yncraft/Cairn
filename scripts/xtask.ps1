@@ -12,7 +12,7 @@ if ($args[0] -eq 'classify-changes') {
     $plan = & (Join-Path $root 'xtask/changes.ps1')
     $plan
     if ($args[1]) {
-        $cache = if ($plan -contains 'cache=cold') { 'cold' } else { 'warm' }
+        $cache = [string]($plan -clike 'cache=*') -creplace '^cache=', ''
         & (Join-Path $root 'xtask/ci-timing.ps1') -Plan $args[1] -Cache $cache
     }
     exit 0
@@ -30,24 +30,6 @@ $env:FORGE_TURBO = '1'
 $env:FORGE_LINKER = 'lld'
 Remove-Item Env:\FORGE_LAZY_LIBS -ErrorAction SilentlyContinue
 if (!$env:FORGE_STORE) { $env:FORGE_STORE = Join-Path $root 'target/forge/store' }
-if (!$env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $root 'target/forge/target' }
-function Test-NativeSetting([string]$name) {
-    foreach ($key in $name, "HOST_$name", "${name}_x86_64_pc_windows_msvc", "${name}_x86_64-pc-windows-msvc") {
-        if (Test-Path -LiteralPath "Env:$key") { return $true }
-    }
-    return $false
-}
-if ($IsWindows -and !(Test-NativeSetting CFLAGS) -and !(Test-NativeSetting CXXFLAGS) -and
-    !(Test-NativeSetting ARFLAGS) -and !(Test-Path Env:CC_SHELL_ESCAPED_FLAGS)) {
-    $target = [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $root)
-    $flags = "/experimental:deterministic `"/pathmap:$target=target`" `"/pathmap:$root=cairn`""
-    foreach ($compiler in 'CC', 'CXX') {
-        if (Test-NativeSetting $compiler) { continue }
-        $env:CC_SHELL_ESCAPED_FLAGS = '1'
-        $name = if ($compiler -eq 'CC') { 'CFLAGS' } else { 'CXXFLAGS' }
-        Set-Item -LiteralPath "Env:${name}_x86_64_pc_windows_msvc" -Value $flags
-    }
-}
 $forge = Join-Path $env:FORGE_HOME 'bin/forge.exe'
 $warming = $args[0] -eq 'cache' -and $args[1] -eq 'warm'
 $cacheCommand = $args[0] -eq 'cache' -and !$warming
@@ -118,23 +100,28 @@ try {
         }
     )
     $profile = if ($args[0] -eq 'bench-query') { 'release' } else { 'dev' }
-    $xtaskTarget = if ($features -contains 'desktop-tests') {
+    $desktopTests = $features -contains 'desktop-tests'
+    $taskTarget = if ($desktopTests) {
         Join-Path $root 'desktop/target'
-    } elseif ($profile -eq 'dev') {
-        Join-Path (Split-Path -Parent $env:CARGO_TARGET_DIR) 'xtask-target'
+    } elseif ($env:CARGO_TARGET_DIR) {
+        [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $root)
     } else {
-        $env:CARGO_TARGET_DIR
+        Join-Path $root 'target/forge/target'
+    }
+    $xtaskTarget = if ($profile -eq 'dev' -and !$desktopTests) {
+        Join-Path (Split-Path -Parent $taskTarget) 'xtask-target'
+    } else {
+        $taskTarget
     }
     $build = @('build', '--profile', $profile, '--no-llvm-fallback', '--locked', '-p', 'xtask', '--bin', 'CairnXtask') + $features
     if ($env:CAIRN_COLD_RUN -eq 'true') { $build += '--no-store' }
     $launcher = Join-Path $root 'xtask/forge-process.ps1'
-    $bootstrap = & $launcher -Bootstrap $forge
-    $bootstrap.Environment['CARGO_TARGET_DIR'] = $xtaskTarget
+    $bootstrap = & $launcher -Bootstrap $forge -TargetDir $xtaskTarget
     if ($profile -eq 'dev') { $bootstrap.Environment['FORGE_CODEGEN_THREADS'] = '1' }
     Invoke-CairnTool $bootstrap $build
 
     $dir = if ($profile -eq 'dev') { 'debug' } else { 'release' }
-    $task = & $launcher -Task (Join-Path $xtaskTarget "$dir/CairnXtask.exe")
+    $task = & $launcher -Task (Join-Path $xtaskTarget "$dir/CairnXtask.exe") -TargetDir $taskTarget
     Invoke-CairnTool $task $args
     exit 0
 } finally {

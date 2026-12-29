@@ -35,8 +35,8 @@ quick-xml = { workspace = true, optional = true }
 ureq = { version = "3.6", default-features = false, features = ["native-tls-no-default"], optional = true }
 cairn-core = { workspace = true, optional = true }
 cairn-protocol = { workspace = true, features = ["framed"], optional = true }
-cairn-ntfs = { workspace = true, optional = true }
-cairn-service = { workspace = true, optional = true }
+cairn-ntfs = { path = "../crates/cairn-ntfs", optional = true }
+cairn-service = { path = "../crates/cairn-service", optional = true }
 cairn-setup = { workspace = true, optional = true, features = ["packaged"] }
 semver = { workspace = true, optional = true }
 tempfile.workspace = true

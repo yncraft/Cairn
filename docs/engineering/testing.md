@@ -15,9 +15,9 @@
 
 ### CI 耗时验收
 
-CI 的必需检查共用同一起点与预算，计入排队。普通 PR 为 120 秒，main 为 180 秒。原生输入变更且需要重建宿主时按 420 秒验收。PR 命中当前宿主仍按热态验收。手动运行的 `cold` 隔离所有缓存，执行完整 PR 测试清单。`read_only` 限制 R2 写入，保留 main 的 GitHub 快照发布。
+[计时目标](../../xtask/ci-timing.ps1)从工作流创建算起，计入排队。PR 为 120 秒，main 为 180 秒，只有手动隔离共享缓存的 `cold` 全量验证采用 420 秒。原生输入变化沿用对应分支的目标。汇总作业对超标发出告警，作业执行上限独立控制超时。手动运行的 `read_only` 限制 R2 写入，保留 main 的 GitHub 快照发布。
 
-用 `./scripts/xtask.ps1 ci-timing RUN_ID` 按当次门禁复核含收尾的墙钟。缺少预算记录的历史运行需指定 `warm` 或 `cold`。按 Finish 定位拖尾作业。Queue 是获得 Runner 前的等待，Setup 已计入 Run，Windows 是对应作业的累计执行时间。
+用 `./scripts/xtask.ps1 ci-timing RUN_ID` 复核含收尾的墙钟。缺少目标记录的历史运行可指定 `warm` 或 `cold`。按 Finish 定位最后完成的作业。Queue 是获得 Runner 前的等待，Setup 已计入 Run，Windows 是对应作业的累计执行时间。
 
 ### Forge 构建与验证
 
@@ -30,11 +30,11 @@ $env:FORGE_HOME = ./scripts/install-forge.ps1
 ./scripts/xtask.ps1 ci-release --smoke
 ```
 
-[CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。PR 可复用宿主时，按耗时将 Win32 与 Headless 文件分配到同一组分片。main 和需要构建宿主的冷态作业在单机共享并发额度。
+[CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。PR 可复用宿主时，各套件按文件名排序后轮流分配到分片。main 和冷态作业在同一台机器上构建并运行三个宿主。
 
-UI 测试联合构建调试用描述程序和两个宿主。字节码与绑定检查共用独立的描述程序。CI 按原生输入分别恢复这两组程序及 NSH 构建记录。恢复 UI 宿主后，工具快照只保存启动工具，宿主重建使用独立的临时存储。
+UI 测试联合构建调试用描述程序和两个宿主。字节码与绑定检查共用独立的描述程序。本地 NSH 构建记录和 CI 快照共用[宿主输入](../../xtask/native-sources.ps1)。NSH 会遍历工作区根清单声明的路径。宿主锁文件之外的路径依赖由使用它的包声明。包外嵌入的源码和资源通过 `CARGO_CAIRN_HOST_INPUT` 参与 NSH 的构建指纹。恢复 UI 宿主后，工具快照只保存启动工具，宿主重建使用独立的临时存储。
 
-模型测试启动共享宿主后，Headless 优先调度历史耗时较长的文件，Win32 各组在同一台机器的独立桌面上并行运行。集成测试和 Win32 测试按文件隔离 IPC。
+Headless 和 Win32 各自按可用核心数并行执行。每个 Win32 测试文件使用独立桌面，集成测试和 Win32 测试按文件隔离 IPC。
 
 Clippy、Rustdoc 覆盖整个工作区，与 NSH 字节码和绑定检查并行。查询基准复用优化构建。桌面原生测试包含安装预览，正式安装器单独构建。[清单对拍](../../scripts/forge-validation.ps1) 由 Nextest 独立枚举同一批链接产物，按二进制标识与用例名逐项核对 Forge JUnit。
 

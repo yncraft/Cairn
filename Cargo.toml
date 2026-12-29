@@ -35,13 +35,9 @@ publish = false
 cairn-product = { path = "crates/cairn-product" }
 cairn-core = { path = "crates/cairn-core" }
 cairn-protocol = { path = "crates/cairn-protocol" }
-cairn-ntfs = { path = "crates/cairn-ntfs" }
-cairn-content = { path = "crates/cairn-content" }
-cairn-service = { path = "crates/cairn-service" }
 cairn-client = { path = "crates/cairn-client" }
 cairn-desktop = { path = "crates/cairn-desktop" }
 cairn-i18n = { path = "crates/cairn-i18n" }
-cairn-host = { path = "crates/cairn-host", default-features = false }
 cairn-native = { path = "desktop/ext/cairn-native" }
 cairn-maintenance = { path = "desktop/ext/cairn-maintenance", default-features = false }
 cairn-setup = { path = "crates/cairn-setup" }

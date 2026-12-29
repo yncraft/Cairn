@@ -5,32 +5,23 @@
 include!("../../crates/cairn-shared/build_winres.rs");
 include!("../../crates/cairn-shared/identity.rs");
 
+#[cfg(windows)]
+use std::path::{Path, PathBuf};
+
 fn main() {
-    let root = workspace_root();
-    let icon = icon_path(&root);
-    configure_program(&icon, &root.join("crates/cairn-shared/build_winres.rs"));
-    println!(
-        "cargo::rerun-if-changed={}",
-        root.join("crates/cairn-shared/identity.rs").display()
-    );
+    configure_program();
+    println!("cargo::rerun-if-changed=../cairn-shared/identity.rs");
     println!("cargo::rerun-if-env-changed=RC");
     println!("cargo::rerun-if-env-changed=WindowsSdkVerBinPath");
     println!("cargo::rerun-if-env-changed=WindowsSdkDir");
 
     #[cfg(windows)]
-    if should_embed_winres()
-        && std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() == "windows"
-    {
+    if should_embed_winres() {
         let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR must be set by Cargo");
         let rc_path = Path::new(&out_dir).join("CairnService.rc");
         let res_path = Path::new(&out_dir).join("CairnService.res");
 
-        let res = build_resource(
-            &icon,
-            "Cairn Service",
-            Some(SERVICE_EXE_NAME),
-            Some("Cairn Contributors"),
-        );
+        let res = build_resource("Cairn Service", Some(SERVICE_EXE_NAME));
         if let Err(e) = res.write_resource_file(&rc_path) {
             panic!("failed to write the CairnService resource file: {e}");
         }

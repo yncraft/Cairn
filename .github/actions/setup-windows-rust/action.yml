@@ -74,6 +74,7 @@ runs:
       env:
         LINEAGE: ${{ steps.host.outputs.lineage }}
         INSTALLER: ${{ steps.tools.outputs.process }}
+        HOST_INPUT: ${{ steps.host.outputs.digest }}
       run: '& "$env:GITHUB_ACTION_PATH/activate.ps1" -Installer $env:INSTALLER'
     - name: Restore Forge compiler identity
       id: compiler

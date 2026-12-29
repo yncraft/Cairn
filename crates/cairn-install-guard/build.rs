@@ -5,22 +5,12 @@
 include!("../../crates/cairn-shared/build_winres.rs");
 
 fn main() {
-    let root = workspace_root();
-    let icon = icon_path(&root);
-    configure_program(&icon, &root.join("crates/cairn-shared/build_winres.rs"));
+    configure_program();
 
     #[cfg(windows)]
-    if should_embed_winres()
-        && std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default() == "windows"
-    {
-        let res = build_resource(
-            &icon,
-            "Cairn Install Guard",
-            None,
-            Some("Cairn Contributors"),
-        );
-        if let Err(e) = res.compile() {
-            panic!("failed to compile the Cairn install guard Windows resources: {e}");
-        }
+    if should_embed_winres() {
+        build_resource("Cairn Install Guard", None)
+            .compile()
+            .expect("compile Cairn Install Guard resources");
     }
 }

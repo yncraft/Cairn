@@ -7,6 +7,9 @@ inputs:
     required: true
 
 outputs:
+  digest:
+    description: Native input fingerprint for NSH
+    value: ${{ steps.plan.outputs.host && fromJSON(steps.plan.outputs.host).digest || '' }}
   lineage:
     description: Forge graph needed after native host restoration
     value: ${{ steps.restore.outputs.cache-hit == 'true' && inputs.lineage == 'dev-ui' && 'dev-ui-tools' || inputs.lineage }}

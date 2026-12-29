@@ -19,6 +19,9 @@ pub(crate) struct DesktopTestArgs {
     /// Run Win32 smoke tests with the native window host off screen
     #[arg(long, default_value_t = false)]
     windows_smoke: bool,
+    /// Run a single file from tests/windows on its own desktop
+    #[arg(long, conflicts_with_all = ["headless", "integration", "windows_smoke", "all", "shard"])]
+    window_file: Option<std::ffi::OsString>,
     /// Run headless fixtures, headless integration tests, and Win32 smoke tests
     #[arg(long, default_value_t = false)]
     all: bool,
@@ -50,8 +53,7 @@ impl DesktopTestArgs {
         }
         #[cfg(windows)]
         {
-            if (self.windows_smoke || self.all)
-                && self.shard.is_some()
+            if self.window_file.is_some()
                 && let Some(status) = test_desktop::run_isolated()
                     .map_err(|err| format!("start Win32 test desktop: {err}"))?
             {
@@ -72,11 +74,11 @@ mod windows_runner {
     use super::synthetic_pipe::SyntheticPipe;
     use rayon::prelude::*;
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::thread;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(super) enum Suite {
+    enum Suite {
         Model,
         Fixture,
         Integration,
@@ -84,51 +86,27 @@ mod windows_runner {
     }
 
     #[derive(Debug)]
-    pub(super) struct TestFile {
-        pub(super) path: PathBuf,
-        pub(super) suite: Suite,
-        pub(super) cost: u64,
-    }
-
-    fn relative_runtime(name: &str, suite: Suite) -> u64 {
-        match (suite, name) {
-            (Suite::Windows, "navigation.test.tsx") => 59,
-            (Suite::Windows, "results.test.tsx") => 54,
-            (Suite::Windows, "input.test.tsx") => 41,
-            (Suite::Windows, "composition.test.tsx") => 3,
-            (Suite::Integration, "result-columns.test.tsx") => 24,
-            (Suite::Fixture, "result-name-hints.test.tsx") => 21,
-            (Suite::Integration, "result-navigation.test.tsx" | "management-menu.test.tsx") => 17,
-            (Suite::Integration, "shortcuts.test.tsx") => 16,
-            (Suite::Fixture, "management-dialogs.test.tsx") => 15,
-            (Suite::Integration, "tab-strip.test.tsx") => 13,
-            (Suite::Integration, "closed-tabs.test.tsx") => 9,
-            (Suite::Fixture, "index-settings.test.tsx") => 8,
-            (Suite::Fixture, "setup.test.tsx") => 7,
-            (Suite::Fixture, "about.test.tsx" | "interaction-states.test.tsx") => 4,
-            (Suite::Model, _) => 1,
-            _ => 15,
-        }
-    }
-
-    pub(super) fn plan(
-        mut files: Vec<TestFile>,
-        shard: Option<super::Shard>,
-    ) -> (Vec<TestFile>, Vec<TestFile>) {
-        use std::cmp::Reverse;
-        files.sort_by_key(|file| (file.suite != Suite::Model, Reverse(file.cost)));
-        if let Some(part) = shard {
-            files = part.select(files, |file| file.cost);
-        }
-        files
-            .into_iter()
-            .partition(|file| file.suite != Suite::Windows)
+    struct TestFile {
+        path: PathBuf,
+        suite: Suite,
     }
 
     pub(super) fn run(args: DesktopTestArgs, workspace: &Path) -> Result<(), String> {
         let desktop = workspace.join("desktop");
-        crate::nsh_hosts::prepare(workspace, "rust")?;
         let tests = desktop.join("tests");
+        let runner = NshRunner {
+            host: crate::nsh_hosts::Host::tests(workspace)?,
+            nsh: args.nsh.as_deref().unwrap_or(Path::new("nsh")),
+            desktop: &desktop,
+            filter: args.filter.as_deref(),
+        };
+        if let Some(name) = args.window_file {
+            let file = collect_test_files(&tests.join("windows"), Suite::Windows)?
+                .into_iter()
+                .find(|file| file.path.file_name() == Some(name.as_os_str()))
+                .ok_or_else(|| format!("unknown Win32 test file: {}", name.to_string_lossy()))?;
+            return runner.run_tests(&[file], 1);
+        }
         let mut files = Vec::new();
         let fixtures = args.all || (!args.integration && !args.windows_smoke);
         if fixtures {
@@ -147,16 +125,16 @@ mod windows_runner {
         if args.all || args.windows_smoke {
             files.extend(collect_test_files(&tests.join("windows"), Suite::Windows)?);
         }
-        let (headless, windows) = plan(files, args.shard);
+        if let Some(shard) = args.shard {
+            files = shard.select(files);
+        }
+        let (headless, windows): (Vec<_>, Vec<_>) = files
+            .into_iter()
+            .partition(|file| file.suite != Suite::Windows);
         if headless.is_empty() && windows.is_empty() {
             return Err("desktop shard has no files".into());
         }
-        NshRunner {
-            nsh: args.nsh.as_deref().unwrap_or(Path::new("nsh")),
-            desktop: &desktop,
-            filter: args.filter.as_deref(),
-        }
-        .run(&headless, &windows, args.shard.is_some())
+        runner.run(&headless, &windows)
     }
 
     fn collect_test_files(dir: &Path, suite: Suite) -> Result<Vec<TestFile>, String> {
@@ -169,11 +147,7 @@ mod windows_runner {
             }
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.ends_with(".test.ts") || name.ends_with(".test.tsx") {
-                files.push(TestFile {
-                    path,
-                    suite,
-                    cost: relative_runtime(&name, suite),
-                });
+                files.push(TestFile { path, suite });
             }
         }
         files.sort_by(|left, right| left.path.cmp(&right.path));
@@ -183,19 +157,30 @@ mod windows_runner {
         Ok(files)
     }
 
+    fn parallel<T: Sync>(
+        cores: usize,
+        jobs: &[T],
+        run: impl Fn(&T) -> Result<(), String> + Sync + Send,
+    ) -> Result<(), String> {
+        if jobs.is_empty() {
+            return Ok(());
+        }
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(cores.min(jobs.len()))
+            .build()
+            .map_err(|err| format!("start desktop test workers: {err}"))?
+            .install(|| jobs.iter().par_bridge().try_for_each(run))
+    }
+
     struct NshRunner<'a> {
+        host: crate::nsh_hosts::Host,
         nsh: &'a Path,
         desktop: &'a Path,
         filter: Option<&'a str>,
     }
 
     impl NshRunner<'_> {
-        fn run(
-            &self,
-            headless: &[TestFile],
-            windows: &[TestFile],
-            isolated: bool,
-        ) -> Result<(), String> {
+        fn run(&self, headless: &[TestFile], windows: &[TestFile]) -> Result<(), String> {
             let cores = thread::available_parallelism()
                 .map_err(|err| format!("determine desktop test parallelism: {err}"))?
                 .get();
@@ -205,50 +190,32 @@ mod windows_runner {
             if !restored && let Some(bootstrap) = batches.next() {
                 self.run_tests(bootstrap, cores)?;
             }
-            let pending: Vec<_> = batches.collect();
-            let launch = |file| self.run_tests(std::slice::from_ref(file), 1);
-            let lanes = if isolated {
-                usize::from(!windows.is_empty())
-            } else {
-                windows.len()
+            let batches: Vec<_> = batches.collect();
+            let run_headless = || parallel(cores, &batches, |files| self.run_tests(files, 1));
+            let run_windows = || {
+                let files = match windows.split_first() {
+                    Some((first, rest)) if !restored => {
+                        self.run_window(first)?;
+                        rest
+                    }
+                    _ => windows,
+                };
+                parallel(cores, files, |file| self.run_window(file))
             };
-            if pending.is_empty() && (isolated || windows.is_empty()) {
-                return windows.iter().try_for_each(launch);
-            }
-            let process_pool = rayon::ThreadPoolBuilder::new()
-                .num_threads(cores.min(lanes + pending.len()))
-                .build()
-                .map_err(|err| format!("start desktop test workers: {err}"))?;
-            let (native, fixtures) = process_pool.install(|| {
-                rayon::join(
-                    || {
-                        if isolated || windows.is_empty() {
-                            return windows.iter().try_for_each(launch);
-                        }
-                        let parts = windows.len();
-                        let mut shards = 1..=parts;
-                        if !restored && let Some(first) = shards.next_back() {
-                            self.run_windows_part(first, parts)?;
-                        }
-                        shards
-                            .into_par_iter()
-                            .try_for_each(|part| self.run_windows_part(part, parts))
-                    },
-                    || {
-                        pending
-                            .par_iter()
-                            .try_for_each(|batch| self.run_tests(batch, 1))
-                    },
-                )
-            });
-            native.and(fixtures)
+            thread::scope(|scope| {
+                let native = scope.spawn(run_windows);
+                let result = run_headless();
+                native
+                    .join()
+                    .expect("Win32 coordinator panicked")
+                    .and(result)
+            })
         }
 
-        fn run_windows_part(&self, part: usize, parts: usize) -> Result<(), String> {
-            let mut command = Command::new(std::env::current_exe().map_err(|err| err.to_string())?);
+        fn run_window(&self, file: &TestFile) -> Result<(), String> {
+            let mut command = self.host.window_test()?;
             command
-                .args(["test-desktop", "--windows-smoke", "--shard"])
-                .arg(format!("{part}/{parts}"))
+                .arg(file.path.file_name().expect("collected file has a name"))
                 .arg("--nsh")
                 .arg(self.nsh);
             if let Some(filter) = self.filter {
@@ -265,7 +232,7 @@ mod windows_runner {
                 Suite::Model | Suite::Fixture => None,
                 Suite::Integration | Suite::Windows => Some(SyntheticPipe::start()?),
             };
-            let mut command = Command::new(self.nsh);
+            let mut command = self.host.command(self.nsh)?;
             command
                 .current_dir(self.desktop)
                 .arg("test")
@@ -273,7 +240,6 @@ mod windows_runner {
                 .stdin(Stdio::null())
                 .stdout(Stdio::inherit())
                 .stderr(Stdio::inherit());
-            crate::nsh_hosts::configure_tests(&mut command)?;
             if matches!(test.suite, Suite::Windows) {
                 command.args(["--target", "windows", "--headless"]);
             } else if tests.len() > 1 {
@@ -324,70 +290,36 @@ mod synthetic_pipe;
 mod tests {
     use super::Shard;
     #[test]
-    fn shards_cover_each_file_once() {
-        for n in 1..=11 {
-            let partitions: Vec<Shard> = (1..=n)
-                .map(|i| format!("{i}/{n}").parse().unwrap())
-                .collect();
-            let files: Vec<_> = (0usize..31).collect();
-            let mut assigned: Vec<_> = partitions
-                .into_iter()
-                .flat_map(|s| s.select(files.clone(), |i| 31 - *i as u64))
-                .collect();
+    fn shards_preserve_every_suite_and_distribute_its_files_evenly() {
+        let files: Vec<_> = [2, 7, 4, 8]
+            .into_iter()
+            .enumerate()
+            .flat_map(|(suite, count)| (0..count).map(move |file| (suite, file)))
+            .collect();
+        for total in 1..=files.len() {
+            let mut assigned = Vec::new();
+            for index in 1..=total {
+                let shard: Shard = format!("{index}/{total}").parse().unwrap();
+                let part = shard.select(files.clone());
+                assert!(!part.is_empty());
+                assert!(part.is_sorted());
+                for suite in 0..4 {
+                    let count = |items: &[(usize, usize)]| {
+                        items.iter().filter(|(s, _)| *s == suite).count()
+                    };
+                    assert!(count(&part) <= count(&files).div_ceil(total));
+                }
+                assigned.extend(part);
+            }
             assigned.sort_unstable();
             assert_eq!(assigned, files);
         }
+    }
+
+    #[test]
+    fn rejects_invalid_partitions() {
         for invalid in ["0/2", "1/0", "3/2", "2", "2/3/4"] {
             assert!(invalid.parse::<Shard>().is_err());
         }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn headless_bootstraps_a_model_then_runs_the_longest_work_first() {
-        use super::windows_runner::{Suite, TestFile, plan};
-        use std::path::PathBuf;
-        let files = [
-            ("tests/model/tiny.test.tsx", Suite::Model, 1),
-            ("tests/model/big.test.tsx", Suite::Model, 1),
-            ("tests/integration/short.test.tsx", Suite::Integration, 4),
-            ("tests/integration/long.test.tsx", Suite::Integration, 9),
-            ("tests/about.test.tsx", Suite::Fixture, 15),
-        ];
-        let schedule = |part| {
-            plan(
-                files
-                    .iter()
-                    .map(|&(name, suite, cost)| TestFile {
-                        path: PathBuf::from(name),
-                        suite,
-                        cost,
-                    })
-                    .collect(),
-                part,
-            )
-            .0
-        };
-        let ordered = schedule(None);
-        let names: Vec<_> = ordered
-            .iter()
-            .map(|file| file.path.to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(
-            names,
-            vec![
-                "tests/model/tiny.test.tsx",
-                "tests/model/big.test.tsx",
-                "tests/about.test.tsx",
-                "tests/integration/long.test.tsx",
-                "tests/integration/short.test.tsx",
-            ]
-        );
-        let costs = ["1/2", "2/2"].map(|part| {
-            let assigned = schedule(Some(part.parse().unwrap()));
-            assert_eq!(assigned[0].suite, Suite::Model);
-            assigned.iter().map(|file| file.cost).sum::<u64>()
-        });
-        assert_eq!(costs, [16, 14]);
     }
 }

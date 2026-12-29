@@ -48,7 +48,7 @@ function Add-NativeInput([string]$path) {
     }
 }
 try {
-    . (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
+    . (Join-Path $PSScriptRoot 'native-sources.ps1')
     foreach ($item in $nativeFiles + $nativeTrees) {
         Add-NativeInput (Join-Path $root $item)
     }
@@ -68,4 +68,4 @@ try {
 }
 
 if (!$Lineage) { return $digest }
-@{ key = "nsh-host-$role-$digest"; paths = $paths -join "`n" } | ConvertTo-Json -Compress
+@{ key = "nsh-host-$role-$digest"; digest = $digest; paths = $paths -join "`n" } | ConvertTo-Json -Compress

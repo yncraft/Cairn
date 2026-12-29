@@ -8,8 +8,9 @@ use std::time::Instant;
 use std::{env, fs};
 
 fn compile(workspace: &Path, dir: &Path, store: Option<&Path>) -> Result<(), String> {
+    let host = crate::nsh_hosts::Host::bindings(workspace)?;
     nsh_bundle::compile(&workspace.join("desktop"), dir, &["App", "Setup"], || {
-        let mut command = crate::nsh_hosts::describe_command(workspace)?;
+        let mut command = host.command("nsh")?;
         if let Some(store) = store {
             command.env("FORGE_STORE", store).env("FORGE_OFFLINE", "1");
         }
@@ -41,7 +42,9 @@ pub(crate) fn with_bundles(
         move |cancelled| {
             let started = Instant::now();
             let result = match env::var("CAIRN_BUNDLE_ARTIFACT") {
-                Ok(name) if !name.is_empty() => artifacts::receive(dir, &name, cancelled),
+                Ok(name) if !name.is_empty() => {
+                    artifacts::receive(workspace, dir, &name, cancelled)
+                }
                 _ => compile(workspace, dir, Some(&dir.join("store"))),
             };
             drop(lock);

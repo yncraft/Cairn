@@ -20,8 +20,8 @@ default = []
 
 [dependencies]
 cairn-core.workspace = true
-cairn-ntfs.workspace = true
-cairn-content.workspace = true
+cairn-ntfs = { path = "../cairn-ntfs" }
+cairn-content = { path = "../cairn-content" }
 cairn-protocol = { workspace = true, features = ["framed"] }
 serde.workspace = true
 serde_json.workspace = true

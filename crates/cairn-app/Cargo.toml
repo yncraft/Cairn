@@ -11,7 +11,7 @@ path = "src/main.rs"
 test = false
 
 [dependencies]
-cairn-host = { workspace = true, features = ["app"] }
+cairn-host = { path = "../cairn-host", default-features = false, features = ["app"] }
 cairn-native = { workspace = true, features = ["application"] }
 cairn-desktop = { workspace = true, features = ["packaged"] }
 
