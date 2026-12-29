@@ -3,19 +3,28 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{artifacts, nsh_bundle, output};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 use std::{env, fs};
 
-pub(crate) fn compile(workspace: &Path, dir: &Path) -> Result<(), String> {
+fn compile(workspace: &Path, dir: &Path, store: Option<&Path>) -> Result<(), String> {
     nsh_bundle::compile(&workspace.join("desktop"), dir, &["App", "Setup"], || {
-        crate::nsh_hosts::describe_command(workspace)
+        let mut command = crate::nsh_hosts::describe_command(workspace)?;
+        if let Some(store) = store {
+            command.env("FORGE_STORE", store).env("FORGE_OFFLINE", "1");
+        }
+        Ok(command)
     })
 }
 
-pub(crate) fn publish(workspace: &Path) -> Result<(), String> {
+pub(crate) fn build(workspace: &Path) -> Result<PathBuf, String> {
     let dir = xtask::target_dir(workspace).join("bundles");
-    compile(workspace, &dir)?;
+    compile(workspace, &dir, None)?;
+    Ok(dir)
+}
+
+pub(crate) fn publish(workspace: &Path) -> Result<(), String> {
+    let dir = build(workspace)?;
     super::report_store(workspace)?;
     output("directory", &dir.display().to_string())
 }
@@ -33,7 +42,7 @@ pub(crate) fn with_bundles(
             let started = Instant::now();
             let result = match env::var("CAIRN_BUNDLE_ARTIFACT") {
                 Ok(name) if !name.is_empty() => artifacts::receive(dir, &name, cancelled),
-                _ => compile(workspace, dir),
+                _ => compile(workspace, dir, Some(&dir.join("store"))),
             };
             drop(lock);
             eprintln!(

@@ -6,17 +6,18 @@ $ErrorActionPreference = 'Stop'
 $workloads = @{
     'engine-tests' = @{ stage = 'engine'; name = 'Engine & Tooling'; lineage = 'dev-engine' }
     'desktop-tests' = @{ stage = 'desktop'; name = 'Desktop & Setup'; lineage = 'dev-desktop' }
-    'quality-workspace' = @{ stage = 'rust-quality'; lineage = 'quality-workspace' }
+    'quality-workspace' = @{ stage = 'rust-quality'; lineage = 'quality-workspace'; bundles = $true }
     'nsh-ui' = @{ stage = 'ui'; name = 'Desktop UI'; lineage = 'dev-ui' }
     'nsh-bytecode' = @{ stage = 'bindings'; name = 'Desktop Bindings'; lineage = 'dev-bytecode' }
     'release-engine' = @{ lineage = 'release-engine' }
-    'release-desktop' = @{ lineage = 'release-desktop' }
+    'release-desktop' = @{ lineage = 'release-desktop'; bundles = $true }
 }
 
 if ($Warmup) {
     $task = $workloads[$Warmup]
     if (!$task) { throw "Unknown workload $Warmup" }
     "lineage=$($task.lineage)"
+    "bundles=$(([bool]$task.bundles).ToString().ToLowerInvariant())"
     "install_nsh=$(($Warmup -notin 'engine-tests','release-engine').ToString().ToLowerInvariant())"
     return
 }

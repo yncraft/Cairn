@@ -11,7 +11,7 @@ fn only_the_workload_uses_remote_store_capacity() {
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env("DOTNET_PROCESSOR_COUNT", "4")
         .env("FORGE_STORE", "tools")
-        .env("CAIRN_TASK_STORE", "native")
+        .env("CAIRN_RESTORED_UI_STORE", "native")
         .env("FORGE_STORE_S3_BUCKET", "test-bucket")
         .env("FORGE_STORE_S3_READ_ONLY", "true")
         .env_remove("FORGE_JOBS")
@@ -29,7 +29,7 @@ fn only_the_workload_uses_remote_store_capacity() {
             $env:CARGO_BUILD_JOBS = '2'
             $limited = & ./forge-process.ps1 -Task CairnXtask
             if ($limited.Environment.FORGE_JOBS) { throw 'Replaced caller job limit' }
-            Remove-Item Env:CARGO_BUILD_JOBS, Env:FORGE_STORE_S3_BUCKET, Env:CAIRN_TASK_STORE
+            Remove-Item Env:CARGO_BUILD_JOBS, Env:FORGE_STORE_S3_BUCKET, Env:CAIRN_RESTORED_UI_STORE
             $local = & ./forge-process.ps1 -Task CairnXtask
             if ($local.Environment.FORGE_STORE -ne 'tools') { throw 'Changed the shared local store' }
             if ($local.Environment.FORGE_JOBS) { throw 'Changed local scheduling' }
@@ -92,6 +92,11 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             if ((& ./changes.ps1 -Warmup 'nsh-ui') -cnotcontains 'lineage=dev-ui') { throw 'UI warmup lineage mismatch' }
             $bytecode = & ./changes.ps1 -Warmup 'nsh-bytecode'
             if ($bytecode -cnotcontains 'lineage=dev-bytecode' -or $bytecode -cnotcontains 'install_nsh=true') { throw 'Bytecode warmup requires NSH and the bindings snapshot' }
+            if ($bytecode -ccontains 'bundles=true') { throw 'The producer must restore its own host only once' }
+            foreach ($consumer in 'release-desktop', 'quality-workspace') {
+                $plan = & ./changes.ps1 -Warmup $consumer
+                if ($plan -cnotcontains 'bundles=true' -or $plan -cnotcontains 'install_nsh=true') { throw "$consumer cannot prepare its bytecode input" }
+            }
             $env:GITHUB_REF = 'refs/heads/main'
             $env:GITHUB_EVENT_NAME = 'workflow_dispatch'
             $env:CAIRN_REFERENCE_RUN = 'true'

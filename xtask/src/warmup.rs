@@ -76,7 +76,7 @@ impl Workload {
         match self {
             Self::NshUi => ci::verify(workspace, ci::Stage::Ui { shard: None })?,
             Self::NshBytecode => {
-                ci::bundles::compile(workspace, &workspace.join("desktop/.nsh/out"))?;
+                ci::bundles::build(workspace)?;
                 nsh_hosts::check(workspace)?;
             }
             Self::DesktopTests => crate::verify::compile_suite(workspace, Suite::Desktop)?,

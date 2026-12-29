@@ -199,14 +199,13 @@ mod windows_runner {
             let cores = thread::available_parallelism()
                 .map_err(|err| format!("determine desktop test parallelism: {err}"))?
                 .get();
-            let pending = if headless.is_empty() {
-                headless
-            } else {
-                let models = headless.partition_point(|file| file.suite == Suite::Model);
-                let (bootstrap, rest) = headless.split_at(models.max(1));
+            let restored = std::env::var_os("CAIRN_RESTORED_UI_STORE").is_some();
+            let mut batches =
+                headless.chunk_by(|a, b| a.suite == Suite::Model && b.suite == Suite::Model);
+            if !restored && let Some(bootstrap) = batches.next() {
                 self.run_tests(bootstrap, cores)?;
-                rest
-            };
+            }
+            let pending: Vec<_> = batches.collect();
             let launch = |file| self.run_tests(std::slice::from_ref(file), 1);
             let lanes = if isolated {
                 usize::from(!windows.is_empty())
@@ -227,12 +226,19 @@ mod windows_runner {
                             return windows.iter().try_for_each(launch);
                         }
                         let parts = windows.len();
-                        self.run_windows_part(parts, parts)?;
-                        (1..parts)
+                        let mut shards = 1..=parts;
+                        if !restored && let Some(first) = shards.next_back() {
+                            self.run_windows_part(first, parts)?;
+                        }
+                        shards
                             .into_par_iter()
                             .try_for_each(|part| self.run_windows_part(part, parts))
                     },
-                    || pending.par_iter().try_for_each(launch),
+                    || {
+                        pending
+                            .par_iter()
+                            .try_for_each(|batch| self.run_tests(batch, 1))
+                    },
                 )
             });
             native.and(fixtures)
