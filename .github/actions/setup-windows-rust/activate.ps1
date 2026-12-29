@@ -19,7 +19,7 @@ New-Item -ItemType Directory -Force -Path $bin, "$cargo/registry/cache", "$cargo
     "RUSTUP_HOME=$($tools.RustupHome)"
     "FORGE_HOME=$($tools.ForgeHome)"
     "FORGE_STORE=$store"
-    if ($env:LINEAGE -eq 'dev-ui-tools') { "CAIRN_TASK_STORE=$(Join-Path $env:RUNNER_TEMP 'nsh-store')" }
+    if ($env:LINEAGE -eq 'dev-ui-tools') { "CAIRN_RESTORED_UI_STORE=$(Join-Path $env:RUNNER_TEMP 'nsh-store')" }
     "CARGO_HOME=$cargo"
     if ($tools.Archiver) { "AR_x86_64_pc_windows_msvc=$($tools.Archiver)" }
     if ($tools.Flags) { "ARFLAGS_x86_64_pc_windows_msvc=$($tools.Flags)" }
