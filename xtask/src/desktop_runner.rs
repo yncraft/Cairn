@@ -65,6 +65,7 @@ impl DesktopTestArgs {
         #[cfg(windows)]
         {
             if (self.windows_smoke || self.all)
+                && self.shard.is_some()
                 && let Some(status) = test_desktop::run_isolated()
                     .map_err(|err| format!("start Win32 test desktop: {err}"))?
             {
@@ -166,12 +167,18 @@ mod windows_runner {
         if headless.is_empty() && windows.is_empty() {
             return Err("desktop shard has no files".into());
         }
+        let hosts = if windows.is_empty() {
+            Hosts::Headless
+        } else {
+            Hosts::All
+        };
+        let windows = if !windows.is_empty() && args.shard.is_none() {
+            WindowsPlan::Parallel(windows.len())
+        } else {
+            WindowsPlan::Assigned(windows)
+        };
         NshRunner {
-            hosts: match (headless.is_empty(), windows.is_empty()) {
-                (false, false) => Hosts::All,
-                (true, _) => Hosts::Windows,
-                (_, true) => Hosts::Headless,
-            },
+            hosts,
             nsh: args.nsh.as_deref().unwrap_or(Path::new("nsh")),
             desktop: &desktop,
             filter: args.filter.as_deref(),
@@ -203,6 +210,41 @@ mod windows_runner {
         Ok(files)
     }
 
+    fn run_parallel(
+        count: usize,
+        run: impl Fn(usize) -> Result<(), String> + Sync,
+    ) -> Result<(), String> {
+        let workers = thread::available_parallelism()
+            .map_err(|err| format!("determine desktop test parallelism: {err}"))?
+            .get()
+            .min(count);
+        let next = AtomicUsize::new(0);
+        let worker = || {
+            loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                if index >= count {
+                    break;
+                }
+                run(index)?;
+            }
+            Ok::<_, String>(())
+        };
+        thread::scope(|scope| {
+            let handles: Vec<_> = (0..workers).map(|_| scope.spawn(worker)).collect();
+            for handle in handles {
+                handle
+                    .join()
+                    .map_err(|_| "desktop test worker panicked")??;
+            }
+            Ok(())
+        })
+    }
+
+    enum WindowsPlan {
+        Parallel(usize),
+        Assigned(Vec<TestFile>),
+    }
+
     struct NshRunner<'a> {
         hosts: Hosts,
         nsh: &'a Path,
@@ -211,39 +253,41 @@ mod windows_runner {
     }
 
     impl NshRunner<'_> {
-        fn run(&self, headless: &[TestFile], windows: &[TestFile]) -> Result<(), String> {
+        fn run(&self, headless: &[TestFile], windows: &WindowsPlan) -> Result<(), String> {
             let Some((bootstrap, pending)) = headless.split_first() else {
                 return self.run_windows(windows);
             };
             self.run_test(bootstrap)?;
-            let workers = thread::available_parallelism()
-                .map_err(|err| format!("determine desktop test parallelism: {err}"))?
-                .get()
-                .min(pending.len());
-            let next = AtomicUsize::new(0);
-            let run_headless = || -> Result<(), String> {
-                while let Some(test) = pending.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    self.run_test(test)?;
-                }
-                Ok(())
-            };
             thread::scope(|scope| {
-                let handles: Vec<_> = (0..workers).map(|_| scope.spawn(run_headless)).collect();
+                let model = scope
+                    .spawn(|| run_parallel(pending.len(), |index| self.run_test(&pending[index])));
                 self.run_windows(windows)?;
-                for handle in handles {
-                    handle
-                        .join()
-                        .map_err(|_| "desktop test worker panicked")??;
-                }
-                Ok(())
+                model.join().map_err(|_| "headless test worker panicked")?
             })
         }
 
-        fn run_windows(&self, windows: &[TestFile]) -> Result<(), String> {
-            for test in windows {
-                self.run_test(test)?;
-            }
-            Ok(())
+        fn run_windows(&self, windows: &WindowsPlan) -> Result<(), String> {
+            let parts = match windows {
+                WindowsPlan::Assigned(files) => {
+                    return files.iter().try_for_each(|file| self.run_test(file));
+                }
+                WindowsPlan::Parallel(parts) => *parts,
+            };
+            let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+            let run_part = |part: usize| {
+                let mut command = Command::new(&exe);
+                command
+                    .args(["test-desktop", "--windows-smoke", "--shard"])
+                    .arg(format!("{part}/{parts}"))
+                    .arg("--nsh")
+                    .arg(self.nsh);
+                if let Some(filter) = self.filter {
+                    command.arg("--filter").arg(filter);
+                }
+                crate::run(&mut command)
+            };
+            run_part(1)?;
+            run_parallel(parts - 1, |index| run_part(index + 2))
         }
 
         fn run_test(&self, test: &TestFile) -> Result<(), String> {

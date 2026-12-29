@@ -22,7 +22,6 @@ pub(crate) fn prepare(root: &Path, project: &str) -> Result<(), String> {
 #[derive(Clone, Copy, Debug, clap::ValueEnum)]
 pub(crate) enum Hosts {
     Headless,
-    Windows,
     All,
 }
 
@@ -39,7 +38,6 @@ impl Hosts {
     fn targets(self) -> &'static [&'static str] {
         match self {
             Self::Headless => &["describe", "test"],
-            Self::Windows => &["describe", "windows-host"],
             Self::All => &["describe", "test", "windows-host"],
         }
     }
@@ -227,18 +225,16 @@ mod tests {
             let args: Vec<_> = command.split_whitespace().map(Into::into).collect();
             super::companions(Hosts::All, &args)
         };
-        for (hosts, target) in [(Hosts::Headless, "test"), (Hosts::Windows, "windows-host")] {
-            let args = ["build", "-p", "nsh-app-x-describe"].map(Into::into);
-            assert_eq!(
-                super::companions(hosts, &args),
-                [format!("nsh-app-x-{target}")]
-            );
+        for (target, other) in [("describe", "test"), ("test", "describe")] {
             let args = [
                 "build".into(),
                 "-p".into(),
                 format!("nsh-app-x-{target}").into(),
             ];
-            assert_eq!(super::companions(hosts, &args), ["nsh-app-x-describe"]);
+            assert_eq!(
+                super::companions(Hosts::Headless, &args),
+                [format!("nsh-app-x-{other}")]
+            );
         }
         for target in ["test", "describe", "windows-host"] {
             let package = format!("nsh-app-x-abc-{target}");
