@@ -44,20 +44,11 @@ impl std::str::FromStr for Shard {
 
 #[cfg(feature = "desktop-tests")]
 impl Shard {
-    pub(crate) fn select<T>(self, ordered: Vec<T>, weight: impl Fn(&T) -> u64) -> Vec<T> {
-        let mut loads = vec![0u64; self.total.min(ordered.len())];
-        ordered
+    pub(crate) fn select<T>(self, files: Vec<T>) -> Vec<T> {
+        files
             .into_iter()
-            .filter(|file| {
-                let slot = loads
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, load)| **load)
-                    .unwrap()
-                    .0;
-                loads[slot] += weight(file);
-                slot + 1 == self.index
-            })
+            .skip(self.index - 1)
+            .step_by(self.total)
             .collect()
     }
 }

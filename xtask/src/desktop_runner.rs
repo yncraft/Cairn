@@ -78,7 +78,7 @@ mod windows_runner {
     use std::thread;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(super) enum Suite {
+    enum Suite {
         Model,
         Fixture,
         Integration,
@@ -86,47 +86,9 @@ mod windows_runner {
     }
 
     #[derive(Debug)]
-    pub(super) struct TestFile {
-        pub(super) path: PathBuf,
-        pub(super) suite: Suite,
-        pub(super) cost: u64,
-    }
-
-    fn relative_runtime(name: &str, suite: Suite) -> u64 {
-        match (suite, name) {
-            (Suite::Windows, "navigation.test.tsx") => 32,
-            (Suite::Windows, "tray.test.tsx") => 27,
-            (Suite::Windows, "results.test.tsx") => 32,
-            (Suite::Windows, "motion.test.tsx") => 22,
-            (Suite::Windows, "input.test.tsx") => 41,
-            (Suite::Windows, "composition.test.tsx") => 3,
-            (Suite::Integration, "result-columns.test.tsx") => 24,
-            (Suite::Fixture, "result-name-hints.test.tsx") => 21,
-            (Suite::Integration, "result-navigation.test.tsx" | "management-menu.test.tsx") => 17,
-            (Suite::Integration, "shortcuts.test.tsx") => 16,
-            (Suite::Fixture, "management-dialogs.test.tsx") => 15,
-            (Suite::Integration, "tab-strip.test.tsx") => 13,
-            (Suite::Integration, "closed-tabs.test.tsx") => 9,
-            (Suite::Fixture, "index-settings.test.tsx") => 8,
-            (Suite::Fixture, "setup.test.tsx") => 7,
-            (Suite::Fixture, "about.test.tsx" | "interaction-states.test.tsx") => 4,
-            (Suite::Model, _) => 1,
-            _ => 15,
-        }
-    }
-
-    pub(super) fn plan(
-        mut files: Vec<TestFile>,
-        shard: Option<super::Shard>,
-    ) -> (Vec<TestFile>, Vec<TestFile>) {
-        use std::cmp::Reverse;
-        files.sort_by_key(|file| (file.suite != Suite::Model, Reverse(file.cost)));
-        if let Some(part) = shard {
-            files = part.select(files, |file| file.cost);
-        }
-        files
-            .into_iter()
-            .partition(|file| file.suite != Suite::Windows)
+    struct TestFile {
+        path: PathBuf,
+        suite: Suite,
     }
 
     pub(super) fn run(args: DesktopTestArgs, workspace: &Path) -> Result<(), String> {
@@ -163,7 +125,12 @@ mod windows_runner {
         if args.all || args.windows_smoke {
             files.extend(collect_test_files(&tests.join("windows"), Suite::Windows)?);
         }
-        let (headless, windows) = plan(files, args.shard);
+        if let Some(shard) = args.shard {
+            files = shard.select(files);
+        }
+        let (headless, windows): (Vec<_>, Vec<_>) = files
+            .into_iter()
+            .partition(|file| file.suite != Suite::Windows);
         if headless.is_empty() && windows.is_empty() {
             return Err("desktop shard has no files".into());
         }
@@ -180,11 +147,7 @@ mod windows_runner {
             }
             let name = entry.file_name().to_string_lossy().into_owned();
             if name.ends_with(".test.ts") || name.ends_with(".test.tsx") {
-                files.push(TestFile {
-                    path,
-                    suite,
-                    cost: relative_runtime(&name, suite),
-                });
+                files.push(TestFile { path, suite });
             }
         }
         files.sort_by(|left, right| left.path.cmp(&right.path));
@@ -229,7 +192,7 @@ mod windows_runner {
             let batches: Vec<_> = batches.collect();
             let run_headless = || parallel(cores, &batches, |files| self.run_tests(files, 1));
             let run_windows = || {
-                let files = match windows.split_last() {
+                let files = match windows.split_first() {
                     Some((first, rest)) if !restored => {
                         self.run_window(first)?;
                         rest
@@ -328,70 +291,36 @@ mod synthetic_pipe;
 mod tests {
     use super::Shard;
     #[test]
-    fn shards_cover_each_file_once() {
-        for n in 1..=11 {
-            let partitions: Vec<Shard> = (1..=n)
-                .map(|i| format!("{i}/{n}").parse().unwrap())
-                .collect();
-            let files: Vec<_> = (0usize..31).collect();
-            let mut assigned: Vec<_> = partitions
-                .into_iter()
-                .flat_map(|s| s.select(files.clone(), |i| 31 - *i as u64))
-                .collect();
+    fn shards_preserve_every_suite_and_distribute_its_files_evenly() {
+        let files: Vec<_> = [2, 7, 4, 8]
+            .into_iter()
+            .enumerate()
+            .flat_map(|(suite, count)| (0..count).map(move |file| (suite, file)))
+            .collect();
+        for total in 1..=files.len() {
+            let mut assigned = Vec::new();
+            for index in 1..=total {
+                let shard: Shard = format!("{index}/{total}").parse().unwrap();
+                let part = shard.select(files.clone());
+                assert!(!part.is_empty());
+                assert!(part.is_sorted());
+                for suite in 0..4 {
+                    let count = |items: &[(usize, usize)]| {
+                        items.iter().filter(|(s, _)| *s == suite).count()
+                    };
+                    assert!(count(&part) <= count(&files).div_ceil(total));
+                }
+                assigned.extend(part);
+            }
             assigned.sort_unstable();
             assert_eq!(assigned, files);
         }
+    }
+
+    #[test]
+    fn rejects_invalid_partitions() {
         for invalid in ["0/2", "1/0", "3/2", "2", "2/3/4"] {
             assert!(invalid.parse::<Shard>().is_err());
         }
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn headless_bootstraps_a_model_then_runs_the_longest_work_first() {
-        use super::windows_runner::{Suite, TestFile, plan};
-        use std::path::PathBuf;
-        let files = [
-            ("tests/model/tiny.test.tsx", Suite::Model, 1),
-            ("tests/model/big.test.tsx", Suite::Model, 1),
-            ("tests/integration/short.test.tsx", Suite::Integration, 4),
-            ("tests/integration/long.test.tsx", Suite::Integration, 9),
-            ("tests/about.test.tsx", Suite::Fixture, 15),
-        ];
-        let schedule = |part| {
-            plan(
-                files
-                    .iter()
-                    .map(|&(name, suite, cost)| TestFile {
-                        path: PathBuf::from(name),
-                        suite,
-                        cost,
-                    })
-                    .collect(),
-                part,
-            )
-            .0
-        };
-        let ordered = schedule(None);
-        let names: Vec<_> = ordered
-            .iter()
-            .map(|file| file.path.to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(
-            names,
-            vec![
-                "tests/model/tiny.test.tsx",
-                "tests/model/big.test.tsx",
-                "tests/about.test.tsx",
-                "tests/integration/long.test.tsx",
-                "tests/integration/short.test.tsx",
-            ]
-        );
-        let costs = ["1/2", "2/2"].map(|part| {
-            let assigned = schedule(Some(part.parse().unwrap()));
-            assert_eq!(assigned[0].suite, Suite::Model);
-            assigned.iter().map(|file| file.cost).sum::<u64>()
-        });
-        assert_eq!(costs, [16, 14]);
     }
 }

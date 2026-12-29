@@ -67,9 +67,9 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $warm = Get-Plan @('desktop/src/results-table.tsx') @($env:GITHUB_REF)
             if ($warm.cache -cne 'warm') { throw 'Source changes must keep the warm budget' }
             $jobs = Get-Jobs $warm
-            $stages = 'ui,ui,ui'
+            $stages = 'ui,ui'
             if (($jobs.stage -join ',') -cne $stages) { throw 'Warm UI matrix mismatch' }
-            if (($jobs.shard -join ',') -cne '1/3,2/3,3/3') { throw 'Warm UI shards mismatch' }
+            if (($jobs.shard -join ',') -cne '1/2,2/2') { throw 'Warm UI shards mismatch' }
             if (@($jobs | Where-Object lineage -ne 'dev-ui').Count) { throw 'Warm UI lineage mismatch' }
             if (@($jobs | Where-Object publish -ne 'false').Count) { throw 'PR shards must not publish caches' }
             $cold = Get-Plan @('README.md', 'Cargo.lock')

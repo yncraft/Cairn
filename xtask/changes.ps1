@@ -91,7 +91,7 @@ if ($splitUi) {
 }
 $desktopJobs = @(
     if ($splitUi) {
-        $parts = 3
+        $parts = 2
         foreach ($part in 1..$parts) {
             $job = $workloads['nsh-ui'].Clone()
             $job.shard = "$part/$parts"

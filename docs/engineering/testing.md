@@ -30,11 +30,11 @@ $env:FORGE_HOME = ./scripts/install-forge.ps1
 ./scripts/xtask.ps1 ci-release --smoke
 ```
 
-[CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。PR 可复用宿主时，按耗时将 Win32 与 Headless 文件分配到同一组分片。main 和冷态作业在同一台机器上构建并运行三个宿主。
+[CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。PR 可复用宿主时，各套件按文件名排序后轮流分配到分片。main 和冷态作业在同一台机器上构建并运行三个宿主。
 
 UI 测试联合构建调试用描述程序和两个宿主。字节码与绑定检查共用独立的描述程序。CI 按原生输入分别恢复这两组程序及 NSH 构建记录。恢复 UI 宿主后，工具快照只保存启动工具，宿主重建使用独立的临时存储。
 
-Headless 和 Win32 分别按耗时降序调度，并发数各自受可用核心数限制。首次链接 Win32 宿主期间，Headless 可并行执行。每个 Win32 文件使用独立桌面，集成测试和 Win32 测试按文件隔离 IPC。
+Headless 和 Win32 各自按可用核心数并行执行。每个 Win32 测试文件使用独立桌面，集成测试和 Win32 测试按文件隔离 IPC。
 
 Clippy、Rustdoc 覆盖整个工作区，与 NSH 字节码和绑定检查并行。查询基准复用优化构建。桌面原生测试包含安装预览，正式安装器单独构建。[清单对拍](../../scripts/forge-validation.ps1) 由 Nextest 独立枚举同一批链接产物，按二进制标识与用例名逐项核对 Forge JUnit。
 
