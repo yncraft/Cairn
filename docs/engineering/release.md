@@ -28,7 +28,7 @@
 ### 密钥与 OTA 发布
 
 - `root.secret` 离线保管，永不入库、永不进 CI；`NSH_RELEASE_KEY`、`NSH_RELEASE_CERT`、`NSH_UPDATE_KEY` 仅存 CI secret。当前 release 证书到期日：2027-12-19。
-- OTA 发布走 `ota.yml`：build 须高于 shipped build 与已发布 package build，`requires` 中每个扩展版本须与目标 tag 的 `desktop/nsh.lock` 一致，`minRuntime` 不高于目标 tag 的 `nsh-core` 版本；`crates/` 与 `desktop/ext/` 相对目标 tag 有差异时拒绝。发布后须将 build 提交回默认分支的 `desktop/nsh.json`。
+- `ota.yml` 与完整发布按目标标签串行执行。OTA 的 build 须高于 shipped build 与已发布 package build，`requires` 中每个扩展版本须与目标 tag 的 `desktop/nsh.lock` 一致，`minRuntime` 不高于目标 tag 的 `nsh-core` 版本；`crates/` 与 `desktop/ext/` 相对目标 tag 有差异时拒绝。发布后须将 build 提交回默认分支的 `desktop/nsh.json`。
 
 ## 3. 发布门禁与自动化工作流
 
