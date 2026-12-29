@@ -29,10 +29,22 @@ $env:FORGE_LINKER = 'lld'
 Remove-Item Env:\FORGE_LAZY_LIBS -ErrorAction SilentlyContinue
 if (!$env:FORGE_STORE) { $env:FORGE_STORE = Join-Path $root 'target/forge/store' }
 if (!$env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $root 'target/forge/target' }
-if ($IsWindows -and !$env:CFLAGS_x86_64_pc_windows_msvc -and !$env:CC -and !$env:CC_x86_64_pc_windows_msvc) {
+function Test-NativeSetting([string]$name) {
+    foreach ($key in $name, "HOST_$name", "${name}_x86_64_pc_windows_msvc", "${name}_x86_64-pc-windows-msvc") {
+        if (Test-Path -LiteralPath "Env:$key") { return $true }
+    }
+    return $false
+}
+if ($IsWindows -and !(Test-NativeSetting CFLAGS) -and !(Test-NativeSetting CXXFLAGS) -and
+    !(Test-NativeSetting ARFLAGS) -and !(Test-Path Env:CC_SHELL_ESCAPED_FLAGS)) {
     $target = [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $root)
-    $env:CC_SHELL_ESCAPED_FLAGS = '1'
-    $env:CFLAGS_x86_64_pc_windows_msvc = "/experimental:deterministic `"/pathmap:$target=target`" `"/pathmap:$root=cairn`""
+    $flags = "/experimental:deterministic `"/pathmap:$target=target`" `"/pathmap:$root=cairn`""
+    foreach ($compiler in 'CC', 'CXX') {
+        if (Test-NativeSetting $compiler) { continue }
+        $env:CC_SHELL_ESCAPED_FLAGS = '1'
+        $name = if ($compiler -eq 'CC') { 'CFLAGS' } else { 'CXXFLAGS' }
+        Set-Item -LiteralPath "Env:${name}_x86_64_pc_windows_msvc" -Value $flags
+    }
 }
 $forge = Join-Path $env:FORGE_HOME 'bin/forge.exe'
 $warming = $args[0] -eq 'cache' -and $args[1] -eq 'warm'
