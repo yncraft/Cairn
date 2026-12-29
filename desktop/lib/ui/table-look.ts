@@ -11,8 +11,6 @@ const sortChosen = `text-muted-foreground opacity-[${feedback.passive.valueOpaci
 
 const band = "bg-muted/70 text-muted-foreground";
 
-export const tableRowClass = `${strokeWidthClass("bottom", stroke.hairline)} border-line`;
-
 export const tableFrame = () => {
   const look = lookClasses(cardSurface({ elevation: false, terminalBox: false }));
   return {
@@ -64,5 +62,3 @@ export const dataTableClasses: DataTableClasses = {
   rowHeader: "text-muted-foreground",
   fixedEdge: "bg-line",
 };
-
-export const tableFooterClass = band;

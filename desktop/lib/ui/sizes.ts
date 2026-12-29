@@ -1,7 +1,5 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
-import { computed, fontScale, windowSize } from "nsh";
-
 import { font, metrics, terminal, TERMINAL_COLUMN, TERMINAL_ROW } from "./theme";
 
 export const density = {
@@ -83,21 +81,3 @@ export const controlSize = {
     return terminal ? terminalSizes.clear : metrics.icon.md;
   },
 };
-
-export const BAR_TEXT_CAP = 1.35;
-
-export const CAPSULE_TEXT_CAP = 1.2;
-
-export function textScaleCap(cap = BAR_TEXT_CAP): number {
-  return Math.min(fontScale(), cap);
-}
-
-export function capsuleHeight(rest: number, cap = BAR_TEXT_CAP): number {
-  return Math.max(rest, Math.round(rest * textScaleCap(cap)));
-}
-
-const NARROW = 600;
-
-const narrow = computed(() => !terminal && windowSize().width < NARROW);
-
-export const narrowWindow = () => narrow();

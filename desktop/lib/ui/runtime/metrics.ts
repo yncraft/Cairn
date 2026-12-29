@@ -5,7 +5,7 @@ import { pixelRatio, type TextStyle, type ViewStyle } from "nsh";
 import { CAPSULE_RADIUS } from "../corners";
 import { SHARED_TYPE_SCALE, type SlotCorner, type TypeRole } from "../schema";
 import { controlHeights, controlSpacing } from "../terminal-metrics";
-import { colors, readToken } from "./colors";
+import { readToken } from "./colors";
 import { activeSpec, readTiered, terminal, TERMINAL_COLUMN, TERMINAL_ROW, tier } from "./state";
 
 export const shape = {
@@ -125,14 +125,4 @@ export const metrics = {
   },
   stroke,
   font,
-};
-
-export const header = {
-  get headerStyle() {
-    return {
-      backgroundColor: colors.background,
-      color: colors.foreground,
-      tintColor: colors.primary,
-    };
-  },
 };

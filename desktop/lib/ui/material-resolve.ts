@@ -1,7 +1,7 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
 import { findPreset, recipeOf } from "./materials";
-import { css, parseColor, resolveColour, type Rgb } from "./relative-color";
+import { css, resolveColour, type Rgb } from "./relative-color";
 import type {
   AppTheme,
   ColorExpr,
@@ -348,14 +348,4 @@ function resolveMaterialPreset0(
 
 export function rgbCss(color: Rgb): string {
   return css(color);
-}
-
-export function resolvePresetColor(theme: AppTheme, mode: Mode, value: string): Rgb | undefined {
-  const vars = varsFor(theme, mode);
-  if (value in vars) return resolveCssValue(vars[value]!, vars);
-  try {
-    return resolveCssValue(value, vars);
-  } catch {
-    return parseColor(value);
-  }
 }

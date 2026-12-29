@@ -1,44 +1,5 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
-import type { ThemeSwitchKind } from "./schema";
-
-const HASH = /* wgsl */ `
-fn hash(p: vec2f) -> f32 {
-  let q = bitcast<vec2u>(vec2i(floor(p)));
-  var h = (q.x * 1597334677u) ^ (q.y * 3812015801u);
-  h = h * 1664525u + 1013904223u;
-  h = (h ^ (h >> 16u)) * 2246822519u;
-  h = h ^ (h >> 13u);
-  return f32(h >> 8u) / 16777216.0;
-}`;
-
-export const TRANSITION_SHADERS: Record<
-  Exclude<ThemeSwitchKind, "none" | "fade">,
-  { readonly source: string }
-> = {
-  dissolve: {
-    source: /* wgsl */ `${HASH}
-fn shade(uv: vec2f) -> vec4f {
-  let n = hash(uv * nsh.size * max(nsh.scale, 1.0));
-  let edge = mix(-0.06, 1.06, nsh.progress);
-  let t = 1.0 - smoothstep(edge - 0.06, edge + 0.06, n);
-  return mix(sample_from(uv), sample_to(uv), t);
-}`,
-  },
-  "radial-wipe": {
-    source: /* wgsl */ `
-fn shade(uv: vec2f) -> vec4f {
-  let aspect = nsh.size.x / max(nsh.size.y, 1.0);
-  let p = (uv - vec2f(0.5)) * vec2f(aspect, 1.0);
-  let d = length(p);
-  let max_d = length(vec2f(aspect * 0.5, 0.5));
-  let reach = mix(-0.12, max_d, nsh.progress);
-  let t = 1.0 - smoothstep(reach, reach + 0.12, d);
-  return mix(sample_from(uv), sample_to(uv), t);
-}`,
-  },
-};
-
 export type Vec4 = readonly [number, number, number, number];
 
 const clamp01 = (n: number): number => Math.min(1, Math.max(0, n));
@@ -179,20 +140,5 @@ export function parseCssColorToRgba(css: string, fallbackAlpha = 1): Vec4 {
     }
     default:
       return black;
-  }
-}
-
-export function resolveTransitionShader(kind: ThemeSwitchKind): string | null {
-  switch (kind) {
-    case "none":
-    case "fade":
-      return null;
-    case "dissolve":
-    case "radial-wipe":
-      return TRANSITION_SHADERS[kind].source;
-    default: {
-      const exhaustive: never = kind;
-      return exhaustive;
-    }
   }
 }

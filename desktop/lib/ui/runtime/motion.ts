@@ -9,12 +9,10 @@ import type {
 import { computed, createAnimatedValue, Easing, effect, reduceMotion } from "nsh";
 
 import { feedbackTiming } from "../timing";
-import { resolveTransitionShader } from "../effects";
 import {
   EASING_BEZIERS,
   type MotionSpringSpec,
   type SpringRole,
-  type ThemeSwitchKind,
   type TimingSpec,
 } from "../schema";
 import { activeSpec, cache } from "./state";
@@ -146,7 +144,6 @@ export const motion = {
     () => activeSpec().motion.presets.press?.timing ?? activeSpec().motion.instant,
   ),
   spin: motionRole(() => activeSpec().motion.presets.spin),
-  pulse: motionRole(() => activeSpec().motion.presets.pulse),
   sweep: motionRole(() => activeSpec().motion.presets.sweep),
   shake: motionRole(() => activeSpec().motion.presets.shake),
   easing(name: keyof typeof EASING_BEZIERS): EasingCurve {
@@ -166,9 +163,6 @@ export const motion = {
       return `spring(${spring.stiffness}, ${spring.damping})`;
     }
     return `spring(${spring.stiffness}, ${spring.damping}, ${spring.mass})`;
-  },
-  get revealSpring(): MotionSpringSpec | undefined {
-    return resolveSpringSetting(activeSpec().motion.presets.reveal?.spring);
   },
   get pressSpring(): MotionSpringSpec | undefined {
     return resolveSpringSetting(activeSpec().motion.presets.press?.spring);
@@ -202,26 +196,6 @@ export const motion = {
     options?: { readonly side?: EnterSide; readonly distance?: number },
   ): NshMotionSpec {
     return presetSpec(name, options, true);
-  },
-  get indicatorGlide(): { readonly timing: Timing; readonly spring: MotionSpringSpec | undefined } {
-    const g = activeSpec().motion.presets.indicatorGlide;
-    return {
-      timing: motion[g.timing],
-      spring: resolveSpringSetting(g.spring),
-    };
-  },
-  get themeSwitch(): {
-    readonly kind: ThemeSwitchKind;
-    readonly duration: number;
-    readonly shader: string | null;
-  } {
-    if (reduceMotion()) return { kind: "none", duration: 0, shader: null };
-    const sw = activeSpec().motion.presets.themeSwitch;
-    return {
-      kind: sw.kind,
-      duration: sw.duration,
-      shader: resolveTransitionShader(sw.kind),
-    };
   },
   presetTransition(name: MotionPresetName, properties: string, exit = false): ViewStyle {
     if (reduceMotion()) return { transitionProperty: "none" };
