@@ -181,7 +181,7 @@ jobs:
             test "${{ needs.engine.result }}" = success
           fi
       - &elapsed
-        name: Check elapsed time
+        name: Check elapsed time (${{ needs.changes.outputs.budget }} s)
         shell: bash
         if: ${{ !cancelled() && needs.changes.result == 'success' }}
         env:

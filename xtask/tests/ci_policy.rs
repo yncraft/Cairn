@@ -80,7 +80,7 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             $env:GITHUB_BASE_REF = 'main'
             foreach ($scope in 'refs/pull/1/merge', 'refs/heads/main') {
                 $cached = Get-Plan @('Cargo.lock') @($scope)
-                if (((Get-Jobs $cached).stage -join ',') -cne $stages) { throw 'Cached UI must use the warm shards' }
+                if ($cached.cache -ne 'warm' -or ((Get-Jobs $cached).stage -join ',') -cne $stages) { throw 'Cached UI must use the warm shards and budget' }
             }
             $foreign = Get-Plan @('Cargo.lock') @('refs/pull/2/merge')
             if ((Get-Jobs $foreign).stage -cne 'ui') { throw 'Foreign host cache changed the UI plan' }
@@ -139,7 +139,7 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
 }
 
 #[test]
-fn ci_timing_uses_run_commits_and_reads_all_job_pages() {
+fn ci_timing_reads_the_planned_budget_and_all_job_pages() {
     let dir = tempfile::tempdir().expect("temp dir");
     let write = |name: &str, body: &str| fs::write(dir.path().join(name), body).expect(name);
     write(
@@ -151,127 +151,45 @@ fn ci_timing_uses_run_commits_and_reads_all_job_pages() {
             {"name":"job-3","labels":["windows-latest"],"status":"completed","conclusion":"success","created_at":"2026-01-01T00:00:01Z","started_at":"2026-01-01T00:00:01Z","completed_at":"2026-01-01T00:00:05Z","steps":[]},
             {"name":"job-4","labels":["windows-latest"],"status":"completed","conclusion":"success","created_at":"2026-01-01T00:00:01Z","started_at":"2026-01-01T00:00:01Z","completed_at":"2026-01-01T00:00:06Z","steps":[]}]}]"#,
     );
-    let write_run = |id: u32, event: &str, sha: &str, pull: &str| {
-        let body = format!(
-            r#"[{{"id":{id},"run_number":{id},"run_attempt":1,"path":".github/workflows/ci.yml","status":"completed","conclusion":"success","event":"{event}","head_branch":"feature","head_sha":"{sha}","created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:10Z","run_started_at":"2026-01-01T00:00:00Z","pull_requests":{pull}}}]"#
-        );
-        write(&format!("run-{id}.json"), &body);
-    };
-    write_run(
-        201,
-        "pull_request",
-        "201abc",
-        r#"[{"number":1,"base":{"sha":"base201"},"head":{"sha":"live201"}}]"#,
-    );
-    write(
-        "compare-base201-201abc.json",
-        r#"{"count":1,"files":["README.md"]}"#,
-    );
-    write_run(
-        202,
-        "pull_request",
-        "202abc",
-        r#"[{"number":2,"base":{"sha":"base202"},"head":{"sha":"live202"}}]"#,
-    );
-    write(
-        "compare-base202-202abc.json",
-        r#"{"count":1,"files":["crates/cairn-native/src/lib.rs"]}"#,
-    );
-    write_run(203, "merge_group", "203abc", "[]");
-    write("gitcommit-203abc.json", r#"["203def"]"#);
-    write(
-        "compare-203def-203abc.json",
-        r#"{"count":2,"files":["README.md","xtask/src/nsh_hosts.rs"]}"#,
-    );
-    write_run(204, "push", "204abc", "[]");
-    write_run(
-        205,
-        "workflow_dispatch",
-        "205abc",
-        r#"[{"number":205,"base":{"sha":"base205"},"head":{"sha":"live205"}}]"#,
-    );
-    write_run(
-        206,
-        "pull_request",
-        "206abc",
-        r#"[{"number":206,"base":{"sha":"base206"},"head":{"sha":"live206"}}]"#,
-    );
-    let many = format!("[{}]", vec![r#""README.md""#; 300].join(","));
-    write(
-        "compare-base206-206abc.json",
-        &format!(r#"{{"count":300,"files":{many}}}"#),
-    );
-    write_run(
-        207,
-        "pull_request",
-        "207abc",
-        r#"[{"number":207,"base":{"sha":"base207"},"head":{"sha":"live207"}}]"#,
-    );
-    write(
-        "compare-base207-207abc.json",
-        &format!(r#"{{"count":150,"files":{many}}}"#),
-    );
-
     let wrapper = r#"
+$ErrorActionPreference = 'Stop'
 function gh {
     param([Parameter(ValueFromRemainingArguments=$true)][string[]]$GhArgs)
     $global:LASTEXITCODE = 0
-    if ($GhArgs[0] -ne 'api') { throw "unexpected gh invocation: $($GhArgs -join ' ')" }
-    $path = $GhArgs[1]
-    if ($path -match 'actions/runs/(?<id>\d+)/attempts/\d+/jobs\?per_page=100$') { Get-Content -Raw (Join-Path $env:FIXTURE_DIR 'jobs.json'); return }
-    if ($path -match 'actions/runs/(?<id>\d+)$') { Get-Content -Raw (Join-Path $env:FIXTURE_DIR "run-$($Matches.id).json"); return }
-    if ($path -match 'compare/(?<base>[^.]+)\.\.\.(?<head>[^.]+)$') { Get-Content -Raw (Join-Path $env:FIXTURE_DIR "compare-$($Matches.base)-$($Matches.head).json"); return }
-    if ($path -match 'git/commits/(?<sha>[0-9a-f]+)$') { Get-Content -Raw (Join-Path $env:FIXTURE_DIR "gitcommit-$($Matches.sha).json"); return }
-    throw "unexpected gh api path: $path"
+    switch ($GhArgs[1]) {
+        'repos/{owner}/{repo}/actions/runs/201' {
+            '[{"id":201,"run_number":201,"run_attempt":2,"path":".github/workflows/ci.yml","status":"completed","conclusion":"success","event":"push","head_branch":"main","head_sha":"201abc","created_at":"2025-12-31T00:00:00Z","updated_at":"2026-01-01T00:00:10Z","run_started_at":"2026-01-01T00:00:00Z"}]'
+        }
+        'repos/{owner}/{repo}/actions/runs/201/attempts/2/jobs?per_page=100' {
+            $pages = Get-Content -Raw (Join-Path $env:FIXTURE_DIR 'jobs.json') | ConvertFrom-Json
+            $pages[1].jobs[1].steps = @(@{name="Check elapsed time ($env:BUDGET s)"})
+            ConvertTo-Json -InputObject $pages -Depth 8 -Compress
+        }
+        default { throw "unexpected gh invocation: $($GhArgs -join ' ')" }
+    }
 }
-& ./ci-timing.ps1 -RunId $env:RUN_ID
+& ./ci-timing.ps1 -RunId 201
 exit $LASTEXITCODE
 "#;
-    let run_case = |id: u32| -> String {
+    for (limit, class) in [("180", "warm"), ("420", "cold")] {
         let output = Command::new("pwsh")
             .current_dir(env!("CARGO_MANIFEST_DIR"))
             .env("FIXTURE_DIR", dir.path())
-            .env("RUN_ID", id.to_string())
+            .env("BUDGET", limit)
             .args(["-NoProfile", "-Command", wrapper])
             .output()
             .expect("launch ci-timing fixture");
+        let text = String::from_utf8_lossy(&output.stdout);
         assert!(
             output.status.success(),
-            "run {id} failed: stdout={} stderr={}",
-            String::from_utf8_lossy(&output.stdout),
+            "{text} {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        String::from_utf8_lossy(&output.stdout).into_owned()
-    };
-
-    let warm = run_case(201);
-    assert!(warm.contains("CI #201 attempt 1 201abc warm"), "{warm}");
-    assert!(warm.contains("/120 s"), "{warm}");
-    assert!(warm.contains("4 jobs"), "{warm}");
-
-    for (id, sha) in [
-        (202, "202abc"),
-        (203, "203abc"),
-        (204, "204abc"),
-        (206, "206abc"),
-    ] {
-        let text = run_case(id);
         assert!(
-            text.contains(&format!("CI #{id} attempt 1 {sha} cold")),
+            text.contains(&format!("CI #201 attempt 2 201abc {class}")),
             "{text}"
         );
-        assert!(text.contains("/420 s"), "{text}");
+        assert!(text.contains(&format!("Wall 10/{limit} s")), "{text}");
         assert!(text.contains("4 jobs"), "{text}");
     }
-
-    let manual = run_case(205);
-    assert!(manual.contains("CI #205 attempt 1 205abc warm"), "{manual}");
-    assert!(manual.contains("/120 s"), "{manual}");
-
-    let renamed = run_case(207);
-    assert!(
-        renamed.contains("CI #207 attempt 1 207abc warm"),
-        "{renamed}"
-    );
-    assert!(renamed.contains("/120 s"), "{renamed}");
 }

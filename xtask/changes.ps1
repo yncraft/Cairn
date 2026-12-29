@@ -88,6 +88,7 @@ if ($splitUi) {
         if ($LASTEXITCODE) { throw 'Cannot read the NSH host cache scopes' }
     }
     $splitUi = $env:GITHUB_REF -cin $UiHostRefs -or "refs/heads/$env:GITHUB_BASE_REF" -cin $UiHostRefs
+    if ($splitUi) { $cold = $false }
 }
 $desktopJobs = @(
     if ($splitUi) {

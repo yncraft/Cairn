@@ -15,9 +15,9 @@
 
 ### CI 耗时验收
 
-CI 的四项必需检查各自验收所负责的作业，共用本次运行的起点与预算，计入排队。普通 PR 为 120 秒，main 为 180 秒；改动 Cargo 清单、锁文件、工具链或原生宿主身份的提交无法复用可信热缓存，按 420 秒冷缓存预算验收，仍可读取可恢复的快照；PR 不发布缓存或远端存储，main 刷新并发布可信快照。手动运行时，`cold` 隔离宿主和所有缓存且不发布缓存，执行完整 PR 测试清单；`read_only` 允许读取 R2，保留 main 的 GitHub 快照发布。
+CI 的必需检查共用同一起点与预算，计入排队。普通 PR 为 120 秒，main 为 180 秒。原生输入变更且需要重建宿主时按 420 秒验收。PR 命中当前宿主仍按热态验收。手动运行的 `cold` 隔离所有缓存，执行完整 PR 测试清单。`read_only` 限制 R2 写入，保留 main 的 GitHub 快照发布。
 
-运行完成后用 `./scripts/xtask.ps1 ci-timing RUN_ID` 复核含收尾的墙钟；PR 与 merge group 运行按变更文件判定缓存状态，push 按冷缓存验收，手动运行默认热缓存并在 `cold` 触发时追加 `cold`。按 Finish 定位拖尾作业。Queue 是获得 Runner 前的等待，Setup 已计入 Run，Windows 是对应作业的累计执行时间。
+用 `./scripts/xtask.ps1 ci-timing RUN_ID` 按当次门禁复核含收尾的墙钟。缺少预算记录的历史运行需指定 `warm` 或 `cold`。按 Finish 定位拖尾作业。Queue 是获得 Runner 前的等待，Setup 已计入 Run，Windows 是对应作业的累计执行时间。
 
 ### Forge 构建与验证
 

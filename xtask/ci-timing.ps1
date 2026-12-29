@@ -1,11 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 param(
     [Parameter(Mandatory, ParameterSetName='Report', Position=0)][long]$RunId,
-    [Parameter(Position=1)][ValidateSet('warm','cold')][string]$Cache = 'warm',
+    [Parameter(Position=1)][ValidateSet('warm','cold')][string]$Cache,
     [Parameter(Mandatory, ParameterSetName='Plan')][string]$Plan
 )
 $ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
 
 function Get-ApiData([string]$path) {
     $json = gh api "repos/{owner}/{repo}/actions/runs/$path" --paginate --slurp
@@ -18,51 +17,33 @@ function Get-RunInfo([long]$runId) {
     if ($data -is [array]) { $data[0] } else { $data }
 }
 
-function Get-CompareResult([string]$base, [string]$head) {
-    $json = gh api "repos/{owner}/{repo}/compare/${base}...${head}" --jq '{count: (.files | length), files: ([.files[] | .filename, (.previous_filename // empty)] | unique)}'
-    if ($LASTEXITCODE) { throw "Cannot read changed files for $base...$head" }
-    $json | ConvertFrom-Json
-}
-
-function Test-CacheInvalidatingRun($run) {
-    if ($run.event -eq 'push') { return $true }
-    $comparison = $null
-    if ($run.event -eq 'pull_request') {
-        $pull = $run.pull_requests
-        $pr = if ($pull) { @($pull)[0] } else { $null }
-        if (!$pr -or !$pr.base -or !$pr.base.sha) {
-            throw "Cannot determine base commit for pull request run $($run.id)"
-        }
-        $comparison = Get-CompareResult $pr.base.sha $run.head_sha
-    } elseif ($run.event -eq 'merge_group') {
-        $parentsJson = gh api "repos/{owner}/{repo}/git/commits/$($run.head_sha)" --jq '[.parents[].sha]'
-        if ($LASTEXITCODE) { throw "Cannot read merge-group commit $($run.head_sha)" }
-        $parents = @($parentsJson | ConvertFrom-Json)
-        if (!$parents.Count) { throw "Cannot determine parents for merge-group run $($run.id)" }
-        $comparison = Get-CompareResult $parents[0] $run.head_sha
-    }
-    if ($comparison) {
-        if ($comparison.count -ge 300) { return $true }
-        return @($comparison.files | Where-Object { $_ -and (Test-CacheInputPath $_) }).Count -gt 0
-    }
-    return $false
-}
-
 $run = if ($Plan) { Get-Content -Raw -LiteralPath $Plan | ConvertFrom-Json } else { Get-RunInfo $RunId }
 if ($run.path -ne '.github/workflows/ci.yml' -or (!$Plan -and $run.status -ne 'completed')) {
     throw 'Select a completed CI run.'
 }
 $start = if ($run.run_attempt -gt 1) { $run.run_started_at } else { $run.created_at }
-$cache = if ($Cache -eq 'cold' -or (!$Plan -and (Test-CacheInvalidatingRun $run))) { 'cold' } else { 'warm' }
-$limit = if ($cache -eq 'cold') { 420 } elseif ($run.head_branch -eq 'main' -and $run.event -ne 'pull_request') { 180 } else { 120 }
+$warmLimit = if ($run.head_branch -eq 'main' -and $run.event -ne 'pull_request') { 180 } else { 120 }
+$coldLimit = 420
 if ($Plan) {
     "started=$(([DateTimeOffset]$start).ToUnixTimeSeconds())"
-    "budget=$limit"
+    "budget=$(if ($Cache -eq 'cold') { $coldLimit } else { $warmLimit })"
     "attempt=$($run.run_attempt)"
     return
 }
 $pages = Get-ApiData "$RunId/attempts/$($run.run_attempt)/jobs?per_page=100"
 $jobs = @($pages | ForEach-Object { $_.jobs } | Where-Object { $_.conclusion -ne 'skipped' -and $_.started_at -and $_.completed_at })
+$budgets = @($jobs.steps | ForEach-Object {
+    if ($_.name -match '^Check elapsed time \((\d+) s\)$') { [int]$Matches[1] }
+} | Sort-Object -Unique)
+if ($budgets.Count -eq 1) {
+    $limit = $budgets[0]
+    if ($Cache -eq 'warm') { $limit = [Math]::Min($limit, $warmLimit) }
+} elseif (!$budgets.Count -and $Cache) {
+    $limit = if ($Cache -eq 'cold') { $coldLimit } else { $warmLimit }
+} else {
+    throw 'Expected one CI budget for this attempt. Specify warm or cold for runs without a recorded budget.'
+}
+$cache = if ($limit -eq $coldLimit) { 'cold' } else { 'warm' }
 $rows = foreach ($job in $jobs) {
     $setup = $job.steps | Where-Object { $_.name -eq 'Run ./.github/actions/setup-windows-rust' -and $_.conclusion -ne 'skipped' }
     [pscustomobject]@{

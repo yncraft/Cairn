@@ -3,7 +3,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ($args[0] -eq 'ci-timing') {
     if ($args.Count -notin 2, 3) { throw 'Usage: xtask.ps1 ci-timing RUN_ID [warm|cold]' }
-    & (Join-Path $root 'xtask/ci-timing.ps1') $args[1] ($args[2] ?? 'warm')
+    $parameters = @{ RunId = $args[1] }
+    if ($args.Count -eq 3) { $parameters.Cache = $args[2] }
+    & (Join-Path $root 'xtask/ci-timing.ps1') @parameters
     exit $LASTEXITCODE
 }
 if ($args[0] -eq 'classify-changes') {
