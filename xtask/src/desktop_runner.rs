@@ -254,40 +254,42 @@ mod windows_runner {
 
     impl NshRunner<'_> {
         fn run(&self, headless: &[TestFile], windows: &WindowsPlan) -> Result<(), String> {
-            let Some((bootstrap, pending)) = headless.split_first() else {
-                return self.run_windows(windows);
+            let pending = if let Some((bootstrap, rest)) = headless.split_first() {
+                self.run_test(bootstrap)?;
+                rest
+            } else {
+                headless
             };
-            self.run_test(bootstrap)?;
-            thread::scope(|scope| {
-                let model = scope
-                    .spawn(|| run_parallel(pending.len(), |index| self.run_test(&pending[index])));
-                self.run_windows(windows)?;
-                model.join().map_err(|_| "headless test worker panicked")?
+            let remaining = match *windows {
+                WindowsPlan::Parallel(parts) => {
+                    self.run_windows_part(1, parts)?;
+                    parts - 1
+                }
+                WindowsPlan::Assigned(ref files) => {
+                    files.iter().try_for_each(|file| self.run_test(file))?;
+                    0
+                }
+            };
+            run_parallel(remaining + pending.len(), |index| {
+                if index < remaining {
+                    self.run_windows_part(index + 2, remaining + 1)
+                } else {
+                    self.run_test(&pending[index - remaining])
+                }
             })
         }
 
-        fn run_windows(&self, windows: &WindowsPlan) -> Result<(), String> {
-            let parts = match windows {
-                WindowsPlan::Assigned(files) => {
-                    return files.iter().try_for_each(|file| self.run_test(file));
-                }
-                WindowsPlan::Parallel(parts) => *parts,
-            };
-            let exe = std::env::current_exe().map_err(|err| err.to_string())?;
-            let run_part = |part: usize| {
-                let mut command = Command::new(&exe);
-                command
-                    .args(["test-desktop", "--windows-smoke", "--shard"])
-                    .arg(format!("{part}/{parts}"))
-                    .arg("--nsh")
-                    .arg(self.nsh);
-                if let Some(filter) = self.filter {
-                    command.arg("--filter").arg(filter);
-                }
-                crate::run(&mut command)
-            };
-            run_part(1)?;
-            run_parallel(parts - 1, |index| run_part(index + 2))
+        fn run_windows_part(&self, part: usize, parts: usize) -> Result<(), String> {
+            let mut command = Command::new(std::env::current_exe().map_err(|err| err.to_string())?);
+            command
+                .args(["test-desktop", "--windows-smoke", "--shard"])
+                .arg(format!("{part}/{parts}"))
+                .arg("--nsh")
+                .arg(self.nsh);
+            if let Some(filter) = self.filter {
+                command.arg("--filter").arg(filter);
+            }
+            crate::run(&mut command)
         }
 
         fn run_test(&self, test: &TestFile) -> Result<(), String> {
