@@ -92,6 +92,11 @@ fn cache_budget_and_desktop_matrix_follow_the_change_set() {
             if ((& ./changes.ps1 -Warmup 'nsh-ui') -cnotcontains 'lineage=dev-ui') { throw 'UI warmup lineage mismatch' }
             $bytecode = & ./changes.ps1 -Warmup 'nsh-bytecode'
             if ($bytecode -cnotcontains 'lineage=dev-bytecode' -or $bytecode -cnotcontains 'install_nsh=true') { throw 'Bytecode warmup requires NSH and the bindings snapshot' }
+            if ($bytecode -ccontains 'bundles=true') { throw 'The producer must restore its own host only once' }
+            foreach ($consumer in 'release-desktop', 'quality-workspace') {
+                $plan = & ./changes.ps1 -Warmup $consumer
+                if ($plan -cnotcontains 'bundles=true' -or $plan -cnotcontains 'install_nsh=true') { throw "$consumer cannot prepare its bytecode input" }
+            }
             $env:GITHUB_REF = 'refs/heads/main'
             $env:GITHUB_EVENT_NAME = 'workflow_dispatch'
             $env:CAIRN_REFERENCE_RUN = 'true'

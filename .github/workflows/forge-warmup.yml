@@ -53,6 +53,11 @@ jobs:
         with:
           install-nsh: ${{ steps.cache.outputs.install_nsh }}
           cache-lineage: ${{ inputs.target == 'snapshot' && steps.cache.outputs.lineage || '' }}
+      - name: Restore the NSH bytecode compiler
+        if: inputs.target == 'snapshot' && steps.cache.outputs.bundles == 'true'
+        uses: ./.github/actions/restore-nsh-host # zizmor: ignore[self-repository]
+        with:
+          lineage: dev-bytecode
       - name: Populate the native store
         shell: pwsh
         env:
