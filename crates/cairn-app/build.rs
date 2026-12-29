@@ -10,7 +10,7 @@ fn main() {
     let icon = icon_path(&root);
     configure_program(&icon, &root.join("crates/cairn-shared/build_winres.rs"));
     println!(
-        "cargo:rerun-if-changed={}",
+        "cargo::rerun-if-changed={}",
         root.join("crates/cairn-shared/identity.rs").display()
     );
 

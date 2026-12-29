@@ -509,6 +509,52 @@ mod tests {
     }
 
     #[test]
+    fn cleanup_expires_payloads_after_a_day_and_only_setup_logs_after_a_week() -> std::io::Result<()>
+    {
+        use std::fs::{self, OpenOptions};
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::time::{Duration, SystemTime};
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_WRITE_ATTRIBUTES,
+        };
+
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let now = SystemTime::now();
+        let age = |path: &Path, days: u64| {
+            OpenOptions::new()
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .open(path)?
+                .set_modified(now - Duration::from_secs(days * 24 * 60 * 60))
+        };
+        for name in ["payload-old", "payload-active", "other"] {
+            fs::create_dir(root.join(name))?;
+            fs::write(root.join(name).join("setup.msi"), b"payload")?;
+        }
+        age(&root.join("payload-old"), 2)?;
+        age(&root.join("other"), 8)?;
+        super::sweep_stale_staging(root);
+        assert!(!root.join("payload-old").try_exists()?);
+        assert!(root.join("payload-active/setup.msi").is_file());
+        assert!(root.join("other/setup.msi").is_file());
+
+        for (name, days) in [
+            ("CairnSetup-old.log", 8),
+            ("CairnSetup-recent.log", 2),
+            ("other.log", 8),
+        ] {
+            fs::write(root.join(name), b"log")?;
+            age(&root.join(name), days)?;
+        }
+        super::sweep_old_logs(root);
+        assert!(!root.join("CairnSetup-old.log").try_exists()?);
+        assert!(root.join("CairnSetup-recent.log").is_file());
+        assert!(root.join("other.log").is_file());
+        Ok(())
+    }
+
+    #[test]
     fn every_profile_contributes_its_roaming_and_local_data_once() {
         let mut dirs = Vec::new();
         let profile = Path::new(r"C:\Users\Alice");

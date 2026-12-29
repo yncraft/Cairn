@@ -1,42 +1,9 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
-import type { StyleProp, TextProps, TextStyle, ViewStyle } from "nsh";
-import {
-  cleanup,
-  createAnimatedValue,
-  effect,
-  reduceMotion,
-  ScreenTransition,
-  shadersAvailable,
-  signal,
-  split,
-  Text,
-  untracked,
-} from "nsh";
+import type { ViewStyle } from "nsh";
+import { cleanup, createAnimatedValue, reduceMotion } from "nsh";
 
-import {
-  animate as animateValue,
-  colors,
-  motion as themeMotion,
-  press,
-  terminal,
-  type MotionSpringSpec,
-  type Timing,
-} from "./theme";
-import { type Live, read } from "./utils";
-
-export const motionScale = {
-  grow: 0.5,
-  pop: 0.9,
-  swap: 0.86,
-  swell: 1.08,
-} as const;
-
-export const motionRise = {
-  mount: 6,
-  roll: 10,
-} as const;
-
+import { motion as themeMotion, terminal, type MotionSpringSpec, type Timing } from "./theme";
 export function cssMotion(
   m: Timing,
   spring?: MotionSpringSpec,
@@ -122,17 +89,6 @@ export function motionClass(
   return `${utility} duration-[${timing.duration}ms] ${ease} motion-reduce:transition-none`;
 }
 
-export function loopMotionStyle(name: "spin" | "pulse"): ViewStyle {
-  if (reduceMotion()) return {};
-  const timing = name === "spin" ? themeMotion.spin : themeMotion.pulse;
-  return {
-    animationName: name,
-    animationDuration: timing.duration,
-    animationTimingFunction: timing.cssTimingFunction ?? "linear",
-    animationIterationCount: "infinite",
-  };
-}
-
 export function pressTransition(also?: string): ViewStyle {
   const spring = themeMotion.pressSpring;
   return {
@@ -143,38 +99,6 @@ export function pressTransition(also?: string): ViewStyle {
 
 export function buttonStateTransition(): ViewStyle {
   return pressTransition("background-color, border-color, box-shadow, opacity");
-}
-
-interface PressSinkOptions {
-  readonly scale?: Live<number | undefined>;
-  readonly compact?: boolean;
-  readonly also?: string;
-}
-
-export function pressSink(o?: PressSinkOptions): {
-  readonly activeStyle: ViewStyle;
-  readonly transition: ViewStyle;
-} {
-  return {
-    get activeStyle(): ViewStyle {
-      if (reduceMotion() || press.scale >= 1) return {};
-      const sink =
-        o?.scale !== undefined
-          ? (read(o.scale) ?? press.scale)
-          : o?.compact
-            ? press.compactScale
-            : press.scale;
-      return { transform: [{ scale: sink }] };
-    },
-    get transition(): ViewStyle {
-      return pressTransition(o?.also);
-    },
-  };
-}
-
-export function compactSinkClass(state: "active" | "group-active" = "active"): string {
-  if (press.scale >= 1) return "";
-  return `${state}:scale-[${press.compactScale}]`;
 }
 
 export function createRejectShake() {
@@ -191,112 +115,4 @@ export function createRejectShake() {
       );
     },
   };
-}
-
-export function Roll(
-  props: Omit<TextProps, "children"> & {
-    value: number;
-    style?: StyleProp<TextStyle>;
-    children: string;
-  },
-) {
-  const [, rest] = split(props, ["value", "style", "children"]);
-  const offset = createAnimatedValue(0);
-  const opacity = createAnimatedValue(1);
-  const shown = signal(props.value);
-  let active = false;
-  let generation = 0;
-  effect(() => {
-    const next = props.value;
-    const at = shown();
-    if (next === at) return;
-    shown.set(next);
-    if (reduceMotion()) {
-      generation++;
-      active = false;
-      offset.set(0);
-      opacity.set(1);
-      return;
-    }
-    if (!active) {
-      const away = next > at ? motionRise.roll : -motionRise.roll;
-      offset.set(away);
-      opacity.set(0);
-    }
-    const mine = ++generation;
-    active = true;
-    const timing = themeMotion.fast;
-    void Promise.all([animateValue(offset, 0, timing), animateValue(opacity, 1, timing)]).then(
-      (results) => {
-        if (mine === generation && results.every((result) => result.finished)) active = false;
-      },
-    );
-  });
-  return (
-    <Text
-      {...rest}
-      style={[
-        { color: colors.foreground },
-        props.style ?? null,
-        { transform: [{ translateY: offset }], opacity },
-      ]}
-    >
-      {props.children}
-    </Text>
-  );
-}
-
-export function mountEnter(o?: {
-  readonly offsetY?: number;
-  readonly timing?: Timing;
-  readonly enabled?: () => boolean;
-}): () => ViewStyle | null {
-  const run = !terminal && !reduceMotion() && untracked(() => o?.enabled?.() ?? true);
-  if (!run) return () => null;
-  const opacity = createAnimatedValue(0);
-  const offsetY = createAnimatedValue(o?.offsetY ?? motionRise.mount);
-  const timing = o?.timing ?? themeMotion.base;
-  cleanup(() => {
-    void opacity.stop();
-    void offsetY.stop();
-  });
-  effect(() => {
-    untracked(() => {
-      void Promise.all([animateValue(opacity, 1, timing), animateValue(offsetY, 0, timing)]);
-    });
-  });
-  return () => ({ opacity, transform: [{ translateY: offsetY }] });
-}
-
-export interface ThemeTransitionProps {
-  readonly value: string | number | boolean;
-  readonly duration?: number;
-}
-
-export function ThemeTransition(props: ThemeTransitionProps) {
-  return (
-    <>
-      {() => {
-        const sw = themeMotion.themeSwitch;
-        if (sw.kind === "none" || terminal) return null;
-        if (sw.shader && shadersAvailable()) {
-          return (
-            <ScreenTransition
-              value={props.value}
-              source={sw.shader}
-              duration={props.duration ?? sw.duration}
-              fallback="fade"
-            />
-          );
-        }
-        return (
-          <ScreenTransition
-            value={props.value}
-            duration={props.duration ?? sw.duration}
-            fallback="fade"
-          />
-        );
-      }}
-    </>
-  );
 }

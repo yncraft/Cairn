@@ -6,6 +6,9 @@ param(
 )
 
 $start = [Diagnostics.ProcessStartInfo]::new(($Bootstrap ? $Bootstrap : $Task))
+if ($env:CAIRN_COLD_RUN -eq 'true') {
+    $start.Environment['CARGO_INCREMENTAL'] = '0'
+}
 [void]$start.Environment.Remove('FORGE_CODEGEN_THREADS')
 if ($PSCmdlet.ParameterSetName -eq 'Bootstrap') {
     [void]$start.Environment.Remove('CAIRN_ARTIFACT_TOKEN')

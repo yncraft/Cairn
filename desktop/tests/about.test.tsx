@@ -4,7 +4,7 @@ import { space } from "../lib/ui/spacing";
 
 const aboutWindow = { width: 1280, height: 800, platform: "windows" } as const;
 const offer = { version: [2, 1, 0].join("."), size: "26.0 MB" };
-const pkg = { version: offer.version, build: 2, size: 27262976 };
+const pkg = { version: manifest.version, build: manifest.build + 1, size: 27262976 };
 const appOffer = { version: offer.version, url: "https://example.invalid/CairnSetup.exe", canInstall: false, shell: false };
 
 const fixture = (language = "zh-CN") => open("./about.tsx", {
@@ -75,7 +75,7 @@ test("a double-click on download cannot start the installer", async () => {
   expect(count(logText(app), "installApp")).toBe(1);
 });
 
-test("a package is offered before a full app and restarts into the package", async () => {
+test("a same-version package restarts without checking for a full app", async () => {
   const app = await fixture();
   await checkPackages(app);
   await app.host.send("app", appOffer);
@@ -222,7 +222,7 @@ test("a download with an unknown total reports received bytes once, inline", asy
   const app = await fixture("en-US");
   await app.waitFor("id:update-check");
   await app.keyboard.press("enter");
-  await app.host.send("pkg", { version: offer.version, build: 2 });
+  await app.host.send("pkg", { version: manifest.version, build: manifest.build + 1 });
   await app.waitFor("id:update-detail");
   const version = app.texts();
   await app.hover("id:update-detail");
@@ -241,7 +241,7 @@ test("a download with an unknown total reports received bytes once, inline", asy
   expect(app.shows("id:update-progress")).toBe(false);
 });
 
-test("a long release preserves the installed version and exposes the full tag and size by keyboard", async () => {
+test("a different package version requires the full release and exposes its long tag by keyboard", async () => {
   const app = await fixture("en-US");
   await app.waitFor("id:about-version");
   const installed = app.accessibility("id:about-version")!.name;
@@ -249,14 +249,16 @@ test("a long release preserves the installed version and exposes the full tag an
   const width = app.layout("id:about-version")!.width;
   const version = [2026, 12, 12].join(".") + "-rc.18+windows.12";
   await app.press("id:update-check");
-  await app.host.send("pkg", { version, build: 2, size: 27262976 });
+  await app.host.send("pkg", { ...pkg, version });
+  await app.host.send("app", { ...appOffer, version });
   await app.waitFor("id:update-detail");
   expect(app.layout("id:update-status")!.width).toBe(width);
+  expect(logText(app)).toContain("checkPackage → checkApp");
   expect(app.texts()).toContain(version);
   await app.keyboard.press("tab");
   await app.keyboard.press("tab");
-  expect(app.accessibility("id:update-status")?.name).toBe(installed + " · Update available · " + version + " · 26.0 MB");
-  const hint = "text:" + version + " · 26.0 MB";
+  expect(app.accessibility("id:update-status")?.name).toBe(installed + " · Update available · " + version);
+  const hint = "text:" + version + " >> nth=1";
   await app.waitFor(hint);
   const panel = app.layout("id:about")!;
   const line = app.layout("id:version-line")!;
@@ -366,7 +368,7 @@ test("a package without an offered size shows percent when the callback reports 
   const app = await fixture("en-US");
   await app.waitFor("id:update-check");
   await app.press("id:update-check");
-  await app.host.send("pkg", { version: offer.version, build: 2 });
+  await app.host.send("pkg", { version: manifest.version, build: manifest.build + 1 });
   await app.waitFor("id:update-download");
   await settle(app);
   await app.press("id:update-download");

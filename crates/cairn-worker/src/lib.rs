@@ -7,6 +7,11 @@
 pub(crate) mod detector;
 
 #[cfg(windows)]
+mod file_id {
+    include!("../../cairn-shared/file_id.rs");
+}
+
+#[cfg(windows)]
 pub(crate) mod win32_wide {
     include!("../../cairn-shared/win32_wide.rs");
 }

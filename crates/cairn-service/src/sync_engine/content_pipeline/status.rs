@@ -214,7 +214,7 @@ impl ContentPipeline {
         if !self.backfill_marker_path().exists() {
             return false;
         }
-        if !self.folder_document_seed_due(force) {
+        if !self.folder_document_seed_due(force, std::time::Instant::now()) {
             return false;
         }
         let identities = identities();
@@ -755,7 +755,7 @@ fn seed_checksum(bytes: &[u8]) -> u64 {
     hash
 }
 
-fn decode_folder_document_seed(bytes: &[u8]) -> Option<Vec<(u32, Vec<u64>)>> {
+pub(super) fn decode_folder_document_seed(bytes: &[u8]) -> Option<Vec<(u32, Vec<u64>)>> {
     const HEADER_LEN: usize = 8 + 4 + 4;
     const CHECKSUM_LEN: usize = 8;
     if bytes.len() < HEADER_LEN + CHECKSUM_LEN {

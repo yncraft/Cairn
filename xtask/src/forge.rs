@@ -92,10 +92,7 @@ impl Store {
                 dry_run,
             } => {
                 #[cfg(feature = "cache")]
-                return crate::cache::forge_store::maintain(
-                    matches!(self, Self::Purge { .. }),
-                    dry_run,
-                );
+                return crate::cache::maintain(matches!(self, Self::Purge { .. }), dry_run);
                 #[cfg(not(feature = "cache"))]
                 {
                     let _ = dry_run;
@@ -231,24 +228,35 @@ pub(crate) fn clear_dev_env(command: &mut Command) {
     command.env_remove(crate::forge_env::DEV_CODEGEN_THREADS_ENV);
 }
 
+pub(crate) fn release_build(command: &mut Command) -> Result<(), String> {
+    clear_dev_env(command);
+    #[cfg(windows)]
+    crate::msvc_link::configure(command)?;
+    Ok(())
+}
+
+pub(crate) fn store_option() -> Option<&'static str> {
+    env::var_os("CAIRN_COLD_RUN")
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+        .then_some("--no-store")
+}
+
 pub(crate) fn command(workspace: &Path, action: &str) -> Result<Command, String> {
     let home =
         discover_forge_home(workspace, None).ok_or("install the pinned Forge toolchain first")?;
-    let mut cmd = base_command(
-        workspace,
-        &home,
-        env::var_os("FORGE_STORE").map(PathBuf::from),
-    )?;
+    let mut cmd = compiler(workspace, &home)?;
     cmd.arg(action);
     cmd.args(POLICY);
     Ok(cmd)
 }
 
-pub(crate) fn base_command(
-    workspace: &Path,
-    home: &Path,
-    store: Option<PathBuf>,
-) -> Result<Command, String> {
+pub(crate) fn compiler(workspace: &Path, home: &Path) -> Result<Command, String> {
+    let mut command = base_command(workspace, home, None)?;
+    command.args(store_option());
+    Ok(command)
+}
+
+fn base_command(workspace: &Path, home: &Path, store: Option<PathBuf>) -> Result<Command, String> {
     configured_command(
         workspace,
         home,
@@ -322,6 +330,7 @@ impl ForgeArgs {
             xtask::target_dir(workspace),
             env::var_os("FORGE_STORE").map(PathBuf::from),
         )?;
+        command.args(store_option());
         let status = command
             .status()
             .map_err(|err| format!("run {}: {err}", Path::new(command.get_program()).display()))?;
@@ -345,6 +354,7 @@ impl ForgeArgs {
         let packages = match self.action {
             Action::Diagnose => unreachable!(),
             Action::Build { packages } => {
+                release_build(&mut command)?;
                 command.arg("build");
                 if packages.is_empty() {
                     command.arg("--workspace");
@@ -356,6 +366,9 @@ impl ForgeArgs {
                 list,
                 include_ignored,
             } => {
+                if self.release {
+                    clear_dev_env(&mut command);
+                }
                 command.arg("test").args(TEST);
                 if list {
                     command.arg("--list");
@@ -368,7 +381,6 @@ impl ForgeArgs {
         };
         if optimized {
             command.arg("--release");
-            clear_dev_env(&mut command);
         }
         command.args(POLICY);
         for package in packages {
@@ -450,7 +462,7 @@ mod tests {
 
     #[test]
     #[cfg(windows)]
-    fn host_c_compiler_does_not_override_forge_assembly_or_linker_inputs() {
+    fn host_compilers_do_not_override_forge_assembly_or_linker_inputs() {
         let tmp = tempfile::tempdir().unwrap();
         let cmd = invocation(tmp.path(), &["build"]).unwrap();
         let setting = |name: &str| {
@@ -459,12 +471,14 @@ mod tests {
                 .and_then(|(_, value)| value.map(OsStr::to_owned))
                 .or_else(|| std::env::var_os(name))
         };
-        assert!(
-            setting("CC_x86_64_pc_windows_msvc").is_some()
-                || setting("CC_x86_64-pc-windows-msvc").is_some()
-                || setting("HOST_CC").is_some()
-                || setting("CC").is_some()
-        );
+        for language in ["CC", "CXX"] {
+            assert!(
+                setting(&format!("{language}_x86_64_pc_windows_msvc")).is_some()
+                    || setting(&format!("{language}_x86_64-pc-windows-msvc")).is_some()
+                    || setting(&format!("HOST_{language}")).is_some()
+                    || setting(language).is_some()
+            );
+        }
         for (key, _) in cmd.get_envs() {
             assert!(key != "LIB" && key != "CC" && !key.to_string_lossy().starts_with("CC_"));
         }

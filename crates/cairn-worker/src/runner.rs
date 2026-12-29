@@ -70,7 +70,11 @@ fn extract_and_index(
     task: &ContentIndexTask,
     max_bytes: usize,
 ) -> Result<IndexOneOutcome, cairn_content::ContentIndexError> {
-    let body = match crate::extractor::extract_file_text(Path::new(&task.path), max_bytes) {
+    let body = match crate::extractor::extract_file_text(
+        Path::new(&task.path),
+        max_bytes,
+        task.folder_identity,
+    ) {
         Ok(body) => body,
         Err(err) => return Ok(IndexOneOutcome::ExtractFailed(err)),
     };
@@ -350,6 +354,7 @@ mod tests {
         std::fs::write(&valid_doc, "Searchable text content here").expect("write doc");
 
         let valid_task = ContentIndexTask {
+            folder_identity: None,
             volume_id: 1,
             frn: 10,
             size: 27,
@@ -455,6 +460,7 @@ mod tests {
         std::fs::write(&doc_b, "将被删除的旧文档").expect("write beta");
 
         let seed_task = ContentIndexTask {
+            folder_identity: None,
             volume_id: 1,
             frn: 200,
             size: 24,
@@ -474,6 +480,7 @@ mod tests {
         .expect("seed run_worker");
 
         let new_task = ContentIndexTask {
+            folder_identity: None,
             volume_id: 1,
             frn: 100,
             size: 23,
@@ -568,6 +575,46 @@ mod tests {
         assert!(err.to_string().contains("injected write error"));
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_queued_folder_task_cannot_index_a_replacement_at_the_same_path() {
+        use cairn_protocol::message::FolderIdentity;
+        use std::io::Cursor;
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("document.txt");
+        std::fs::write(&path, "first").unwrap();
+        let (volume, file_id) = crate::file_id::file_id(&File::open(&path).unwrap()).unwrap();
+        let task = ContentIndexTask {
+            volume_id: 1000,
+            frn: 5,
+            folder_identity: Some(FolderIdentity::Known { volume, file_id }),
+            path: path.to_string_lossy().into_owned(),
+            size: 5,
+            modified_ts: 10,
+        };
+        let writer = ContentWriter::open_or_create(temp.path().join("index")).unwrap();
+        let apply = |job: &ContentIndexTask| {
+            apply_batches(
+                &writer,
+                Some(Cursor::new(serde_json::to_vec(job).unwrap())),
+                None::<Cursor<&[u8]>>,
+                false,
+                1024,
+            )
+            .unwrap()
+        };
+        let unidentified = ContentIndexTask {
+            folder_identity: Some(FolderIdentity::Unavailable(5)),
+            ..task.clone()
+        };
+        assert_eq!(apply(&unidentified), (0, 1));
+        assert_eq!(apply(&task), (1, 0));
+        std::fs::rename(&path, temp.path().join("original.txt")).unwrap();
+        std::fs::write(&path, "other").unwrap();
+        assert_eq!(apply(&task), (0, 1));
+    }
+
     #[test]
     fn extract_only_failures_preserve_existing_index_without_empty_commit() {
         use cairn_content::ContentSearcher;
@@ -579,6 +626,7 @@ mod tests {
         std::fs::write(&doc, "original searchable payload").expect("write doc");
 
         let seed = ContentIndexTask {
+            folder_identity: None,
             volume_id: 1,
             frn: 77,
             size: 27,
@@ -599,6 +647,7 @@ mod tests {
         .expect("seed index");
 
         let missing = ContentIndexTask {
+            folder_identity: None,
             volume_id: 1,
             frn: 77,
             size: 27,

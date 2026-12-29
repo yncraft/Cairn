@@ -25,9 +25,7 @@ import { LAYERS, type Layer, layerMaterialMode, macosMaterial } from "./layers";
 import { snapStroke, stroke } from "./metrics";
 import { activeSpec, activeTheme, cache, isDark, readMode, terminal, tier } from "./state";
 
-export { macosMaterial, materialMode } from "./layers";
-
-export const EDGE_WIDTH = 1;
+export { macosMaterial } from "./layers";
 
 export type MaterialHost = "view" | "popup";
 
@@ -444,68 +442,12 @@ export function surfaceShadow(role: SurfaceRole): ViewStyle["boxShadow"] {
   return out;
 }
 
-export function surfaceBorderBottom(role: SurfaceRole): string | null {
-  const color = resolveColor(mergeSurfaceSpec(activeSpec().surfaces[role]).borderBottom);
-  return color === null || color === "transparent" ? null : color;
-}
-
 export function surfaceHasEdgeLine(role: SurfaceRole): boolean {
   const m = cache();
   const cached = m.edgeFlags.get(role);
   if (cached !== undefined) return cached;
   const out = Object.keys(edgeSides(mergeSurfaceSpec(activeSpec().surfaces[role]))).length > 0;
   m.edgeFlags.set(role, out);
-  return out;
-}
-
-export function surfaceIsTranslucent(role: SurfaceRole, options?: SurfaceOptions): boolean {
-  const m = cache();
-  const key = surfaceKey(role, options);
-  const cached = m.translucentFlags.get(key);
-  if (cached !== undefined) return cached;
-  const layerSpec = mergeSurfaceSpec(activeSpec().surfaces[role]);
-  const material = layerSpec.material ?? null;
-  const out =
-    !terminal &&
-    material !== null &&
-    layerMaterialMode(
-      platform.os,
-      platform.version,
-      HOME_LAYER[role],
-      "view",
-      options?.nested ?? false,
-      material,
-      {},
-    ) !== "opaque";
-  m.translucentFlags.set(key, out);
-  return out;
-}
-
-export function layerIsTranslucent(
-  layer: SurfaceLayerName,
-  options?: { readonly nested?: boolean },
-): boolean {
-  const m = cache();
-  const key = layerKey(layer, options);
-  const cached = m.translucentFlags.get(key);
-  if (cached !== undefined) return cached;
-  const role = layerRole(layer);
-  if (role === null) throw new Error(`layer ${layer} has no surface role`);
-  const layerSpec = mergeSurfaceSpec(activeSpec().surfaces[role]);
-  const material = layerSpec.material ?? null;
-  const out =
-    !terminal &&
-    material !== null &&
-    layerMaterialMode(
-      platform.os,
-      platform.version,
-      layer,
-      layerHost(layer),
-      options?.nested ?? false,
-      material,
-      {},
-    ) !== "opaque";
-  m.translucentFlags.set(key, out);
   return out;
 }
 
@@ -549,10 +491,6 @@ export function resolveFill(f: ControlsSpec["fill"]): ResolvedFill {
   };
 }
 
-export function fillStyle(): ViewStyle {
-  return resolveFill(activeSpec().controls.fill).style;
-}
-
 function edgeShadow(
   borderColor: string | undefined,
   boxShadow: string | undefined,
@@ -575,22 +513,6 @@ export function optionalEdgeShadow(
 ): string | undefined {
   const resolved = edgeShadow(borderColor, boxShadow, width, true);
   return resolved === "none" ? undefined : resolved;
-}
-
-export function insetEdge(
-  borderColor: string | undefined,
-  boxShadow: string | undefined,
-  width = EDGE_WIDTH,
-): string {
-  return edgeShadow(borderColor, boxShadow, width, true);
-}
-
-export function outerEdge(
-  borderColor: string | undefined,
-  boxShadow: string | undefined,
-  width = EDGE_WIDTH,
-): string {
-  return edgeShadow(borderColor, boxShadow, width, false);
 }
 
 export interface ResolvedFace {

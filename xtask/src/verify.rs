@@ -17,7 +17,7 @@ use std::process::Command;
 #[cfg(feature = "gates")]
 use std::process::Stdio;
 #[cfg(feature = "gates")]
-use std::time::Instant;
+use std::time::{Duration, Instant};
 #[cfg(feature = "gates")]
 use xtask::output::OutputMode;
 #[cfg(feature = "gates")]
@@ -107,7 +107,7 @@ fn run_forge(
     mode: OutputMode,
     args: &[String],
 ) -> Result<(), String> {
-    let command = forge::base_command(workspace, home, None)?;
+    let command = forge::compiler(workspace, home)?;
     run_tool(command, mode, "forge", args)
 }
 
@@ -249,6 +249,15 @@ pub(crate) fn run(options: Options) -> bool {
 }
 
 #[cfg(feature = "gates")]
+fn timed_check(
+    check: impl FnOnce() -> Result<String, String>,
+) -> (Duration, Result<String, String>) {
+    let started = Instant::now();
+    let result = check();
+    (started.elapsed(), result)
+}
+
+#[cfg(feature = "gates")]
 fn verify(options: Options, bundles: Option<&Path>) -> bool {
     let Options {
         workspace,
@@ -283,72 +292,51 @@ fn verify(options: Options, bundles: Option<&Path>) -> bool {
         "--all".to_string(),
         "--check".to_string(),
     ];
-    let ((fmt_elapsed, fmt_result), (gates_elapsed, gates_result)) = std::thread::scope(|scope| {
-        let fmt_handle = scope.spawn(|| {
-            let started = Instant::now();
-            let res = run_cargo_captured(&workspace, mode, &fmt_args);
-            (started.elapsed(), res)
-        });
-        let gates_handle = scope.spawn(|| {
-            let started = Instant::now();
-            let res = gates_table(&workspace, mode);
-            (started.elapsed(), res)
-        });
-        let fmt_out = fmt_handle.join().unwrap_or_else(|_| {
-            (
-                std::time::Duration::ZERO,
-                Err("fmt thread panicked".to_string()),
-            )
-        });
-        let gates_out = gates_handle.join().unwrap_or_else(|_| {
-            (
-                std::time::Duration::ZERO,
-                Err("repository-gates thread panicked".to_string()),
-            )
-        });
-        (fmt_out, gates_out)
-    });
-
-    runner.record_completed_step(
-        "fmt",
-        fmt_elapsed,
-        "formatting clean",
-        Some("cargo fmt --all --check".to_string()),
-        &fmt_result,
-    );
-    if fmt_result.is_err() && !keep_going {
-        return runner.finish();
-    }
-
-    let gate_count = gates().len();
-    runner.record_completed_step(
-        "repository-gates",
-        gates_elapsed,
-        &format!(
-            "{gate_count}/{gate_count} {} passed",
-            plural(gate_count, "gate", "gates")
-        ),
-        Some("./scripts/xtask.ps1 check".to_string()),
-        &gates_result,
-    );
-    if gates_result.is_err() && !keep_going {
-        return runner.finish();
-    }
-
     let clippy_args = clippy_args(&packages);
-    let clippy = runner.run_step(
-        "clippy",
-        "0 warnings",
-        Some(format!("forge {}", clippy_args.join(" "))),
-        || {
-            let mut cmd = forge::base_command(&workspace, &home, None)?;
-            if let Some(dir) = bundles {
-                cmd.env(crate::ci::nsh_bundle::DIRECTORY, dir);
-            }
-            run_tool(cmd, mode, "forge", &clippy_args)
-        },
-    );
-    if clippy.is_err() && !keep_going {
+    let checks_passed = std::thread::scope(|scope| {
+        let fmt = scope.spawn(|| timed_check(|| run_cargo_captured(&workspace, mode, &fmt_args)));
+        let repository = scope.spawn(|| timed_check(|| gates_table(&workspace, mode)));
+        let clippy = runner.run_step(
+            "clippy",
+            "0 warnings",
+            Some(format!("forge {}", clippy_args.join(" "))),
+            || {
+                let mut cmd = forge::compiler(&workspace, &home)?;
+                if let Some(dir) = bundles {
+                    cmd.env(crate::ci::nsh_bundle::DIRECTORY, dir);
+                }
+                run_tool(cmd, mode, "forge", &clippy_args)
+            },
+        );
+
+        let gate_count = gates().len();
+        let mut passed = clippy.is_ok();
+        for (name, handle, detail, repro) in [
+            (
+                "fmt",
+                fmt,
+                "formatting clean".to_string(),
+                "cargo fmt --all --check",
+            ),
+            (
+                "repository-gates",
+                repository,
+                format!(
+                    "{gate_count}/{gate_count} {} passed",
+                    plural(gate_count, "gate", "gates")
+                ),
+                "./scripts/xtask.ps1 check",
+            ),
+        ] {
+            let (elapsed, result) = handle
+                .join()
+                .unwrap_or_else(|_| (Duration::ZERO, Err(format!("{name} thread panicked"))));
+            runner.record_completed_step(name, elapsed, &detail, Some(repro.to_string()), &result);
+            passed &= result.is_ok();
+        }
+        passed
+    });
+    if !checks_passed && !keep_going {
         return runner.finish();
     }
 

@@ -19,6 +19,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: publish-${{ inputs.release_tag }}
+  cancel-in-progress: false
+
 jobs:
   ota:
     name: Publish OTA Package
@@ -27,10 +31,16 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Checkout release tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       - name: Checkout publish source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.source_ref }}
+          path: source
           persist-credentials: false
 
       - name: Checkout shipped baseline
@@ -45,25 +55,6 @@ jobs:
         with:
           install-nsh: "true"
 
-      - name: Prepare NSH update keys
-        shell: pwsh
-        env:
-          NSH_RELEASE_KEY: ${{ secrets.NSH_RELEASE_KEY }}
-          NSH_RELEASE_CERT: ${{ secrets.NSH_RELEASE_CERT }}
-          NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          foreach ($name in @('NSH_RELEASE_KEY', 'NSH_RELEASE_CERT', 'NSH_UPDATE_KEY')) {
-            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
-              throw "$name secret is required to sign the NSH update manifest; see docs/engineering/release.md"
-            }
-          }
-          $keys = Join-Path $env:RUNNER_TEMP 'nsh-keys'
-          New-Item -ItemType Directory -Force -Path $keys | Out-Null
-          [System.IO.File]::WriteAllText((Join-Path $keys 'release.secret'), $env:NSH_RELEASE_KEY.Trim())
-          [System.IO.File]::WriteAllText((Join-Path $keys 'release.cert'), $env:NSH_RELEASE_CERT.Trim())
-          [System.IO.File]::WriteAllText((Join-Path $keys 'update.secret'), $env:NSH_UPDATE_KEY.Trim())
-
       - name: Gate native, service, and protocol changes against the shipped baseline
         shell: pwsh
         env:
@@ -71,7 +62,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($path in @('crates', 'desktop\ext')) {
-            git diff --no-index --quiet -- (Join-Path 'baseline' $path) $path
+            git diff --no-index --quiet -- (Join-Path 'baseline' $path) (Join-Path 'source' $path)
             if ($LASTEXITCODE -eq 1) {
               throw "OTA source changes $path relative to $env:RELEASE_TAG; ship a full release instead"
             }
@@ -96,7 +87,7 @@ jobs:
           if ($build -le [int64]$baseline.build) {
             throw "OTA build $build must exceed the shipped build $($baseline.build)"
           }
-          $work = Join-Path $env:RUNNER_TEMP 'ota-gate'
+          $work = Join-Path $env:RUNNER_TEMP 'ota-work'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           gh release download $env:RELEASE_TAG --repo ${{ github.repository }} --pattern latest.json --dir $work
           if ($LASTEXITCODE -ne 0) { throw "Release $env:RELEASE_TAG has no latest.json; it predates the NSH updater" }
@@ -105,42 +96,21 @@ jobs:
             throw "OTA build $build must exceed the published package build $($current.package.build)"
           }
 
-      - name: Publish package and regenerate manifest
+          gh release download $env:RELEASE_TAG --repo ${{ github.repository }} --pattern CairnSetup.exe --dir $work
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Sign update package and manifest
         id: publish-ota
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          NSH_RELEASE_KEY: ${{ secrets.NSH_RELEASE_KEY }}
+          NSH_RELEASE_CERT: ${{ secrets.NSH_RELEASE_CERT }}
+          NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
           OTA_BUILD: ${{ inputs.build }}
         run: |
-          $ErrorActionPreference = 'Stop'
-          $keys = Join-Path $env:RUNNER_TEMP 'nsh-keys'
-          $version = $env:RELEASE_TAG.TrimStart('v')
           $work = Join-Path $env:RUNNER_TEMP 'ota-work'
-          New-Item -ItemType Directory -Force -Path $work | Out-Null
-          gh release download $env:RELEASE_TAG --repo ${{ github.repository }} --pattern CairnSetup.exe --dir $work
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $archiveName = "Cairn-$version-windows-x86_64.zip"
-          Copy-Item -LiteralPath (Join-Path $work 'CairnSetup.exe') -Destination (Join-Path $work $archiveName)
-          $current = Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'ota-gate\latest.json') -Raw | ConvertFrom-Json
-          $notesFile = Join-Path $work 'notes.md'
-          [System.IO.File]::WriteAllText($notesFile, [string]$current.notes)
-          $source = Get-Content -LiteralPath 'desktop\nsh.json' -Raw | ConvertFrom-Json
-          $packageName = "$($source.id)-$env:OTA_BUILD.nshpkg"
-          $package = Join-Path $work $packageName
-          Push-Location 'desktop'
-          nsh publish --key (Join-Path $keys 'release.secret') --cert (Join-Path $keys 'release.cert') --app-version $version --build $env:OTA_BUILD -o $package
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Pop-Location
-          nsh update-manifest --entry 'desktop' (Join-Path $work $archiveName) --package $package --notes $notesFile --key (Join-Path $keys 'update.secret') -o $work --base-url "https://github.com/${{ github.repository }}/releases/download/$env:RELEASE_TAG"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $baseline = Get-Content -LiteralPath 'baseline\desktop\nsh.json' -Raw | ConvertFrom-Json
-          $rootFile = Join-Path $keys 'root.pub'
-          [System.IO.File]::WriteAllText($rootFile, [string]$baseline.updater.packages.roots[0])
-          nsh verify $package --root $rootFile
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "package_name=$packageName"
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "archive_name=$archiveName"
+          $current = Get-Content -LiteralPath (Join-Path $work 'latest.json') -Raw | ConvertFrom-Json
+          ./scripts/sign-update.ps1 -Directory $work -SourceDesktop source/desktop -ShippedDesktop baseline/desktop -Build $env:OTA_BUILD -Notes $current.notes
 
       - name: Gate native requirements against the shipped baseline
         shell: pwsh
@@ -163,9 +133,6 @@ jobs:
           $shippedRuntime = ./scripts/nsh-version.ps1 -Workspace baseline
           if ([version]$manifest.package.minRuntime -gt [version]$shippedRuntime) {
             throw "Package needs runtime $($manifest.package.minRuntime) but $env:RELEASE_TAG ships $shippedRuntime; ship a full release instead"
-          }
-          if (-not $manifest.platforms.'windows-x86_64') {
-            throw 'Regenerated manifest lost the windows asset'
           }
 
       - name: Upload OTA release assets

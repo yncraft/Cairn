@@ -119,6 +119,7 @@ impl MultiVolumeEngine {
             return None;
         }
         Some(ContentIndexTask {
+            folder_identity: None,
             volume_id: rec.volume_id as u64,
             frn: rec.frn,
             size: rec.size,
@@ -151,6 +152,7 @@ impl MultiVolumeEngine {
             return None;
         }
         Some(ContentIndexTask {
+            folder_identity: Some(folder.identity(index as u32)),
             volume_id: folder.content_volume_id(),
             frn: rec.frn,
             size: rec.size,

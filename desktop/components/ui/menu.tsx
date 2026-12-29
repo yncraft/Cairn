@@ -1,8 +1,8 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
 import { space } from "../../lib/ui/spacing";
-import type { JSX, StyleProp, TextStyle, ViewProps, ViewStyle } from "nsh";
-import { computed, context, keymap, split, Text, View } from "nsh";
+import type { JSX, TextStyle, ViewProps, ViewStyle } from "nsh";
+import { computed, keymap, split, Text, View } from "nsh";
 import {
   Menu as BaseMenu,
   MenuItem as BaseMenuItem,
@@ -10,9 +10,7 @@ import {
   type MenuItemProps as BaseMenuItemProps,
   type MenuProps as BaseMenuProps,
   type MenuSeparatorProps as BaseMenuSeparatorProps,
-  type OpenChangeReason,
   Submenu as BaseSubmenu,
-  type SubmenuProps as BaseSubmenuProps,
 } from "nsh/base";
 
 import {
@@ -29,11 +27,6 @@ import {
   stroke,
   surfaceBorderWidth,
 } from "../../lib/ui/theme";
-import {
-  type ButtonProps,
-  type ButtonSize,
-  popupTriggerButton,
-} from "./button";
 import { ShortcutHint } from "../shortcut-hint";
 import { fillInkClass } from "../../lib/ui/feedback";
 import { ChevronLeft, ChevronRight, Icon, type IconSource } from "../../lib/ui/icons";
@@ -56,21 +49,7 @@ import {
   type PopupSide,
   rowVerticalPad,
 } from "../../lib/ui/popup";
-import {
-  baseChange,
-  createControllable,
-  createOpenState,
-  createSlot,
-  type OpenState,
-  inputSource,
-  type Slot,
-  type ChangeDetails,
-} from "../../lib/ui/state";
 import { AsText, pointer } from "../../lib/ui/utils";
-
-type MenuAction = (value: string, details: ChangeDetails) => void;
-
-const MenuActionContext = context<MenuAction | null>(null);
 
 export interface MenuItemDimensions {
   height: number;
@@ -101,47 +80,8 @@ export type SubmenuRowProps = Omit<ViewProps, "children"> & {
   inset?: boolean;
 };
 
-export type MenuOpenChangeReason = OpenChangeReason;
-
-export type MenuProps = {
-  open?: boolean | null;
-  defaultOpen?: boolean;
-  children?: JSX.Element;
-  onOpenChange?: (open: boolean, details: ChangeDetails<MenuOpenChangeReason>) => void;
-  onOpen?: () => void;
-  onClose?: () => void;
-  onCancel?: () => void;
-};
-
-export type MenuContentProps = Omit<
-  BaseMenuProps,
-  | "trigger"
-  | "open"
-  | "defaultOpen"
-  | "onOpenChange"
-  | "onOpen"
-  | "onClose"
-  | "onCancel"
-  | "placement"
-  | "offset"
-  | "margin"
-> &
-  PopupPositioning & {
-    presentation?: MenuPresentation;
-    grabber?: boolean;
-    grabberClass?: string | null;
-    grabberStyle?: StyleProp<ViewStyle>;
-    grabberContent?: JSX.Element;
-    grabberAccessibilityLabel?: string | null;
-    width?: number;
-    onAction?: (value: string, details: ChangeDetails) => void;
-    children?: JSX.Element;
-  };
-
-export type MenuTriggerProps = Omit<ButtonProps, "children" | "size"> & {
-  size?: ButtonSize;
-  children?: string | JSX.Element;
-};
+type MenuProps = Omit<BaseMenuProps, "placement" | "offset" | "margin"> &
+  PopupPositioning & { width?: number; children?: JSX.Element };
 
 export type MenuItemProps = Omit<
   BaseMenuItemProps,
@@ -154,45 +94,18 @@ export type MenuItemProps = Omit<
   | "indicatorClass"
   | "indicatorStyle"
 > & {
-  onSelect?: (details: ChangeDetails) => void;
+  onSelect?: () => void;
   children?: string | JSX.Element;
   inset?: boolean;
   icon?: IconSource;
   description?: string;
-  value?: string;
   command?: string;
   shortcut?: string;
 };
 
-export type MenuCheckboxChangeReason = "itemPress";
-
-export type MenuCheckboxItemProps = Omit<MenuItemProps, "checked"> & {
-  checked?: boolean | null;
-  defaultChecked?: boolean;
-  onCheckedChange?: (checked: boolean, details: ChangeDetails<MenuCheckboxChangeReason>) => void;
-};
-
-export type MenuRadioItemProps = Omit<MenuItemProps, "checked" | "role"> & {
-  value: string;
-  checked?: boolean | null;
-};
+type CheckedItemProps = MenuItemProps & { checked?: boolean | null };
 
 export type MenuSeparatorProps = BaseMenuSeparatorProps;
-
-export type MenuSubProps = {
-  children?: JSX.Element;
-  disabled?: boolean;
-};
-
-export type MenuSubTriggerProps = Omit<SubmenuRowProps, "disabled"> & {
-  disabled?: boolean;
-};
-
-export type MenuSubContentProps = Omit<BaseSubmenuProps, "trigger" | "children" | "offset"> & {
-  sideOffset?: number;
-  width?: number;
-  children?: JSX.Element;
-};
 
 export function SubmenuRow(props: SubmenuRowProps) {
   const [, rest] = split(props, ["children", "lead", "disabled", "inset", "style"]);
@@ -234,42 +147,6 @@ export function SubmenuBack(props: Omit<ViewProps, "children"> & { label: string
   );
 }
 
-export function Menu(props: MenuProps) {
-  const state = createOpenState<OpenChangeReason>({
-    get open() {
-      return props.open;
-    },
-    defaultOpen: props.defaultOpen,
-    onOpenChange: props.onOpenChange,
-  });
-  const triggerSlot = createSlot<JSX.Element>();
-  return (
-    <MenuContext.Provider
-      value={{
-        ...state,
-        trigger: triggerSlot,
-        get onOpen() {
-          return props.onOpen;
-        },
-        get onClose() {
-          return props.onClose;
-        },
-        get onCancel() {
-          return props.onCancel;
-        },
-      }}
-    >
-      {props.children}
-    </MenuContext.Provider>
-  );
-}
-
-export function MenuTrigger(props: MenuTriggerProps) {
-  const ctx = useMenu();
-  ctx.trigger.set(popupTriggerButton(props, () => ctx.open()));
-  return null;
-}
-
 function MenuItems(props: { width?: number; children?: JSX.Element }) {
   const contentWidth = () => {
     if (props.width == null) return undefined;
@@ -279,12 +156,10 @@ function MenuItems(props: { width?: number; children?: JSX.Element }) {
   return <View style={{ width: contentWidth() }}>{props.children}</View>;
 }
 
-export function MenuContent(props: MenuContentProps) {
-  const ctx = useMenu();
+export function Menu(props: MenuProps) {
   const [, rest] = split(props, [
     "children",
     "class",
-    "onAction",
     "popupStyle",
     "backdropStyle",
     "popupStartingStyle",
@@ -305,16 +180,10 @@ export function MenuContent(props: MenuContentProps) {
   return (
     <BaseMenu
       {...rest}
-      open={ctx.open()}
-      trigger={ctx.trigger.get() ?? <View />}
       placement={props.side ?? "bottom"}
       align={props.align ?? "start"}
       offset={props.sideOffset ?? space.inline}
       margin={props.collisionPadding}
-      onOpenChange={({ open, reason }) => ctx.setOpen(open, { reason, source: inputSource() })}
-      onOpen={ctx.onOpen}
-      onClose={ctx.onClose}
-      onCancel={ctx.onCancel}
       popupClass={joinClass(props.popupClass, props.class)}
       popupStyle={[chrome.popupStyle, props.popupStyle ?? null]}
       popupMacos={props.popupMacos ?? chrome.popupMacos}
@@ -330,11 +199,7 @@ export function MenuContent(props: MenuContentProps) {
       grabberStyle={props.grabberStyle ?? sheetGrabber()}
       grabberAccessibilityLabel={props.grabberAccessibilityLabel}
     >
-      <MenuActionContext.Provider
-        value={(value, details) => props.onAction?.(value, details)}
-      >
-        <MenuItems width={props.width}>{props.children}</MenuItems>
-      </MenuActionContext.Provider>
+      <MenuItems width={props.width}>{props.children}</MenuItems>
     </BaseMenu>
   );
 }
@@ -345,7 +210,6 @@ export function MenuItem(props: MenuItemProps) {
 
 type MenuRowProps = MenuItemProps & {
   checked?: boolean | null;
-  mark?: "check" | "dot";
   role?: BaseMenuItemProps["role"];
 };
 
@@ -356,9 +220,7 @@ function MenuRow(props: MenuRowProps) {
     "icon",
     "description",
     "checked",
-    "mark",
     "role",
-    "value",
     "class",
     "style",
     "hoverStyle",
@@ -371,19 +233,15 @@ function MenuRow(props: MenuRowProps) {
   ]);
   const chord = computed(() => menuShortcutText(props));
   const look = menuItemLook({ inset: props.inset });
-  const action = MenuActionContext();
   return (
     <BaseMenuItem
       {...rest}
       role={props.role}
       checked={props.checked}
-      onSelect={() => {
-        props.onSelect?.(baseChange());
-        if (props.value !== undefined) action?.(props.value, baseChange());
-      }}
+      onSelect={props.onSelect}
       indicatorClass={props.checked != null ? menuIndicator : undefined}
       indicator={
-        props.checked != null && props.mark ? (
+        props.checked != null ? (
           <MenuMark kind="check" size={submenuChevron} tint={colors.primaryInk} />
         ) : undefined
       }
@@ -450,39 +308,12 @@ function menuItemContent(props: MenuItemProps, chord: () => string | undefined) 
   );
 }
 
-export function MenuCheckboxItem(props: MenuCheckboxItemProps) {
-  const state = createControllable<boolean, MenuCheckboxChangeReason>({
-    get value() {
-      return props.checked ?? undefined;
-    },
-    defaultValue: props.defaultChecked ?? false,
-    onValueChange: props.onCheckedChange,
-  });
-  const [, rest] = split(props, ["checked", "defaultChecked", "onCheckedChange", "onSelect"]);
-  return (
-    <MenuRow
-      {...rest}
-      checked={state.value()}
-      mark="check"
-      onSelect={() => {
-        state.setValue(!state.value(), { reason: "itemPress", source: inputSource() });
-        props.onSelect?.(baseChange());
-      }}
-    />
-  );
+export function MenuCheckboxItem(props: CheckedItemProps) {
+  return <MenuRow {...props} role="menuitemcheckbox" checked={props.checked ?? false} />;
 }
 
-export function MenuRadioItem(props: MenuRadioItemProps) {
-  const [, rest] = split(props, ["checked", "onSelect"]);
-  return (
-    <MenuRow
-      {...rest}
-      checked={Boolean(props.checked)}
-      role="menuitemradio"
-      mark="dot"
-      onSelect={() => props.onSelect?.(baseChange())}
-    />
-  );
+export function MenuRadioItem(props: CheckedItemProps) {
+  return <MenuRow {...props} role="menuitemradio" checked={props.checked ?? false} />;
 }
 
 export function MenuSeparator(props: MenuSeparatorProps = {}) {
@@ -499,57 +330,12 @@ export function MenuSeparator(props: MenuSeparatorProps = {}) {
   );
 }
 
-export function MenuSub(props: MenuSubProps) {
-  const triggerSlot = createSlot<JSX.Element>();
-  const label: { read: () => string | undefined } = { read: () => undefined };
-  return (
-    <SubContext.Provider
-      value={{
-        trigger: triggerSlot,
-        label,
-        get disabled() {
-          return props.disabled;
-        },
-      }}
-    >
-      {props.children}
-    </SubContext.Provider>
-  );
-}
-
-export function MenuSubTrigger(props: MenuSubTriggerProps) {
-  const ctx = SubContext();
-  if (!ctx) throw new Error("MenuSubTrigger must be used within <MenuSub>");
-  const disabled = Boolean(props.disabled ?? ctx.disabled);
-  ctx.label.read = () => {
-    // children-lint: the touch screen's back row reads the trigger label when it draws.
-    const kids = props.children;
-    return typeof kids === "string" ? kids : undefined;
-  };
-  ctx.trigger.set(<SubmenuRow {...props} disabled={disabled} />);
-  return null;
-}
-
-export function MenuSubContent(props: MenuSubContentProps) {
-  const ctx = SubContext();
-  if (!ctx) throw new Error("MenuSubContent must be used within <MenuSub>");
-  const [, rest] = split(props, ["children", "disabled", "back", "sideOffset", "width"]);
-  const trigger = ctx.trigger.get() ?? <View />;
-  const readName = () => ctx.label.read();
-  const name = readName();
-  const back =
-    props.back !== undefined ? (
-      props.back
-    ) : !pointer && name ? (
-      <SubmenuBack label={readName() ?? name} />
-    ) : undefined;
+export function MenuSub(props: { testID: string; label: string; width: number; children?: JSX.Element }) {
   return (
     <BaseSubmenu
-      {...rest}
-      disabled={props.disabled ?? ctx.disabled}
-      trigger={trigger}
-      back={back}
-      offset={props.sideOffset ?? space.inline}
+      trigger={<SubmenuRow testID={props.testID}>{props.label}</SubmenuRow>}
+      back={pointer ? undefined : <SubmenuBack label={props.label} />}
+      offset={space.inline}
     >
       <MenuItems width={props.width}>{props.children}</MenuItems>
     </BaseSubmenu>
@@ -727,25 +513,3 @@ function SubmenuRowFrame(
     </View>
   );
 }
-
-type MenuContextValue = OpenState<OpenChangeReason> & {
-  trigger: Slot<JSX.Element>;
-  onOpen?: () => void;
-  onClose?: () => void;
-  onCancel?: () => void;
-};
-
-const MenuContext = context<MenuContextValue | null>(null);
-
-function useMenu() {
-  const ctx = MenuContext();
-  if (!ctx) throw new Error("Menu parts must be used within <Menu>");
-  return ctx;
-}
-
-type SubContextValue = {
-  trigger: Slot<JSX.Element>;
-  label: { read: () => string | undefined };
-  disabled?: boolean;
-};
-const SubContext = context<SubContextValue | null>(null);

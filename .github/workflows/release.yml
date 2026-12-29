@@ -14,7 +14,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+  group: publish-${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
   cancel-in-progress: false
 
 env:
@@ -30,7 +30,6 @@ jobs:
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       revision: ${{ steps.source.outputs.commit }}
-      version: ${{ steps.resolve.outputs.version }}
       release_notes: ${{ steps.resolve.outputs.release_notes }}
     steps:
       - name: Checkout target tag
@@ -87,7 +86,6 @@ jobs:
 
           with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
               fh.write(f"tag={actual_tag}\n")
-              fh.write(f"version={version}\n")
               delimiter = f"CAIRN_RELEASE_NOTES_{uuid.uuid4().hex}"
               if delimiter in sec_body.splitlines():
                   sys.exit("CHANGELOG.md section contains the release notes delimiter")
@@ -176,59 +174,15 @@ jobs:
           GITHUB_REF_TYPE: tag
           GITHUB_REF_NAME: ${{ needs.tag.outputs.tag }}
         run: ./target/package-input/CairnXtask.exe ci-release --smoke --bin-dir target/package-input
-      - name: Prepare NSH update keys
+      - name: Sign update package and manifest
+        id: publish-ota
         shell: pwsh
         env:
           NSH_RELEASE_KEY: ${{ secrets.NSH_RELEASE_KEY }}
           NSH_RELEASE_CERT: ${{ secrets.NSH_RELEASE_CERT }}
           NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          foreach ($name in @('NSH_RELEASE_KEY', 'NSH_RELEASE_CERT', 'NSH_UPDATE_KEY')) {
-            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
-              throw "$name secret is required to sign the NSH update manifest; see docs/engineering/release.md"
-            }
-          }
-          $keys = Join-Path $env:RUNNER_TEMP 'nsh-keys'
-          New-Item -ItemType Directory -Force -Path $keys | Out-Null
-          [System.IO.File]::WriteAllText((Join-Path $keys 'release.secret'), $env:NSH_RELEASE_KEY.Trim())
-          [System.IO.File]::WriteAllText((Join-Path $keys 'release.cert'), $env:NSH_RELEASE_CERT.Trim())
-          [System.IO.File]::WriteAllText((Join-Path $keys 'update.secret'), $env:NSH_UPDATE_KEY.Trim())
-
-      - name: Publish OTA package and signed manifest
-        id: publish-ota
-        shell: pwsh
-        env:
-          RELEASE_TAG: ${{ needs.tag.outputs.tag }}
-          RELEASE_VERSION: ${{ needs.tag.outputs.version }}
           RELEASE_NOTES: ${{ needs.tag.outputs.release_notes }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $keys = Join-Path $env:RUNNER_TEMP 'nsh-keys'
-          $app = Get-Content -LiteralPath 'desktop\nsh.json' -Raw | ConvertFrom-Json
-          $build = [int64]$app.build
-          $packageName = "$($app.id)-$build.nshpkg"
-          $archiveName = "Cairn-$env:RELEASE_VERSION-windows-x86_64.zip"
-          $notesFile = Join-Path $env:RUNNER_TEMP 'release-notes.md'
-          [System.IO.File]::WriteAllText($notesFile, $env:RELEASE_NOTES + "`n")
-          Copy-Item -LiteralPath 'dist\CairnSetup.exe' -Destination (Join-Path 'dist' $archiveName)
-          $package = Join-Path $env:GITHUB_WORKSPACE "dist\$packageName"
-          Push-Location 'desktop'
-          nsh publish --key (Join-Path $keys 'release.secret') --cert (Join-Path $keys 'release.cert') --app-version $env:RELEASE_VERSION --build $build -o $package
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Pop-Location
-          nsh update-manifest --entry 'desktop' (Join-Path 'dist' $archiveName) --package $package --notes $notesFile --key (Join-Path $keys 'update.secret') -o 'dist' --base-url "https://github.com/${{ github.repository }}/releases/download/$env:RELEASE_TAG"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $rootFile = Join-Path $env:RUNNER_TEMP 'nsh-keys\root.pub'
-          [System.IO.File]::WriteAllText($rootFile, [string]$app.updater.packages.roots[0])
-          nsh verify $package --root $rootFile
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $manifest = Get-Content -LiteralPath 'dist\latest.json' -Raw | ConvertFrom-Json
-          if ([int64]$manifest.package.build -ne $build -or -not $manifest.platforms.'windows-x86_64') {
-            throw 'Generated latest.json lacks the package build or the windows asset'
-          }
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "package_name=$packageName"
-          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "archive_name=$archiveName"
+        run: ./scripts/sign-update.ps1 -Directory dist -Notes $env:RELEASE_NOTES
 
       - name: Publish GitHub Release
         shell: pwsh

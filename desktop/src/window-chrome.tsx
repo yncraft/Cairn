@@ -3,7 +3,7 @@ import { reduceMotion, signal, View, type ViewRef, type ViewStyle } from "nsh";
 import { Icon } from "nsh-icon";
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, PanelLeftClose } from "../lib/icons";
 import { IconButton } from "../components/ui/button";
-import { Menu, MenuContent, MenuCheckboxItem, MenuItem, MenuSeparator, MenuSub, MenuSubContent, MenuSubTrigger, MenuTrigger } from "../components/ui/menu";
+import { Menu, MenuCheckboxItem, MenuItem, MenuSeparator, MenuSub } from "../components/ui/menu";
 import { TitleBar } from "../components/title-bar";
 import { PreferenceMenus } from "./preference-menus";
 import { DocumentTabs, type DocumentTab, type TabStrip } from "./document-tabs";
@@ -68,30 +68,26 @@ export function WindowChrome(props: {
   let selectedPanel: SettingsPanel | Confirmation | null = null;
   return <TitleBar contentClass="flex-row items-center" contentStyle={{ paddingHorizontal: 0, paddingLeft: space.inline, gap: space.inline }} style={{ height: shellLayout.titleHeight, minHeight: shellLayout.titleHeight, borderBottomWidth: 0, backgroundColor: colors.background }}>
     <View class="flex-row items-center" style={{ width: shellLayout.sidebarWidth - 2 * space.inline }}>
-      <Menu open={props.menuOpen} onOpenChange={props.setMenuOpen} onOpen={refreshAutostart} onClose={() => {
+      <Menu open={props.menuOpen} onOpenChange={({ open }) => props.setMenuOpen(open)} onOpen={refreshAutostart} onClose={() => {
         if (selectedPanel) props.manage(selectedPanel, trigger);
         selectedPanel = null;
-      }}>
-        <MenuTrigger>
+      }}
+        trigger={
           <View ref={node => { trigger = node; }} testID="brand-menu" focusVisibleStyle={feedback.focusRing()} accessibilityLabel={props.label("menu_settings")} role="button"
-            accessibilityState={{ expanded: props.menuOpen }}
             hoverStyle={feedback.hoverStyle()} activeStyle={feedback.pressStyle("ghost")}
             class="flex-row items-center gap-1 rounded px-2" style={{ height: shellLayout.titleButtonSize }}>
             <Icon icon={brand} size={20} class="text-foreground" />
             <Wordmark />
             <BrandChevron open={props.menuOpen} />
           </View>
-        </MenuTrigger>
-        <MenuContent width={shellLayout.menuWidth.navigation} collisionPadding={space.related}>
+        } width={shellLayout.menuWidth.navigation} collisionPadding={space.related}>
           <PreferenceMenus location="brand" settings={settings} />
           <If when={autostart() != null}>
             <MenuCheckboxItem testID="brand-autostart" checked={autostart() === true}
               onSelect={toggleAutostart}>{props.label("settings_autostart")}</MenuCheckboxItem>
           </If>
           <MenuSeparator />
-          <MenuSub>
-            <MenuSubTrigger testID="brand-exclude-ignore">{props.label("settings_exclude_ignore")}</MenuSubTrigger>
-            <MenuSubContent width={shellLayout.menuWidth.search}>
+          <MenuSub testID="brand-exclude-ignore" label={props.label("settings_exclude_ignore")} width={shellLayout.menuWidth.search}>
               <Each of={exclusionChoices}>{choice =>
                 <MenuCheckboxItem testID={"brand-" + choice()[0]} closeOnSelect={false} checked={settings.search()[choice()[0]]}
                   onSelect={() => settings.toggle(choice()[0])}>{props.label(choice()[1])}</MenuCheckboxItem>
@@ -101,15 +97,13 @@ export function WindowChrome(props: {
                 <MenuCheckboxItem testID={"brand-" + choice()[0]} closeOnSelect={false} checked={settings.search()[choice()[0]]}
                   onSelect={() => settings.toggle(choice()[0])}>{props.label(choice()[1])}</MenuCheckboxItem>
               }</Each>
-            </MenuSubContent>
           </MenuSub>
           <IndexSettingsMenu controls={props.indexSettings} label={props.label} confirm={request => { selectedPanel = request; }} />
           <MenuItem testID="open-folders" onSelect={() => { selectedPanel = "folders"; }}>{props.label("settings_source_kind_folder")}</MenuItem>
           <MenuItem testID="open-journal" onSelect={() => { selectedPanel = "journal"; }}>{props.label("menu_index_journal_open")}</MenuItem>
           <MenuSeparator />
           <MenuItem testID="open-about" onSelect={() => { selectedPanel = "about"; }}>{props.label("settings_section_about")}</MenuItem>
-        </MenuContent>
-      </Menu>
+        </Menu>
       <View class="flex-1" />
       <View focusable={false} class="flex-row items-center gap-1">
         <DisabledHint reach="hover" shortcut="Alt+←" testID="nav-back-hint" disabled={!props.active.canBack()} reason={props.label("nav_back_unavailable")}>

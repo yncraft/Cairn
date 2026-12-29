@@ -70,16 +70,6 @@ export function oklchText(rgb: Rgb): string {
   return oklchColor(l, c, h, rgb.a ?? 1);
 }
 
-export function oklchToHex6(l: number, c: number, h: number): string {
-  const { r, g, b } = oklchToRgb(l, c, h, 1);
-  return `#${hex2(r)}${hex2(g)}${hex2(b)}`;
-}
-
-export function srgbToHex6(r: number, g: number, b: number): string {
-  const channel = (n: number) => hex2(clamp(n) * 255);
-  return `#${channel(r)}${channel(g)}${channel(b)}`;
-}
-
 export function css({ r, g, b, a }: Rgb): string {
   if (a === undefined) return `#${hex2(r)}${hex2(g)}${hex2(b)}`;
   return `rgba(${Math.round(r)},${Math.round(g)},${Math.round(b)},${Number(a.toFixed(3))})`;
@@ -201,58 +191,12 @@ export function readableForeground(background: string): string {
     : FG_DARK;
 }
 
-const LITERAL = new RegExp(
-  [
-    String.raw`#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{4}|[0-9a-f]{3})(?![\w-])`,
-    String.raw`\b(?:rgba?|oklch)\([^()]*\)`,
-    String.raw`\b(?:transparent|black|white)\b`,
-  ].join("|"),
-  "gi",
-);
-
-export function toOklchText(text: string): string {
-  return text.replace(LITERAL, (literal) => {
-    if (literal.toLowerCase() === "transparent" || /^oklch\(\s*from\b/i.test(literal))
-      return literal;
-    const parsed = parseOklch(literal);
-    if (parsed) return oklchColor(parsed.l, parsed.c, parsed.h, parsed.a);
-    return oklchText(parseColor(literal));
-  });
-}
-
-export function oklch(value: string): string {
-  const match = /^oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+)(%?)\s*)?\)$/.exec(
-    value.trim(),
-  );
-  if (!match) throw new Error(`not an oklch() color: ${value}`);
-  const [l, c, h] = match.slice(1, 4).map(Number) as [number, number, number];
-  const [alpha, percent] = match.slice(4);
-  const a = alpha === undefined ? 1 : percent ? Number(alpha) / 100 : Number(alpha);
-  return css(oklchToRgb(l, c, h, a));
-}
-
-export function over(color: string, background: string): string {
-  const top = parseColor(color);
-  const bottom = parseColor(background);
-  const t = top.a ?? 1;
-  const at = (from: number, to: number) => Math.round(from * t + to * (1 - t));
-  return oklchText({ r: at(top.r, bottom.r), g: at(top.g, bottom.g), b: at(top.b, bottom.b) });
-}
-
 export function mix(from: string, to: string, t: number): string {
   const a = parseColor(from);
   const b = parseColor(to);
   if (a.a !== undefined || b.a !== undefined) throw new Error(`mix: a translucent color`);
   const at = (x: number, y: number) => Math.round(x + (y - x) * t);
   return oklchText({ r: at(a.r, b.r), g: at(a.g, b.g), b: at(a.b, b.b) });
-}
-
-export function withAlpha(color: string, a: number): string {
-  return oklchText({ ...parseColor(color), a });
-}
-
-export function varsOf(block: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(block).map(([key, value]) => [`--${key}`, value]));
 }
 
 function splitTopLevel(text: string): string[] {
@@ -351,15 +295,6 @@ export function resolveColour(
           ? 1 - second.weight
           : 0.5;
   return mixSrgb(first.colour, second.colour, clamp(weight));
-}
-
-export function sameColour(a: Rgb, b: Rgb): boolean {
-  return (
-    Math.abs(a.r - b.r) <= 1 &&
-    Math.abs(a.g - b.g) <= 1 &&
-    Math.abs(a.b - b.b) <= 1 &&
-    Math.abs((a.a ?? 1) - (b.a ?? 1)) <= 0.005
-  );
 }
 
 export function parseOklchValue(value: string): (Oklch & { a: number }) | undefined {

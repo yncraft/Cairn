@@ -23,20 +23,20 @@
 
 - **每机器安装**：`CairnSetup.exe` 声明 `requireAdministrator`，MSI 注册 `CairnService`（LocalSystem），`%ProgramData%\Cairn` 与暂存目录 `%ProgramData%\CairnSetup` 均施加仅 SYSTEM / Administrators 的受保护 DACL（无法加固时 release 拒绝继续）。
 - **清理规则**：卸载移除服务、IPC、程序目录、机器数据与全部本地用户数据（占用中目录由退出后延迟清理）；升级安装清理旧 `%APPDATA%\Cairn\settings.toml` 与 `%LOCALAPPDATA%\Cairn\logs\`，保留 `%LOCALAPPDATA%\Cairn\updates\`。
-- **应用内更新**：以签名清单 `latest.json` 为唯一分发源；`nsh/updater` 先查 OTA 包，再查完整 app。完整包校验清单 SHA-256/大小后交 `CairnSetup.exe` 提权静默安装（`/expected-sha256` 复核），保留 service 停启、MSI 升级、注册表清理与安装守卫。原生安装执行器固定为 `CairnSetup.exe`（perMachine MSI）；NSH archive 替换仅适用于可写安装布局。OTA 包由 `cairn-host` 启动时试运行，首启失败自动回滚，下发受 `minRuntime` 与 nshm `requires` 约束。
+- **应用内更新**：以签名清单 `latest.json` 为唯一分发源；`nsh/updater` 仅向同版本宿主提供 OTA，跨版本升级使用完整安装包。完整包校验清单 SHA-256/大小后交 `CairnSetup.exe` 提权静默安装（`/expected-sha256` 复核），保留 service 停启、MSI 升级、注册表清理与安装守卫。原生安装执行器固定为 `CairnSetup.exe`（perMachine MSI）；NSH archive 替换仅适用于可写安装布局。OTA 包由 `cairn-host` 启动时试运行，首启失败自动回滚，下发受 `minRuntime` 与 nshm `requires` 约束。
 
 ### 密钥与 OTA 发布
 
 - `root.secret` 离线保管，永不入库、永不进 CI；`NSH_RELEASE_KEY`、`NSH_RELEASE_CERT`、`NSH_UPDATE_KEY` 仅存 CI secret。当前 release 证书到期日：2027-12-19。
-- OTA 发布走 `ota.yml`：build 须高于 shipped build 与已发布 package build，`requires` 中每个扩展版本须与目标 tag 的 `desktop/nsh.lock` 一致，`minRuntime` 不高于目标 tag 的 `nsh-core` 版本；`crates/` 与 `desktop/ext/` 相对目标 tag 有差异时拒绝。发布后须将 build 提交回默认分支的 `desktop/nsh.json`。
+- `ota.yml` 与完整发布按目标标签串行执行。OTA 的 build 须高于 shipped build 与已发布 package build，`requires` 中每个扩展版本须与目标 tag 的 `desktop/nsh.lock` 一致，`minRuntime` 不高于目标 tag 的 `nsh-core` 版本；`crates/` 与 `desktop/ext/` 相对目标 tag 有差异时拒绝。发布后须将 build 提交回默认分支的 `desktop/nsh.json`。
 
 ## 3. 发布门禁与自动化工作流
 
-[发布协调器](../../.github/workflows/release-coordinator.yml) 维护预发布分支和注解标签。标签发布以通过[验证](testing.md)的提交为准。
+`main` 上的 `CHANGELOG.md` 或 `desktop/nsh.json` 变更由 CI 调用[发布协调器](../../.github/workflows/release-coordinator.yml)。涉及原生输入时，CI 先完成[验证](testing.md)与缓存发布。协调器更新发布 PR 前核对主分支上这两个文件，跳过过期计划。注解标签指向触发协调的提交。
 
 ### 构建与缓存
 
-MSVC 发布程序保留行号和同名 PDB 引用。依赖与构建工具共用无 PDB 的链接配置，避免将链接器的绝对输入路径写进跨目录复用的产物。
+MSVC 发布程序保留行号和同名 PDB 引用。C 与 C++ 编译共用路径映射。[发布链接入口](../../xtask/src/msvc_link.rs) 以构建目录为工作目录，向 LLD 传入相对路径，使 Forge 能跨目录复用程序及其符号。
 
 [CI](../../.github/workflows/ci.yml) 与标签发布共用[程序构建入口](../../.github/actions/release-programs/action.yml)。打包只接收同次运行的程序。CI 由桌面构建机直接验证安装包，引擎上传后可独立执行基准。安装工具和引擎程序在运行器临时目录准备，避免 Forge 将编译目录中的外部写入判作过程宏副作用。
 
@@ -44,7 +44,7 @@ MSVC 发布程序保留行号和同名 PDB 引用。依赖与构建工具共用�
 
 PR 只读访问 Actions 缓存（L1）和 R2（L2）。主分支限容后发布 L1 编译单元和依赖源。主分支和发布标签通过受保护环境写入 R2。
 
-- `cache warm <workload> --target snapshot` 刷新 L1。UI 与字节码宿主核验原生程序及构建记录，其余工作负载以复用或新增的编译单元验收，R2 保持只读。
+- `cache warm <workload> --target snapshot` 刷新 L1，R2 保持只读。`nsh-bytecode` 依次编译字节码、检查绑定，共用描述程序。UI 与字节码宿主核验原生程序及构建记录，其余工作负载以复用或新增的编译单元验收。
 - `--target remote` 使用干净的运行器直接验证 R2，必须有远端命中或上传。用 `cache configure` 检查访问权限，`cache status` 查看用量。
 
 每日维护任务负责删除。全桶达到 8 GB 时，按最后修改时间从早到晚回收 `forge/` 对象，目标为 7.5 GB；同时清理已关闭 PR 缓存，并将 `main` 各 L1 谱系收敛保留最近两代。用 `cache gc --remote --dry-run` 预览回收范围。

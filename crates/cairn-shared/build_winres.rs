@@ -37,10 +37,10 @@ pub fn configure_program(icon: &Path, helper: &Path) {
         println!("cargo::rustc-link-arg-bins=/DEBUG:FULL");
         println!("cargo::rustc-link-arg-bins=/PDBALTPATH:%_PDB%");
     }
-    println!("cargo:rerun-if-changed={}", icon.display());
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed={}", helper.display());
-    println!("cargo:rerun-if-env-changed=CAIRN_EMBED_WINRES");
+    println!("cargo::rerun-if-changed={}", icon.display());
+    println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed={}", helper.display());
+    println!("cargo::rerun-if-env-changed=CAIRN_EMBED_WINRES");
 }
 
 #[cfg(windows)]

@@ -34,9 +34,9 @@ fn main() {
         "nsh.lock",
         "themes",
     ] {
-        println!("cargo:rerun-if-changed={}", desktop.join(input).display());
+        println!("cargo::rerun-if-changed={}", desktop.join(input).display());
     }
-    println!("cargo:rerun-if-changed=../../crates/cairn-shared/identity.rs");
+    println!("cargo::rerun-if-changed=../../crates/cairn-shared/identity.rs");
     let manifest: serde_json::Value = serde_json::from_slice(
         &std::fs::read(desktop.join("nsh.json")).expect("read desktop/nsh.json"),
     )
@@ -65,8 +65,8 @@ fn main() {
     if let Some(packages) = updater.get("packages") {
         config.insert("packages".into(), packages.clone());
     }
-    println!("cargo:rustc-env=CAIRN_APP_ID={APP_ID}");
-    println!("cargo:rustc-env=CAIRN_SETUP_APP_ID={SETUP_APP_ID}");
+    println!("cargo::rustc-env=CAIRN_APP_ID={APP_ID}");
+    println!("cargo::rustc-env=CAIRN_SETUP_APP_ID={SETUP_APP_ID}");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     std::fs::write(
         out.join("nsh-updater.json"),
@@ -74,11 +74,11 @@ fn main() {
     )
     .expect("write nsh-updater.json");
 
-    println!("cargo:rerun-if-changed=../cairn-shared/forge_env.rs");
-    println!("cargo:rerun-if-changed=../cairn-shared/nsh_bundle.rs");
+    println!("cargo::rerun-if-changed=../cairn-shared/forge_env.rs");
+    println!("cargo::rerun-if-changed=../cairn-shared/nsh_bundle.rs");
     for entry in ENTRIES {
         println!(
-            "cargo:rerun-if-changed={}",
+            "cargo::rerun-if-changed={}",
             desktop.join(format!("{entry}.tsx")).display()
         );
     }

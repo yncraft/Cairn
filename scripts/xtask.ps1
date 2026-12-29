@@ -3,7 +3,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if ($args[0] -eq 'ci-timing') {
     if ($args.Count -notin 2, 3) { throw 'Usage: xtask.ps1 ci-timing RUN_ID [warm|cold]' }
-    & (Join-Path $root 'xtask/ci-timing.ps1') $args[1] ($args[2] ?? 'warm')
+    $parameters = @{ RunId = $args[1] }
+    if ($args.Count -eq 3) { $parameters.Cache = $args[2] }
+    & (Join-Path $root 'xtask/ci-timing.ps1') @parameters
     exit $LASTEXITCODE
 }
 if ($args[0] -eq 'classify-changes') {
@@ -29,25 +31,26 @@ $env:FORGE_LINKER = 'lld'
 Remove-Item Env:\FORGE_LAZY_LIBS -ErrorAction SilentlyContinue
 if (!$env:FORGE_STORE) { $env:FORGE_STORE = Join-Path $root 'target/forge/store' }
 if (!$env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $root 'target/forge/target' }
-if ($IsWindows -and !$env:CFLAGS_x86_64_pc_windows_msvc -and !$env:CC -and !$env:CC_x86_64_pc_windows_msvc) {
+function Test-NativeSetting([string]$name) {
+    foreach ($key in $name, "HOST_$name", "${name}_x86_64_pc_windows_msvc", "${name}_x86_64-pc-windows-msvc") {
+        if (Test-Path -LiteralPath "Env:$key") { return $true }
+    }
+    return $false
+}
+if ($IsWindows -and !(Test-NativeSetting CFLAGS) -and !(Test-NativeSetting CXXFLAGS) -and
+    !(Test-NativeSetting ARFLAGS) -and !(Test-Path Env:CC_SHELL_ESCAPED_FLAGS)) {
     $target = [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR, $root)
-    $env:CC_SHELL_ESCAPED_FLAGS = '1'
-    $env:CFLAGS_x86_64_pc_windows_msvc = "/experimental:deterministic `"/pathmap:$target=target`" `"/pathmap:$root=cairn`""
+    $flags = "/experimental:deterministic `"/pathmap:$target=target`" `"/pathmap:$root=cairn`""
+    foreach ($compiler in 'CC', 'CXX') {
+        if (Test-NativeSetting $compiler) { continue }
+        $env:CC_SHELL_ESCAPED_FLAGS = '1'
+        $name = if ($compiler -eq 'CC') { 'CFLAGS' } else { 'CXXFLAGS' }
+        Set-Item -LiteralPath "Env:${name}_x86_64_pc_windows_msvc" -Value $flags
+    }
 }
 $forge = Join-Path $env:FORGE_HOME 'bin/forge.exe'
 $warming = $args[0] -eq 'cache' -and $args[1] -eq 'warm'
 $cacheCommand = $args[0] -eq 'cache' -and !$warming
-$taskArgs = @($args)
-$snapshotWorkload = $null
-# Warm native hosts reuse the tool store, so validate their artifacts instead of Forge unit counters.
-if ($warming -and $args[2] -in 'nsh-ui','nsh-bytecode') {
-    $targetAt = [Array]::IndexOf($args, '--target')
-    if ($targetAt -ge 0 -and $targetAt + 1 -lt $args.Count -and $args[$targetAt + 1] -eq 'snapshot') {
-        $snapshotWorkload = $args[2]
-        $taskArgs = if ($snapshotWorkload -eq 'nsh-ui') { @('ci-verify', 'ui') } else { @('ci-bundles') }
-    }
-}
-
 function Invoke-CairnTool([Diagnostics.ProcessStartInfo]$start, [string[]]$arguments) {
     $start.WorkingDirectory = $root
     $start.Environment['RUSTUP_TOOLCHAIN'] = $toolchain
@@ -103,7 +106,7 @@ try {
     $features = @(
         if (!$needsGates) { '--no-default-features' }
         switch ($args[0]) {
-            'ci-verify' { if ($args[1] -in 'ui','headless','windows') { '--features'; 'desktop-tests' } }
+            'ci-verify' { if ($args[1] -eq 'ui') { '--features'; 'desktop-tests' } }
             'test-desktop' { '--features'; 'desktop-tests' }
             'bench-query' { '--features'; 'bench' }
             'ci-release' { '--features'; 'package' }
@@ -115,12 +118,15 @@ try {
         }
     )
     $profile = if ($args[0] -eq 'bench-query') { 'release' } else { 'dev' }
-    $xtaskTarget = if ($profile -eq 'dev') {
+    $xtaskTarget = if ($features -contains 'desktop-tests') {
+        Join-Path $root 'desktop/target'
+    } elseif ($profile -eq 'dev') {
         Join-Path (Split-Path -Parent $env:CARGO_TARGET_DIR) 'xtask-target'
     } else {
         $env:CARGO_TARGET_DIR
     }
     $build = @('build', '--profile', $profile, '--no-llvm-fallback', '--locked', '-p', 'xtask', '--bin', 'CairnXtask') + $features
+    if ($env:CAIRN_COLD_RUN -eq 'true') { $build += '--no-store' }
     $launcher = Join-Path $root 'xtask/forge-process.ps1'
     $bootstrap = & $launcher -Bootstrap $forge
     $bootstrap.Environment['CARGO_TARGET_DIR'] = $xtaskTarget
@@ -129,30 +135,7 @@ try {
 
     $dir = if ($profile -eq 'dev') { 'debug' } else { 'release' }
     $task = & $launcher -Task (Join-Path $xtaskTarget "$dir/CairnXtask.exe")
-    Invoke-CairnTool $task $taskArgs
-    if ($snapshotWorkload) {
-        $lineage = if ($snapshotWorkload -eq 'nsh-ui') { 'dev-ui' } else { 'dev-bytecode' }
-        $previousStore = $env:FORGE_STORE
-        try {
-            if ($env:CAIRN_TASK_STORE) { $env:FORGE_STORE = $env:CAIRN_TASK_STORE }
-            $status = @(& $forge store status)
-            $statusExit = $LASTEXITCODE
-        } finally {
-            if ($null -eq $previousStore) { Remove-Item Env:FORGE_STORE -ErrorAction SilentlyContinue }
-            else { $env:FORGE_STORE = $previousStore }
-        }
-        if ($statusExit) { exit $statusExit }
-        $status | ForEach-Object { Write-Host $_ }
-        $remote = $status | Where-Object { $_ -like 'remote stats*' } | Select-Object -First 1
-        if ($remote -and $remote -notmatch '(^|,\s*)0 errors(\s*,|\s*$)') {
-            throw "Forge store errors: $remote"
-        }
-        & pwsh -NoProfile -File (Join-Path $root 'xtask/native-input.ps1') -Lineage $lineage -Check
-        if ($LASTEXITCODE) { exit $LASTEXITCODE }
-        $message = "NSH snapshot: verified $lineage programs and build records"
-        Write-Host $message
-        if ($env:GITHUB_STEP_SUMMARY) { Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value $message }
-    }
+    Invoke-CairnTool $task $args
     exit 0
 } finally {
     Pop-Location

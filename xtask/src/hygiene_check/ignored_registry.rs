@@ -177,57 +177,10 @@ pub(crate) fn check_ci_ignored_test_filters(
         }
     }
     let workflows_dir = workspace.join(".github/workflows");
-    let mut workflows = Vec::new();
-    if workflows_dir.is_dir() {
-        let mut entries = fs::read_dir(&workflows_dir)
-            .map_err(|err| format!("{}: {err}", workflows_dir.display()))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|err| format!("{}: {err}", workflows_dir.display()))?;
-        entries.sort_by_key(fs::DirEntry::file_name);
-        for entry in entries {
-            let path = entry.path();
-            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
-                continue;
-            };
-            if ext != "yml" && ext != "yaml" {
-                continue;
-            }
-            let text =
-                fs::read_to_string(&path).map_err(|err| format!("{}: {err}", path.display()))?;
-            let rel = path
-                .strip_prefix(workspace)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            workflows.push((rel, text));
-        }
-    }
     if !workspace.join(FORGE_VALIDATION).is_file() {
         violations.push(format!("{FORGE_VALIDATION} is missing"));
     }
-    let shared_key_workflows = workflows
-        .iter()
-        .filter(|(_, text)| text.contains("shared-key:"))
-        .map(|(doc, text)| (doc.as_str(), text.as_str()))
-        .collect::<Vec<_>>();
-    if !shared_key_workflows.is_empty() {
-        let keep_alive: BTreeSet<String> = crate::cache_slots::KEEP_ALIVE_PR_SLOTS
-            .iter()
-            .map(|slot| (*slot).to_string())
-            .collect();
-        violations.extend(super::ci_scan::keep_alive_slot_violations(
-            &shared_key_workflows,
-            &keep_alive,
-        ));
-    }
-    let workflow_refs = workflows
-        .iter()
-        .map(|(doc, text)| (doc.as_str(), text.as_str()))
-        .collect::<Vec<_>>();
-    violations.extend(super::ci_scan::cache_action_pairing_violations(
-        &workflow_refs,
-    ));
-    violations.extend(super::ci_scan::cache_action_files_violations(workspace)?);
+    violations.extend(super::ci_scan::workflow_tooling_violations(workspace)?);
     violations.extend(super::ci_scan::workflow_sparse_violations(&workflows_dir)?);
     Ok(())
 }
@@ -249,35 +202,11 @@ pub(crate) fn extract_ci_ignored_test_filters(ci_yml: &str) -> Vec<(usize, Strin
     fn is_statement_separator(tok: &str) -> bool {
         matches!(tok, ";" | "|" | "}" | "&&" | "||")
     }
-    fn is_ps_switch_param(lower: &str) -> bool {
-        matches!(lower, "-verbose" | "-debug" | "-whatif" | "-confirm")
-    }
-    fn is_ps_value_param(lower: &str) -> bool {
-        matches!(
-            lower,
-            "-exe"
-                | "-erroraction"
-                | "-warningaction"
-                | "-informationaction"
-                | "-errorvariable"
-                | "-warningvariable"
-                | "-informationvariable"
-                | "-outvariable"
-                | "-outbuffer"
-                | "-pipelinevariable"
-        )
-    }
     fn is_libtest_value_option(tok: &str) -> bool {
         matches!(
             tok,
             "--test-threads" | "--format" | "--logfile" | "--skip" | "--color" | "-Z"
         )
-    }
-    fn push_filter(filters: &mut Vec<(usize, String)>, line_no: usize, value: Option<String>) {
-        match value {
-            Some(f) if !f.is_empty() && !f.contains('$') => filters.push((line_no, f)),
-            _ => filters.push((line_no, String::new())),
-        }
     }
     let mut filters = Vec::new();
     for (line_idx, raw) in ci_yml.lines().enumerate() {
@@ -287,102 +216,7 @@ pub(crate) fn extract_ci_ignored_test_filters(ci_yml: &str) -> Vec<(usize, Strin
         }
         let line_no = line_idx + 1;
         let tokens: Vec<&str> = trimmed.split_whitespace().collect();
-        if let Some(invoke_idx) = tokens
-            .iter()
-            .position(|tok| clean(tok).eq_ignore_ascii_case("invoke-ignoredtest"))
-        {
-            if invoke_idx > 0 && clean(tokens[invoke_idx - 1]).eq_ignore_ascii_case("function") {
-                continue;
-            }
-            let args = &tokens[invoke_idx + 1..];
-            let mut named_value = false;
-            let mut filter: Option<String> = None;
-            let mut malformed = false;
-            let mut positionals: Vec<String> = Vec::new();
-            for (idx, raw_tok) in args.iter().enumerate() {
-                if is_statement_separator(raw_tok) {
-                    break;
-                }
-                let ends_stmt = raw_tok.ends_with([';', '}']);
-                let cleaned = clean(raw_tok);
-                if cleaned.is_empty() || cleaned == "2>&1" || cleaned == "1>&2" {
-                    if ends_stmt {
-                        break;
-                    }
-                    continue;
-                }
-                if named_value {
-                    named_value = false;
-                    if ends_stmt {
-                        break;
-                    }
-                    continue;
-                }
-                let lower = cleaned.to_ascii_lowercase();
-                if lower == "-filter" {
-                    if filter.is_some() {
-                        malformed = true;
-                    }
-                    match args.get(idx + 1) {
-                        Some(value) if !is_statement_separator(value) => {
-                            filter = Some(clean(value));
-                            named_value = true;
-                        }
-                        _ => malformed = true,
-                    }
-                } else if let Some(colon_val) = lower
-                    .strip_prefix("-filter:")
-                    .map(|_| &cleaned["-filter:".len()..])
-                {
-                    if filter.is_some() {
-                        malformed = true;
-                    }
-                    filter = Some(clean(colon_val));
-                } else if lower.starts_with('-') && lower.len() > 1 {
-                    if !lower.contains(':') && !is_ps_switch_param(&lower) {
-                        if is_ps_value_param(&lower) {
-                            if args
-                                .get(idx + 1)
-                                .is_some_and(|v| !is_statement_separator(v))
-                            {
-                                named_value = true;
-                            } else {
-                                malformed = true;
-                            }
-                        } else {
-                            malformed = true;
-                        }
-                    }
-                } else {
-                    positionals.push(cleaned);
-                }
-                if ends_stmt {
-                    break;
-                }
-            }
-            let chosen = if malformed {
-                None
-            } else if let Some(f) = filter {
-                if positionals.len() <= 1 {
-                    Some(f)
-                } else {
-                    None
-                }
-            } else if positionals.len() == 2 {
-                positionals.into_iter().nth(1)
-            } else {
-                None
-            };
-            push_filter(&mut filters, line_no, chosen);
-            continue;
-        }
         if trimmed.contains("--ignored") {
-            if tokens
-                .iter()
-                .any(|tok| tok.trim_matches(['@', '(', ')', ',', '\'', '"']) == "$Filter")
-            {
-                continue;
-            }
             let exe_idx = tokens
                 .iter()
                 .position(|tok| clean(tok) == "&")
@@ -644,54 +478,29 @@ mod extract_tests {
     }
 
     #[test]
-    fn invoke_named_and_positional_and_direct_shapes_are_parsed() {
+    fn direct_filters_follow_executables_and_libtest_options() {
         let text = concat!(
-            "function Invoke-IgnoredTest {\n",
-            "  $testArgs = @($Filter, '--ignored', '--nocapture', '--exact')\n",
-            "}\n",
-            "Invoke-IgnoredTest -Exe $demoLib -Filter 'sub::hardware_round_trip'\n",
-            "Invoke-IgnoredTest $seamBin 'seam_round_trip'\n",
             "$output = & package-test.exe sub::hardware_round_trip --ignored --nocapture --exact 2>&1\n",
             "& pkg.exe --ignored other_test --exact\n",
-        );
-        assert_eq!(
-            filters(text),
-            vec![
-                (4, "sub::hardware_round_trip".to_string()),
-                (5, "seam_round_trip".to_string()),
-                (6, "sub::hardware_round_trip".to_string()),
-                (7, "other_test".to_string()),
-            ]
-        );
-    }
-
-    #[test]
-    fn unrecognized_shapes_fail_closed_with_an_empty_filter() {
-        for text in [
-            "Invoke-IgnoredTest -Exe $demoLib\n",
-            "Invoke-IgnoredTest -Exe $demoLib -Filter $dynamic\n",
-            "Invoke-IgnoredTest -Exe $demoLib -Filter 'a_test' 'b_test' 'c_test'\n",
-            "& pkg.exe --ignored --exact\n",
-            "& pkg.exe $dynamic --ignored --exact\n",
-        ] {
-            assert_eq!(filters(text), vec![(1, String::new())], "{text}");
-        }
-    }
-
-    #[test]
-    fn non_leading_invoke_switches_case_insensitive_filter_and_valued_libtest_opts_parse() {
-        let text = concat!(
-            "if ($run) { Invoke-IgnoredTest -Verbose -Exe $bin -filter 'sub::a_test' }\n",
-            "& Invoke-IgnoredTest -Exe:$bin -Filter:'sub::b_test'\n",
             "& pkg.exe --ignored --test-threads 1 --format json sub::c_test --exact\n",
         );
         assert_eq!(
             filters(text),
             vec![
-                (1, "sub::a_test".to_string()),
-                (2, "sub::b_test".to_string()),
+                (1, "sub::hardware_round_trip".to_string()),
+                (2, "other_test".to_string()),
                 (3, "sub::c_test".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn missing_and_dynamic_filters_require_review() {
+        for text in [
+            "& pkg.exe --ignored --exact\n",
+            "& pkg.exe $dynamic --ignored --exact\n",
+        ] {
+            assert_eq!(filters(text), vec![(1, String::new())], "{text}");
+        }
     }
 }

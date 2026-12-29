@@ -120,6 +120,8 @@ impl Default for ContentIndexStatus {
 /// process.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContentIndexTask {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_identity: Option<crate::message::FolderIdentity>,
     pub volume_id: u64,
     pub frn: u64,
     pub size: u64,

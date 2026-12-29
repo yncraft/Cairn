@@ -68,7 +68,7 @@ runs:
         key: forge-l1-${{ steps.host.outputs.lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-main
         restore-keys: |
           forge-l1-${{ steps.host.outputs.lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-
-          forge-l1-${{ steps.host.outputs.lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-
+          forge-l1-${{ steps.host.outputs.lineage }}-win-x64-
     - name: Activate Windows toolchain
       shell: pwsh
       env:

@@ -10,8 +10,6 @@ import {
   platform,
   reduceMotion,
   setTheme,
-  shadersAvailable,
-  signal,
 } from "nsh";
 
 import { withSystemAccent } from "../accent";
@@ -32,16 +30,12 @@ import type { ResolvedSurface } from "./surfaces";
 export const terminal = platform.idiom === "terminal";
 export const TERMINAL_ROW = 16;
 export const TERMINAL_COLUMN = 8;
-export const TERMINAL_GAP = 24;
-
 export const tier: "pointer" | "touch" = platform.desktop ? "pointer" : "touch";
 
 export const isDark = () => colorScheme() !== "light";
 
-const selected = signal<AppTheme | null>(null);
-
 export const activeTheme = (): AppTheme =>
-  withSystemAccent(selected() ?? presetTheme, systemAccent());
+  withSystemAccent(presetTheme, systemAccent());
 
 export const activeSpec = (): ThemeSpec => activeTheme().spec;
 
@@ -49,40 +43,21 @@ function systemAccent(): string | null {
   return platform.os === "web" ? null : accentColor();
 }
 
-let selectedTheme: AppTheme | null = null;
 let applied: AppTheme | null = null;
 
-function applyTokens(theme: AppTheme | null): void {
-  const effective = withSystemAccent(theme ?? presetTheme, systemAccent());
-  const next = theme === null && effective === presetTheme ? null : effective;
+effect(() => {
+  const theme = activeTheme();
+  const next = theme === presetTheme ? null : theme;
   if (next === applied) return;
   applied = next;
   setTheme(next ? (next.theme as unknown as Theme) : null);
-}
-
-export function selectTheme(theme: AppTheme | null): void {
-  selectedTheme = theme;
-  applyTokens(theme);
-  selected.set(theme);
-}
-
-effect(() => {
-  void systemAccent();
-  applyTokens(selectedTheme);
 });
-
-export function currentTheme(): string | null {
-  const theme = selected();
-  return theme === null ? null : theme.id;
-}
 
 let epochs = 0;
 const epoch = computed(() => {
-  void selected();
   void systemAccent();
   void colorScheme();
   void reduceMotion();
-  void shadersAvailable();
   void pixelRatio();
   return ++epochs;
 });

@@ -4,6 +4,10 @@ All notable user-facing changes to Cairn are documented in this file.
 
 ## Unreleased
 
+### Breaking changes
+
+- Upgrade the desktop app, CLI and service together. Clients using IPC protocol 3 cannot connect to a service using protocol 4.
+
 ### Improvements
 
 - Make keyboard focus clearer and explain unavailable controls. Show progress on the action that started it and confirm copies after the clipboard write succeeds.
@@ -14,6 +18,10 @@ All notable user-facing changes to Cairn are documented in this file.
 
 ### Bug fixes
 
+- Check for updates only when requested.
+- Refresh open Recycle Bin tabs after a move and prevent permanent deletion while the move is pending.
+- Skip a file replaced while its contents are waiting to be indexed.
+- Stop a move to the Recycle Bin if the selected file has been replaced.
 - Clear the previous row selection as soon as the sort order changes, even while new results are loading.
 - Handle Escape once when closing the folder or journal dialog from its input field.
 - Keep result activation, context menus, and file commands inert while a modal dialog is open, and reject missing or inaccessible open targets with localized toast errors instead of native Windows error dialogs.

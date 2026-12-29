@@ -117,10 +117,10 @@ export function resultCommands(targets: ResultTargets, tab: SearchTab, label: La
     properties: command(bin ? undefined : () => actions.files.properties(path)),
     copyPath: command(() => copy(bin ? item => item.path : resultPath)),
     copyName: command(() => copy(item => item.name)),
-    get remove() { return command(targets.indices.length && (bin || !actions.trash.busy()) ? remove : undefined); },
+    get remove() { return command(targets.indices.length && !actions.trash.busy() ? remove : undefined); },
     restore: command(bin ? () => binOperation("restore") : undefined),
     restoreAll: command(bin ? () => all("restoreAll") : undefined),
-    empty: command(bin ? () => all("empty") : undefined),
+    get empty() { return command(bin && !actions.trash.busy() ? () => all("empty") : undefined); },
   };
 }
 
@@ -157,12 +157,13 @@ export function resultMenu(targets: ResultTargets, tab: SearchTab, label: Label,
   const item = (key: string, command: ResultCommand): MenuItem => {
     const binding = resultCommandBindings[command];
     const shortcut = binding.hint ?? binding.keys[0];
+    const destructive = command === "remove" || command === "empty";
     return {
       label: label(key),
       get disabled() { return !commands[command]; },
-      get disabledReason() { return command === "remove" && !bin && actions.trash.busy() ? label("trash_busy") : undefined; },
+      get disabledReason() { return destructive && actions.trash.busy() ? label("trash_busy") : undefined; },
       get onSelect() { return commands[command]; },
-      destructive: command === "remove" || command === "empty",
+      destructive,
       shortcut,
     };
   };

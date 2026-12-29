@@ -277,13 +277,9 @@ export const winui = defineTheme({
     presets: {
       popoverEnter: { fromScale: 0.98, fromY: -6, spring: "smooth" },
       dialogEnter: { fromScale: 1.05, spring: "bouncy" },
-      indicatorGlide: { spring: "snappy" },
-      reveal: { spring: "smooth" },
       spin: { duration: 1200, easing: "linear" },
-      pulse: { duration: 1600, easing: "in-out-cubic" },
       sweep: { duration: 1200, easing: "in-out-cubic" },
       shake: { duration: 380, easing: "out-cubic" },
-      themeSwitch: { duration: 167 },
     },
   },
   controls: {

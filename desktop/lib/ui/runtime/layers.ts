@@ -162,20 +162,6 @@ export function layerMaterialMode(
   );
 }
 
-export function materialMode(
-  platformOs: string,
-  version: string,
-  place: Layer,
-  nested = false,
-  spec: MaterialSpec | null | undefined = null,
-  options: MaterialModeOptions = {},
-): MaterialMode {
-  const layer = LAYERS[place];
-  const touch = options.touch ?? false;
-  const host = touch ? layer.host.touch : layer.host.desktop;
-  return layerMaterialMode(platformOs, version, place, host, nested, spec, options);
-}
-
 function macosMaterialName(
   layer: Layer,
   touch: boolean,

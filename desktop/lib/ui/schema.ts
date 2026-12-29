@@ -53,10 +53,6 @@ export type PairedForegroundKey =
 
 export type ChartColorKey = "chart-1" | "chart-2" | "chart-3" | "chart-4" | "chart-5";
 
-export type DerivedColorKey = PairedForegroundKey | ChartColorKey;
-
-export type AppearanceColorKey = CoreColorKey | DerivedColorKey;
-
 export type AnyColorKey = CoreColorKey | FixedColorKey | PairedForegroundKey;
 
 export interface CorePalette {
@@ -142,26 +138,6 @@ export type MaterialSpec = {
   readonly blur: BlurMaterial;
   readonly tint?: ColorExpr;
 };
-
-export interface GradientStop {
-  readonly color: ColorExpr;
-  readonly at?: number | readonly [start: number, end: number];
-}
-
-export type GradientSpec =
-  | {
-      readonly type: "linear";
-      readonly angle?: number;
-      readonly repeating?: boolean;
-      readonly stops: readonly GradientStop[];
-    }
-  | {
-      readonly type: "radial";
-      readonly shape?: "circle" | "ellipse";
-      readonly position?: string;
-      readonly repeating?: boolean;
-      readonly stops: readonly GradientStop[];
-    };
 
 export type SurfaceRole =
   | "card"
@@ -338,8 +314,6 @@ export interface MotionSpringsSpec {
   readonly bouncy?: MotionSpringSpec | null;
 }
 
-export type ThemeSwitchKind = "none" | "fade" | "dissolve" | "radial-wipe";
-
 export interface MotionSpec {
   readonly instant: TimingSpec;
   readonly fast: TimingSpec;
@@ -363,25 +337,13 @@ export interface MotionSpec {
       readonly timing: "fast" | "base" | "slow";
       readonly spring?: boolean | SpringRole;
     };
-    readonly indicatorGlide: {
-      readonly timing: "fast" | "base";
-      readonly spring?: boolean | SpringRole;
-    };
-    readonly reveal?: {
-      readonly spring?: boolean | SpringRole;
-    };
     readonly press?: {
       readonly timing?: TimingSpec;
       readonly spring?: boolean | SpringRole;
     };
     readonly spin: TimingSpec;
-    readonly pulse: TimingSpec;
     readonly sweep: TimingSpec;
     readonly shake: TimingSpec;
-    readonly themeSwitch: {
-      readonly kind: ThemeSwitchKind;
-      readonly duration: number;
-    };
   };
 }
 
@@ -771,8 +733,6 @@ function validateMaterialReferences(spec: ThemeSpec): void {
   }
 }
 
-const patches = new WeakMap<AppTheme, ThemePatch>();
-
 export function defineTheme(input: ThemeSpec | ThemePatch): AppTheme {
   let spec: ThemeSpec;
   if ("extends" in input) {
@@ -800,21 +760,10 @@ export function defineTheme(input: ThemeSpec | ThemePatch): AppTheme {
     spec = input;
   }
   validateMaterialReferences(spec);
-  const theme: AppTheme = {
+  return {
     id: spec.id,
     label: spec.label,
     theme: compileNshTheme(spec),
     spec,
   };
-  if ("extends" in input) patches.set(theme, input);
-  return theme;
-}
-
-export function themePatch(theme: AppTheme): ThemePatch | undefined {
-  return patches.get(theme);
-}
-
-export function inheritedSpec(theme: AppTheme): ThemeSpec | undefined {
-  const patch = patches.get(theme);
-  return patch === undefined ? undefined : patch.extends;
 }

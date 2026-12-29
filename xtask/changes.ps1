@@ -1,15 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
-param([string[]]$Paths, [string]$Warmup)
+param([string[]]$Paths, [string]$Warmup, [string[]]$UiHostRefs)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'ci-cache-class.ps1')
 
 $workloads = @{
     'engine-tests' = @{ stage = 'engine'; name = 'Engine & Tooling'; lineage = 'dev-engine' }
     'desktop-tests' = @{ stage = 'desktop'; name = 'Desktop & Setup'; lineage = 'dev-desktop' }
-    'quality-workspace' = @{ stage = 'rust-quality'; name = 'Quality / Workspace'; lineage = 'quality-workspace' }
+    'quality-workspace' = @{ stage = 'rust-quality'; lineage = 'quality-workspace' }
     'nsh-ui' = @{ stage = 'ui'; name = 'Desktop UI'; lineage = 'dev-ui' }
-    'nsh-bindings' = @{ stage = 'bindings'; name = 'Desktop Bindings'; lineage = 'dev-bytecode' }
-    'nsh-bytecode' = @{ lineage = 'dev-bytecode' }
+    'nsh-bytecode' = @{ stage = 'bindings'; name = 'Desktop Bindings'; lineage = 'dev-bytecode' }
     'release-engine' = @{ lineage = 'release-engine' }
     'release-desktop' = @{ lineage = 'release-desktop' }
 }
@@ -25,18 +24,17 @@ if ($Warmup) {
 $cold = $env:CAIRN_COLD_RUN -eq 'true'
 $diffFailed = $false
 $event = $env:GITHUB_EVENT_NAME
-if (!$PSBoundParameters.ContainsKey('Paths') -and $event -eq 'push') {
-    $cold = $true
-    $Paths = @()
-} elseif (!$PSBoundParameters.ContainsKey('Paths') -and @('pull_request', 'merge_group') -contains $event) {
-    $diff = [Diagnostics.ProcessStartInfo]::new('git', 'diff --name-only --no-renames -z HEAD^1 HEAD --')
+$push = $event -eq 'push'
+if (!$PSBoundParameters.ContainsKey('Paths') -and (($push -and $env:CAIRN_PUSH_BASE) -or $event -in 'pull_request','merge_group')) {
+    $base = if ($push) { $env:CAIRN_PUSH_BASE } else { 'HEAD^1' }
+    $diff = [Diagnostics.ProcessStartInfo]::new('git', "diff --name-only --no-renames -z $base HEAD --")
     $diff.WorkingDirectory = Split-Path -Parent $PSScriptRoot
     $diff.RedirectStandardOutput = $true
     $git = [Diagnostics.Process]::Start($diff)
     $files = $git.StandardOutput.ReadToEnd()
     $git.WaitForExit()
     if ($git.ExitCode) {
-        if ($event -eq 'pull_request') { throw 'Cannot classify the pull request merge' }
+        if ($event -ne 'merge_group') { throw "Cannot classify $event changes" }
         $Paths = @()
         $diffFailed = $true
     } else {
@@ -44,7 +42,9 @@ if (!$PSBoundParameters.ContainsKey('Paths') -and $event -eq 'push') {
     }
 }
 
-if ($diffFailed -or @($Paths | Where-Object { Test-CacheInputPath $_ }).Count) { $cold = $true }
+$coordinate = $push -and ('CHANGELOG.md' -cin $Paths -or 'desktop/nsh.json' -cin $Paths)
+$native = @($Paths | Where-Object { Test-CacheInputPath $_ }).Count -gt 0
+$cold = $cold -or $diffFailed -or $native -or ($push -and !$Paths.Count)
 
 $work = [Collections.Generic.HashSet[string]]::new()
 foreach ($path in $Paths) {
@@ -57,20 +57,18 @@ foreach ($path in $Paths) {
     }
 }
 
-$full = !$Paths.Count -or $work.Contains('full')
+$full = !$Paths.Count -or $work.Contains('full') -or ($push -and $native)
 $rust = $full -or $work.Contains('engine')
 $ui = $full -or $work.Contains('ui')
-$stages = @(
-    if ($rust) {
-        $workloads['quality-workspace']
-    } elseif ($work.Contains('workflow')) {
-        @{ stage = 'automation'; name = 'Repository & Workflow Checks'; lineage = 'dev-engine' }
-    } elseif ($ui) {
-        @{ stage = 'repository'; name = 'Repository Gates'; lineage = 'dev-engine' }
-    } else {
-        @{ stage = 'docs'; name = 'Documentation Gates'; lineage = 'dev-engine' }
-    }
-)
+$quality = if ($rust) {
+    $workloads['quality-workspace']
+} elseif ($work.Contains('workflow')) {
+    @{ stage = 'automation'; lineage = 'dev-engine' }
+} elseif ($ui) {
+    @{ stage = 'repository'; lineage = 'dev-engine' }
+} else {
+    @{ stage = 'docs'; lineage = 'dev-engine' }
+}
 
 $reference = $env:GITHUB_EVENT_NAME -eq 'pull_request' -or $env:CAIRN_COLD_RUN -eq 'true' -or $env:CAIRN_REFERENCE_RUN -eq 'true'
 $tests = @(
@@ -80,36 +78,34 @@ $tests = @(
     }
 )
 
-$desktop = @(
-    if ($ui) {
-        $workloads['nsh-ui']
-        if (!$rust) { $workloads['nsh-bindings'] }
+$splitUi = $ui -and $event -eq 'pull_request' -and $env:CAIRN_COLD_RUN -ne 'true'
+if ($splitUi) {
+    if (!$PSBoundParameters.ContainsKey('Paths')) {
+        $key = (& "$PSScriptRoot/native-input.ps1" -Lineage dev-ui | ConvertFrom-Json).key
+        $UiHostRefs = gh api "repos/$env:GITHUB_REPOSITORY/actions/caches?key=$key" --paginate --jq '.actions_caches[].ref'
+        if ($LASTEXITCODE) { throw 'Cannot read the NSH host cache scopes' }
     }
-)
-$splitUi = $ui -and !$cold -and $env:GITHUB_REF -notlike 'refs/heads/main'
+    $splitUi = $env:GITHUB_REF -cin $UiHostRefs -or "refs/heads/$env:GITHUB_BASE_REF" -cin $UiHostRefs
+    if ($splitUi) { $cold = $false }
+}
 $desktopJobs = @(
     if ($splitUi) {
-        foreach ($part in 1, 2) {
-            $headless = $workloads['nsh-ui'].Clone()
-            $headless.stage = 'headless'
-            $headless.name = "Desktop UI / Headless ($part/2)"
-            $headless.shard = "$part/2"
-            $headless.publish = 'false'
-            $headless
+        $parts = 3
+        foreach ($part in 1..$parts) {
+            $job = $workloads['nsh-ui'].Clone()
+            $job.shard = "$part/$parts"
+            $job.name = "Desktop UI ($($job.shard))"
+            $job.publish = 'false'
+            $job
         }
-        $windows = $workloads['nsh-ui'].Clone()
-        $windows.stage = 'windows'
-        $windows.name = 'Desktop UI / Win32'
-        $windows.publish = 'false'
-        $windows
     } elseif ($ui) {
         $workloads['nsh-ui']
     }
-    if ($ui -and !$rust) { $workloads['nsh-bindings'] }
+    if ($ui -and !$rust) { $workloads['nsh-bytecode'] }
 )
 "rust=$($rust.ToString().ToLowerInvariant())"
-"verify=$(ConvertTo-Json -InputObject $stages -Compress)"
+"coordinate=$($coordinate.ToString().ToLowerInvariant())"
+"quality=$(ConvertTo-Json -InputObject $quality -Compress)"
 "tests=$(ConvertTo-Json -InputObject $tests -Compress)"
-"desktop=$(ConvertTo-Json -InputObject $desktop -Compress)"
 "desktop_jobs=$(ConvertTo-Json -InputObject $desktopJobs -Compress)"
 "cache=$(if ($cold) { 'cold' } else { 'warm' })"

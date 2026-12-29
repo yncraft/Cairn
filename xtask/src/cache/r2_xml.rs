@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use super::store::{DeleteFailure, ListedObject};
+use super::{DeleteFailure, ListedObject};
 use quick_xml::Reader;
 use quick_xml::escape::unescape;
 use quick_xml::events::Event;
@@ -215,12 +215,4 @@ fn resolve_xml_ref(value: &str) -> String {
         "apos" => "'".to_string(),
         _ => String::new(),
     }
-}
-
-#[cfg(test)]
-pub(crate) fn parse_delete_objects_for_tests(
-    xml: &str,
-    requested: &[String],
-) -> (Vec<String>, Vec<DeleteFailure>) {
-    parse_delete_objects(xml, requested)
 }

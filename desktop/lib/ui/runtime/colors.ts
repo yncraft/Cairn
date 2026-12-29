@@ -3,7 +3,7 @@
 import type { Tokens } from "nsh";
 import { token } from "nsh";
 
-import { oklchToHex6, replaceRelativeColors } from "../relative-color";
+import { replaceRelativeColors } from "../relative-color";
 import type { ColorExpr, Mode, ModeOrFlat, ToneColorKey } from "../schema";
 import { activeSpec, cache, isDark, readMode } from "./state";
 
@@ -197,8 +197,6 @@ export const tints: Record<"primary" | ToneColorKey, string> = {
   },
 };
 
-export type Tone = "neutral" | "primary" | ToneColorKey;
-
 const PAIRED_INK = {
   secondary: "secondaryForeground",
   accent: "accentForeground",
@@ -212,18 +210,6 @@ export function pairedInk(
   if (resolveColor(fill) !== resolveColor(colors[role])) return undefined;
   return colors[PAIRED_INK[role]];
 }
-
-export const toneColor = (tone: Tone): string =>
-  tone === "neutral"
-    ? colors.mutedForeground
-    : tone === "primary"
-      ? colors.primaryInk
-      : colors[tone];
-
-export const toneTint = (tone: Tone): string =>
-  tone === "neutral"
-    ? alpha(colors.mutedForeground, activeSpec().tokens.tintAlpha[isDark() ? "dark" : "light"])
-    : tints[tone];
 
 const THEME_COLOR_TOKENS = new Set<string>(Object.values(COLOR_TOKENS));
 
@@ -275,69 +261,4 @@ function resolveColor0(expr: ModeOrFlat<ColorExpr | "none" | null> | undefined):
     return unwrapped.alpha === undefined ? base : alpha(base, unwrapped.alpha);
   }
   return null;
-}
-
-function chartAt(index: 0 | 1 | 2 | 3 | 4): string {
-  const m = cache();
-  const cached = m.charts.get(index);
-  if (cached !== undefined) return cached;
-  const value = chartAt0(index);
-  m.charts.set(index, value);
-  return value;
-}
-
-function chartAt0(index: 0 | 1 | 2 | 3 | 4): string {
-  return [colors.primary, colors.info, colors.success, colors.warning, colors.destructive][index]!;
-}
-
-export const chart = {
-  get chart1() {
-    return chartAt(0);
-  },
-  get chart2() {
-    return chartAt(1);
-  },
-  get chart3() {
-    return chartAt(2);
-  },
-  get chart4() {
-    return chartAt(3);
-  },
-  get chart5() {
-    return chartAt(4);
-  },
-};
-
-export function identityColor(key: string): {
-  background: string;
-  foreground: string;
-  border: string;
-} {
-  const h = identityHue(key);
-  return isDark()
-    ? {
-        background: oklchToHex6(0.3, 0.05, h),
-        foreground: oklchToHex6(0.82, 0.11, h),
-        border: oklchToHex6(0.36, 0.06, h),
-      }
-    : {
-        background: oklchToHex6(0.97, 0.032, h),
-        foreground: oklchToHex6(0.5, 0.145, h),
-        border: oklchToHex6(0.89, 0.05, h),
-      };
-}
-
-const IDENTITY_HUES = 12;
-
-function fnv1a(text: string): number {
-  let h = 2166136261;
-  for (const c of text) {
-    h ^= c.codePointAt(0) ?? 0;
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-function identityHue(key: string): number {
-  return (fnv1a(key) % IDENTITY_HUES) * (360 / IDENTITY_HUES);
 }

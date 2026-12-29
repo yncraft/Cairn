@@ -267,12 +267,9 @@ export const baseSpec: ThemeSpec = {
     presets: {
       popoverEnter: { fromScale: 0.96, fromY: 0, timing: "fast" },
       dialogEnter: { fromScale: 0.96, fromY: 0, timing: "base" },
-      indicatorGlide: { timing: "fast" },
       spin: { duration: 800, easing: "linear" },
-      pulse: { duration: 2000, easing: "in-out-cubic" },
       sweep: { duration: 800, easing: "in-out-cubic" },
       shake: { duration: 400, easing: "out-cubic" },
-      themeSwitch: { kind: "fade", duration: 200 },
     },
   },
   controls: {

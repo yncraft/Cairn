@@ -15,21 +15,24 @@ pub(crate) fn configure_dev(command: &mut Command) -> Result<(), String> {
 
 #[cfg(windows)]
 fn configure_msvc(command: &mut Command) -> Result<(), String> {
-    if [
-        "CC_x86_64-pc-windows-msvc",
-        "CC_x86_64_pc_windows_msvc",
-        "HOST_CC",
-        "CC",
-    ]
-    .iter()
-    .any(|name| env::var_os(name).is_some())
-    {
+    const TARGET: &str = "x86_64-pc-windows-msvc";
+    let mut defaults = ["CC", "CXX"]
+        .into_iter()
+        .filter(|var| {
+            env::var_os(var).is_none()
+                && env::var_os(format!("HOST_{var}")).is_none()
+                && env::var_os(format!("{var}_{TARGET}")).is_none()
+                && env::var_os(format!("{var}_x86_64_pc_windows_msvc")).is_none()
+        })
+        .peekable();
+    if defaults.peek().is_none() {
         return Ok(());
     }
 
-    let cl = find_msvc_tools::find_tool("x86_64-pc-windows-msvc", "cl.exe")
-        .ok_or("MSVC x64 compiler not found")?;
-    command.env("HOST_CC", cl.path());
+    let cl = find_msvc_tools::find_tool(TARGET, "cl.exe").ok_or("MSVC x64 compiler not found")?;
+    for var in defaults {
+        command.env(format!("HOST_{var}"), cl.path());
+    }
     for (key, value) in cl.env() {
         if key == "INCLUDE" {
             command.env(key, value);

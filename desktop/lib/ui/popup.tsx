@@ -1,13 +1,12 @@
 // Derived from NSH examples/nsh-gallery-ui (Apache-2.0, © Longbridge); modified. See NOTICE.
 
 import { space } from "./spacing";
-import type { JSX, StyleProp, TextStyle, ViewStyle } from "nsh";
+import type { JSX, StyleProp, ViewStyle } from "nsh";
 import { horizontalSizeClass, platform, reduceMotion, View } from "nsh";
 
 import {
   colors,
   control,
-  font,
   metrics,
   motion,
   rounded,
@@ -38,27 +37,6 @@ export function menuIsPopup(): boolean {
 
 export function menuPresentsPopup(presentation?: MenuPresentation): boolean {
   return presentation === "popover" || (presentation !== "sheet" && menuIsPopup());
-}
-
-interface DialogTextLook {
-  class: string;
-  rest: TextStyle | undefined;
-}
-
-export function dialogTitle(): DialogTextLook {
-  return lookClasses({
-    fontSize: platform.desktop ? 17 : 20,
-    fontWeight: font.weight("title"),
-    color: colors.foreground,
-  });
-}
-
-export function dialogText(): DialogTextLook {
-  return lookClasses({
-    fontSize: font.size("body"),
-    lineHeight: font.lineHeight("body"),
-    color: colors.mutedForeground,
-  });
 }
 
 export function backdrop(): ViewStyle {

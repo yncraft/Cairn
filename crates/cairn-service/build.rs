@@ -10,12 +10,12 @@ fn main() {
     let icon = icon_path(&root);
     configure_program(&icon, &root.join("crates/cairn-shared/build_winres.rs"));
     println!(
-        "cargo:rerun-if-changed={}",
+        "cargo::rerun-if-changed={}",
         root.join("crates/cairn-shared/identity.rs").display()
     );
-    println!("cargo:rerun-if-env-changed=RC");
-    println!("cargo:rerun-if-env-changed=WindowsSdkVerBinPath");
-    println!("cargo:rerun-if-env-changed=WindowsSdkDir");
+    println!("cargo::rerun-if-env-changed=RC");
+    println!("cargo::rerun-if-env-changed=WindowsSdkVerBinPath");
+    println!("cargo::rerun-if-env-changed=WindowsSdkDir");
 
     #[cfg(windows)]
     if should_embed_winres()
@@ -44,7 +44,7 @@ fn main() {
         match status {
             Ok(s) if s.success() => {
                 println!(
-                    "cargo:rustc-link-arg-bin=CairnService={}",
+                    "cargo::rustc-link-arg-bin=CairnService={}",
                     res_path.display()
                 );
             }
