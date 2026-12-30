@@ -20,7 +20,7 @@
   <p>
     <a href="LICENSE"><img alt="Apache-2.0 许可证" height="24" src="https://img.shields.io/github/license/yncraft/Cairn?style=for-the-badge&amp;label=LICENSE&amp;labelColor=3F444A&amp;color=6B6E75"></a>
     <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/-Rust-786B65?style=for-the-badge&amp;logo=rust&amp;logoColor=white&amp;labelColor=3F444A" height="24" alt="Rust" title="Rust"></a>
-    <a href="https://github.com/longbridge/nsh"><img src="https://img.shields.io/badge/UI-NSH-5A6F73?style=for-the-badge&amp;labelColor=3F444A" height="24" alt="NSH" title="NSH"></a>
+    <a href="https://github.com/longbridge/nsh"><img src="https://img.shields.io/badge/-NSH-5A6F73?style=for-the-badge&amp;logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCI%2BPHBhdGggZD0iTTEwLjYgNTUuN1YyOS4yYTIxLjQgMjEuNCAwIDAgMSA0Mi44IDB2MjYuNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjZmZmIiBzdHJva2Utd2lkdGg9IjEyLjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPjxjaXJjbGUgY3g9IjMyIiBjeT0iNDAuNiIgcj0iNyIgZmlsbD0iI2ZmZiIvPjwvc3ZnPg%3D%3D&amp;labelColor=3F444A" height="24" alt="NSH" title="NSH"></a>
     <a href="docs/engineering/indexing.md"><img src="https://img.shields.io/badge/Index-NTFS%20%2F%20USN-566778?style=for-the-badge&amp;labelColor=3F444A" height="24" alt="NTFS / USN" title="NTFS / USN"></a>
     <a href="https://github.com/quickwit-oss/tantivy"><img src="https://img.shields.io/badge/Search-Tantivy-5C6E64?style=for-the-badge&amp;labelColor=3F444A" height="24" alt="Tantivy" title="Tantivy"></a>
   </p>
