@@ -26,13 +26,18 @@
 
 ### 密钥与 OTA 发布
 
-- `root.secret` 离线保管，永不入库、永不进 CI；`NSH_RELEASE_KEY`、`NSH_RELEASE_CERT`、`NSH_UPDATE_KEY` 仅存 CI secret。当前 release 证书到期日：2027-12-19。
-- OTA 与完整发布按目标标签串行执行。OTA 沿用已发布的原生代码、扩展和宿主依赖，build 须高于内置与已发布的包。发布后将 build 写回默认分支的 `desktop/nsh.json`。
+- 发布负责人应加密离线备份签名材料，登记保管位置、恢复人和到期日。`root.secret` 只用于离线签发 OTA 证书。当前证书于 2027-12-19 到期，提前 60 天演练恢复与续签。
+- 迁移前，用 `NSH_UPDATE_KEY` 试签本地清单，用 `NSH_RELEASE_KEY` 和 `NSH_RELEASE_CERT` 试签界面包，分别按已发布标签中的[公钥和信任根](../../crates/cairn-shared/identity.rs)验签。复制到 `release` 环境后复验。确认旧标签重跑对仓库级密钥的依赖已解除，再经批准删除仓库级副本。
+- OTA 发布密钥遗失时，用原根为新密钥签发证书。根私钥遗失时，通过仍受信任的完整更新交付新根。清单密钥轮换前，用原密钥签发包含新公钥的过渡版本。错过过渡版本的用户和原密钥失效后仍使用旧公钥的用户，需要从可信渠道手动安装。
+- 从 `main` 运行 OTA，默认发布触发时的提交。指定 `source_ref` 时，提交须属于触发时的 `main` 历史。
+- OTA 与完整发布按目标标签串行执行，共用 `release` 环境。OTA 沿用已发布的原生代码、扩展和宿主依赖，build 须高于内置与已发布的包。发布后将 build 写回默认分支的 `desktop/nsh.json`。
 - 搜索应用的原生接口变更后，用 `nsh compat record desktop/ext/<模块名>` 更新对应的 API 记录。签包前复用绑定检查，核对 TSX 调用与实际宿主声明。
 
 ## 3. 发布门禁与自动化工作流
 
 `main` 上的 `CHANGELOG.md` 或 `desktop/nsh.json` 变更由 CI 调用[发布协调器](../../.github/workflows/release-coordinator.yml)。涉及原生输入时，CI 先完成[验证](testing.md)与缓存发布。协调器更新发布 PR 前核对主分支上这两个文件，跳过过期计划。注解标签指向触发协调的提交。
+
+手动发布从 `main` 调度。标签提交负责构建和打包，独立签名作业使用工作流触发提交的工具，按目标版本的应用身份签署安装包清单。
 
 ### 构建与缓存
 

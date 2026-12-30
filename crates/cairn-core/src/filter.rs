@@ -783,10 +783,11 @@ mod tests {
         assert!(!f_my.matches(ts_aug));
 
         let f_yymmdd = DateFilter::parse("260702").unwrap();
-        let ts_target = ymd_to_timestamp(2026, 7, 2) + 3600;
-        let ts_other = ymd_to_timestamp(2026, 7, 3) + 3600;
-        assert!(f_yymmdd.matches(ts_target));
-        assert!(!f_yymmdd.matches(ts_other));
+        let july_2_midnight_utc = 1_782_950_400;
+        assert!(!f_yymmdd.matches(july_2_midnight_utc - 1));
+        assert!(f_yymmdd.matches(july_2_midnight_utc));
+        assert!(f_yymmdd.matches(july_2_midnight_utc + 86_399));
+        assert!(!f_yymmdd.matches(july_2_midnight_utc + 86_400));
 
         assert!(DateFilter::parse("january").is_some());
         assert!(DateFilter::parse("december").is_some());

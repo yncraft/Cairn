@@ -1,4 +1,4 @@
-name: Actions Cache GC
+name: Cache GC
 
 on:
   schedule:
@@ -35,7 +35,8 @@ jobs:
         run: ./scripts/xtask.ps1 cache gc --remote
 
   actions-cache:
-    name: Prune Closed PR Actions Caches
+    name: Prune Actions caches
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     permissions:
@@ -43,131 +44,12 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - name: Delete caches for closed pull requests
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Prune closed PR and superseded main caches
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-          import subprocess
-          import sys
-
-          repo = os.environ["GH_REPO"]
-          list_proc = subprocess.run(
-              [
-                  "gh",
-                  "api",
-                  "--paginate",
-                  f"/repos/{repo}/actions/caches?per_page=100",
-                  "--jq",
-                  ".actions_caches[] | {id, ref, key, created_at}",
-              ],
-              capture_output=True,
-              text=True,
-          )
-          if list_proc.returncode != 0:
-              sys.exit(f"Failed to list repository caches: {list_proc.stderr.strip()}")
-
-          pr_pattern = re.compile(r"^refs/pull/(\d+)/merge$")
-          l1_lineage_pattern = re.compile(r"^(forge-l1-[a-z0-9-]+-win-x64)-")
-          pr_states: dict[int, str] = {}
-          main_lineages: dict[str, list[dict]] = {}
-          scanned = 0
-          preserved_open = 0
-          deleted = 0
-          already_gone = 0
-          pruned_main = 0
-          kept_main = 0
-
-          def delete_cache(cache_id: int, label: str) -> bool:
-              global already_gone
-              del_proc = subprocess.run(
-                  ["gh", "api", "--method", "DELETE", f"/repos/{repo}/actions/caches/{cache_id}"],
-                  capture_output=True,
-                  text=True,
-              )
-              if del_proc.returncode != 0:
-                  detail = f"{del_proc.stdout}\n{del_proc.stderr}".strip()
-                  if "404" in detail or "not found" in detail.lower():
-                      print(f"Cache {cache_id} ({label}) already gone; skipping.")
-                      already_gone += 1
-                      return False
-                  sys.exit(f"Failed to delete cache {cache_id} ({label}): {detail}")
-              return True
-
-          for line in list_proc.stdout.splitlines():
-              line = line.strip()
-              if not line:
-                  continue
-              entry = json.loads(line)
-              ref = entry.get("ref") or ""
-              key = entry.get("key") or ""
-              if ref == "refs/heads/main":
-                  lineage_match = l1_lineage_pattern.match(key)
-                  if lineage_match:
-                      main_lineages.setdefault(lineage_match.group(1), []).append(entry)
-                  continue
-              m = pr_pattern.match(ref)
-              if not m:
-                  continue
-              scanned += 1
-              pr_num = int(m.group(1))
-              state = pr_states.get(pr_num)
-              if state is None:
-                  pr_proc = subprocess.run(
-                      ["gh", "api", f"/repos/{repo}/pulls/{pr_num}", "--jq", ".state"],
-                      capture_output=True,
-                      text=True,
-                  )
-                  if pr_proc.returncode != 0:
-                      print(f"Skipping PR #{pr_num}: could not read state ({pr_proc.stderr.strip()})")
-                      pr_states[pr_num] = "unknown"
-                      continue
-                  state = pr_proc.stdout.strip()
-                  pr_states[pr_num] = state
-
-              if state == "open":
-                  preserved_open += 1
-                  continue
-              if state != "closed":
-                  continue
-
-              if delete_cache(entry["id"], f"PR #{pr_num}"):
-                  deleted += 1
-
-          for lineage, entries in sorted(main_lineages.items()):
-              entries.sort(key=lambda item: item.get("created_at") or "", reverse=True)
-              kept_main += min(len(entries), 2)
-              for stale in entries[2:]:
-                  if delete_cache(stale["id"], lineage):
-                      pruned_main += 1
-
-          rows = [
-              ("Scanned", f"{scanned} PR caches"),
-              ("Deleted", f"{deleted} closed PR caches"),
-              ("Main L1", f"kept {kept_main}, pruned {pruned_main}"),
-              ("Missing", f"{already_gone} already gone"),
-              ("Preserved", f"{preserved_open} open PR caches"),
-          ]
-          col0 = max(len("METRIC"), len("PASS"), max(len(k) for k, _ in rows))
-          col1 = max(len("VALUE"), max(len(v) for _, v in rows))
-          footer_detail = f"deleted {deleted} PR + {pruned_main} main, preserved {preserved_open} PR + {kept_main} main"
-          total_w = max(col0 + 2 + col1, col0 + 2 + len(footer_detail))
-          use_color = os.environ.get("GITHUB_ACTIONS") == "true" and not os.environ.get("NO_COLOR")
-          ch = "─" if use_color else "-"
-          bold = "\x1b[1m" if use_color else ""
-          dim = "\x1b[2m" if use_color else ""
-          green = "\x1b[1;32m" if use_color else ""
-          reset = "\x1b[0m" if use_color else ""
-          print(f"{bold}GitHub Actions PR Cache GC{reset}\n")
-          print(f"  {dim}{'METRIC':<{col0}}  VALUE{reset}")
-          print(f"  {dim}{ch * col0}  {ch * col1}{reset}")
-          for key, value in rows:
-              print(f"  {key:<{col0}}  {value}")
-          print(f"  {dim}{ch * total_w}{reset}")
-          print(f"  {green}{'PASS':<{col0}}{reset}  {footer_detail}")
-          PY
+        run: python3 .github/scripts/cache_gc.py --apply

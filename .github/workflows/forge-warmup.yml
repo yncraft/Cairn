@@ -1,4 +1,4 @@
-name: Warm Forge store
+name: Cache Warmup
 
 on:
   workflow_dispatch:

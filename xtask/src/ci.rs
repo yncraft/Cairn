@@ -376,6 +376,7 @@ impl Mutants {
             .env("CARGO", home.join("bin/forge.exe"))
             .args([
                 "mutants",
+                "--gitignore=true",
                 "--cargo-arg=--locked",
                 "-p",
                 "cairn-core",
@@ -393,6 +394,8 @@ impl Mutants {
         }
         if let Some(jobs) = self.jobs {
             command.arg("--jobs").arg(jobs.to_string());
+        } else if std::env::var_os("CARGO_MUTANTS_JOBS").is_none() {
+            command.env("CARGO_MUTANTS_JOBS", "2");
         }
         if let Some(diff) = self.in_diff {
             command.arg("--in-diff").arg(diff);

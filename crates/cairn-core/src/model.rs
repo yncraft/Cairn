@@ -173,7 +173,16 @@ pub const CONTENT_INDEX_EXTENSIONS: &[&str] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::FileRecord;
+    use super::*;
+
+    #[test]
+    fn file_attributes_preserve_writability_independently_of_visibility() {
+        assert_eq!(flags_from_win32_attributes(WIN32_ATTR_HIDDEN), FLAG_HIDDEN);
+        assert_eq!(
+            flags_from_win32_attributes(WIN32_ATTR_HIDDEN | WIN32_ATTR_READONLY),
+            FLAG_HIDDEN | FLAG_READONLY
+        );
+    }
 
     #[test]
     fn volume_id_roundtrips_every_ascii_drive_letter() {
