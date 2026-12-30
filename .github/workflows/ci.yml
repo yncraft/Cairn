@@ -8,6 +8,13 @@ on:
     branches: ["main"]
     paths:
       - "CHANGELOG.md"
+      - ".github/workflows/ci.yml"
+      - ".github/workflows/bytecode.yml"
+      - ".github/actions/setup-windows-rust/action.yml"
+      - ".github/actions/restore-nsh-host/action.yml"
+      - ".github/actions/save-forge-cache/**"
+      - ".github/actions/release-programs/action.yml"
+      - "xtask/changes.ps1"
       - "**/Cargo.toml"
       - "Cargo.lock"
       - "crates/**"
