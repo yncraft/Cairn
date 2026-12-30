@@ -202,16 +202,20 @@ pub(crate) fn discover_forge_home(workspace: &Path, explicit: Option<PathBuf>) -
     {
         return Some(workspace.join(home));
     }
-    discover_forge_in_tools(&workspace)
-}
-
-fn discover_forge_in_tools(workspace: &Path) -> Option<PathBuf> {
-    let pin: toml::Table = include_str!("../../forge-toolchain.toml").parse().ok()?;
-    let version = pin.get("version")?.as_str()?;
-    let home = workspace
-        .join("target/tools")
-        .join(format!("forge-v{version}"));
-    home.join("bin/forge.exe").is_file().then_some(home)
+    let output = Command::new("pwsh")
+        .current_dir(workspace)
+        .args([
+            "-NoProfile",
+            "-File",
+            "scripts/install-forge.ps1",
+            "-ResolveOnly",
+        ])
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| PathBuf::from(String::from_utf8_lossy(&output.stdout).trim()))
 }
 
 pub(crate) const POLICY: &[&str] = &["--no-llvm-fallback", "--locked"];
@@ -491,19 +495,6 @@ mod tests {
             .map(PathBuf::from)
             .collect();
         assert_eq!(paths, [home, pinned]);
-    }
-
-    #[test]
-    fn discovery_only_uses_the_pinned_version() {
-        let tmp = tempfile::tempdir().unwrap();
-        let pin: toml::Table = include_str!("../../forge-toolchain.toml").parse().unwrap();
-        let version = pin["version"].as_str().unwrap();
-        let home = tmp.path().join(format!("target/tools/forge-v{version}"));
-        for dir in [tmp.path().join("target/tools/forge-v99.0.0"), home.clone()] {
-            fs::create_dir_all(dir.join("bin")).unwrap();
-            fs::write(dir.join("bin/forge.exe"), "").unwrap();
-        }
-        assert_eq!(super::discover_forge_in_tools(tmp.path()), Some(home));
     }
 
     #[test]
