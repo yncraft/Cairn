@@ -61,7 +61,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($path in @('crates', 'desktop\ext')) {
+          $nativeInputs = @(
+            'crates', 'desktop\ext', 'desktop\nsh.lock'
+            'Cargo.toml', '.cargo', 'desktop\.cargo', 'xtask\nsh.lock'
+            'xtask\native-input.ps1', 'xtask\native-sources.ps1'
+          )
+          foreach ($path in $nativeInputs) {
             git diff --no-index --quiet -- (Join-Path 'baseline' $path) (Join-Path 'source' $path)
             if ($LASTEXITCODE -eq 1) {
               throw "OTA source changes $path relative to $env:RELEASE_TAG; ship a full release instead"
@@ -110,7 +115,7 @@ jobs:
         run: |
           $work = Join-Path $env:RUNNER_TEMP 'ota-work'
           $current = Get-Content -LiteralPath (Join-Path $work 'latest.json') -Raw | ConvertFrom-Json
-          ./scripts/sign-update.ps1 -Directory $work -SourceDesktop source/desktop -ShippedDesktop baseline/desktop -Build $env:OTA_BUILD -Notes $current.notes
+          ./scripts/sign-update.ps1 -Directory $work -Source source -ShippedDesktop baseline/desktop -Build $env:OTA_BUILD -Notes $current.notes
 
       - name: Gate native requirements against the shipped baseline
         shell: pwsh

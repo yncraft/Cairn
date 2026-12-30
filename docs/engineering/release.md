@@ -28,7 +28,8 @@
 ### 密钥与 OTA 发布
 
 - `root.secret` 离线保管，永不入库、永不进 CI；`NSH_RELEASE_KEY`、`NSH_RELEASE_CERT`、`NSH_UPDATE_KEY` 仅存 CI secret。当前 release 证书到期日：2027-12-19。
-- `ota.yml` 与完整发布按目标标签串行执行。OTA 的 build 须高于 shipped build 与已发布 package build，`requires` 中每个扩展版本须与目标 tag 的 `desktop/nsh.lock` 一致，`minRuntime` 不高于目标 tag 的 `nsh-core` 版本；`crates/` 与 `desktop/ext/` 相对目标 tag 有差异时拒绝。发布后须将 build 提交回默认分支的 `desktop/nsh.json`。
+- OTA 与完整发布按目标标签串行执行。OTA 沿用已发布的原生代码、扩展和宿主依赖，build 须高于内置与已发布的包。发布后将 build 写回默认分支的 `desktop/nsh.json`。
+- 搜索应用的原生接口变更后，用 `nsh compat record desktop/ext/<模块名>` 更新对应的 API 记录。签包前复用绑定检查，核对 TSX 调用与实际宿主声明。
 
 ## 3. 发布门禁与自动化工作流
 

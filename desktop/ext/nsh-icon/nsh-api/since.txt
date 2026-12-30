@@ -1,0 +1,9 @@
+# The version of nsh-icon that first offered each declaration and member of
+# nsh-api/types/, by the names `nsh compat` reports them. Written by
+# `nsh compat record`: do not edit.
+nsh-icon.d.ts: Icon 0.0.0
+nsh-icon.d.ts: IconProps 0.0.0
+nsh-icon.d.ts: IconProps.icon 0.0.0
+nsh-icon.d.ts: IconProps.label 0.0.0
+nsh-icon.d.ts: IconProps.size 0.0.0
+nsh-icon.d.ts: IconProps.strokeWidth 0.0.0
