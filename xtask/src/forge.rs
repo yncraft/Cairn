@@ -49,11 +49,11 @@ enum Action {
 pub(crate) enum Store {
     /// Validate the configured native S3 store and bucket access
     Configure,
-    /// Populate the native store with a trusted build workload
+    /// Run a build workload and verify cache activity
     Warm {
         #[arg(value_enum, default_value = "desktop-tests")]
         workload: crate::warmup::Workload,
-        /// Validate snapshot reuse and growth or require remote transfers
+        /// Check local artifacts or require a remote cache hit or upload
         #[arg(long, value_enum, default_value = "remote")]
         target: crate::warmup::Target,
     },
