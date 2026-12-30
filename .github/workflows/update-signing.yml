@@ -1,0 +1,51 @@
+name: Verify update signing
+
+on:
+  workflow_dispatch:
+    inputs:
+      prepare:
+        description: Seal the verified signing key for the release environment
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.actor_id == '210981362'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 2
+    steps:
+      - name: Verify a challenge against the shipped update public key
+        shell: php -d zend.exception_ignore_args=1 {0}
+        env:
+          NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
+          PREPARE: ${{ inputs.prepare }}
+        run: |
+          <?php
+          $key = getenv('NSH_UPDATE_KEY');
+          $pair = sodium_crypto_sign_seed_keypair(base64_decode(trim($key), true));
+          $challenge = "nsh-updater-manifest\0" . getenv('GITHUB_RUN_ID');
+          $signature = sodium_crypto_sign_detached($challenge, sodium_crypto_sign_secretkey($pair));
+          $public = base64_decode('aWxgJI1IJ8fRE9WlLvvqRnBci+akoyNhUly5q5pBp94=', true);
+          if (!sodium_crypto_sign_verify_detached($signature, $challenge, $public)) {
+              throw new RuntimeException('Update public key mismatch');
+          }
+          if (getenv('PREPARE') === 'true') {
+              $recipient = base64_decode('j2uPkPpLtKi7otjvC+HGVxUYNukOcbZocYIku13WXF0=', true);
+              $sealed = sodium_crypto_box_seal($key, $recipient);
+              file_put_contents('sealed.json', json_encode([
+                  'key_id' => '3380204578043523366',
+                  'encrypted_value' => base64_encode($sealed),
+              ], JSON_THROW_ON_ERROR));
+          }
+          echo "Update signature verified.\n";
+      - name: Hand off the sealed environment secret
+        if: inputs.prepare
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: sealed-update-key
+          path: sealed.json
+          if-no-files-found: error
+          retention-days: 1
