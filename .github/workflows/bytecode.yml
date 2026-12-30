@@ -1,4 +1,4 @@
-name: Desktop bytecode
+name: Desktop Bytecode
 
 on:
   workflow_call:
