@@ -54,13 +54,5 @@ pub fn local_datetime_from_unix_seconds(sec: i64) -> Option<(u16, u8, u8, u8, u8
 }
 
 #[cfg(all(test, windows))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_hresult_from_win32_carries_the_win32_code() {
-        assert_eq!(win32_code_from_hresult(0x8007_0005u32 as i32), Some(5));
-        assert_eq!(win32_code_from_hresult(0), None);
-        assert_eq!(win32_code_from_hresult(0x8004_0000u32 as i32), None);
-    }
-}
+#[path = "../../tests/cairn-desktop/win32/tests.rs"]
+mod tests;

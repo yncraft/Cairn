@@ -11,7 +11,7 @@ fn only_the_workload_uses_remote_store_capacity() {
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env("DOTNET_PROCESSOR_COUNT", "4")
         .env("FORGE_STORE", "tools")
-        .env("CAIRN_RESTORED_UI_STORE", "native")
+        .env("CAIRN_NSH_STORE", "native")
         .env("FORGE_STORE_S3_BUCKET", "test-bucket")
         .env("FORGE_STORE_S3_READ_ONLY", "true")
         .env_remove("FORGE_JOBS")
@@ -29,7 +29,7 @@ fn only_the_workload_uses_remote_store_capacity() {
             $env:CARGO_BUILD_JOBS = '2'
             $limited = & ./forge-process.ps1 -Task CairnXtask -TargetDir native
             if ($limited.Environment.FORGE_JOBS) { throw 'Replaced caller job limit' }
-            Remove-Item Env:CARGO_BUILD_JOBS, Env:FORGE_STORE_S3_BUCKET, Env:CAIRN_RESTORED_UI_STORE
+            Remove-Item Env:CARGO_BUILD_JOBS, Env:FORGE_STORE_S3_BUCKET, Env:CAIRN_NSH_STORE
             $local = & ./forge-process.ps1 -Task CairnXtask -TargetDir native
             if ($local.Environment.FORGE_STORE -ne 'tools') { throw 'Changed the shared local store' }
             if ($local.Environment.FORGE_JOBS) { throw 'Changed local scheduling' }
@@ -141,7 +141,7 @@ fn host_reuse_and_desktop_matrix_follow_the_change_set() {
             foreach ($path in $inputs) {
                 if ((Get-Plan @('README.md', $path)).cache -cne 'native') { throw "$path must invalidate the native host" }
             }
-            foreach ($path in 'Cargo.lock', 'crates/cairn-service/tests/platform_seam.rs', 'crates/cairn-host/Cargo.toml', 'crates/cairn-app/build.rs', 'crates/cairn-shared/build_winres.rs') {
+            foreach ($path in 'Cargo.lock', 'crates/tests/cairn-core/filter/tests.rs', 'crates/tests/cairn-core/integration/query_seam.rs', 'crates/cairn-service/tests/platform_seam.rs', 'crates/cairn-host/Cargo.toml', 'crates/cairn-app/build.rs', 'crates/cairn-shared/build_winres.rs') {
                 $plan = Get-Plan @('desktop/tests/a.test.tsx', $path)
                 if ($plan.cache -cne 'warm' -or $plan.rust -cne 'true') { throw "$path needs Rust verification without rebuilding the host" }
             }

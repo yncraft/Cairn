@@ -184,7 +184,7 @@ mod windows_runner {
             let cores = thread::available_parallelism()
                 .map_err(|err| format!("determine desktop test parallelism: {err}"))?
                 .get();
-            let restored = std::env::var_os("CAIRN_RESTORED_UI_STORE").is_some();
+            let restored = std::env::var_os("CAIRN_UI_HOST_RESTORED").is_some();
             let mut batches =
                 headless.chunk_by(|a, b| a.suite == Suite::Model && b.suite == Suite::Model);
             if !restored && let Some(bootstrap) = batches.next() {

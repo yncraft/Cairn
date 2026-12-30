@@ -32,7 +32,7 @@ $env:FORGE_HOME = ./scripts/install-forge.ps1
 
 [CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。PR 可复用宿主时，各套件按文件名排序后轮流分配到分片。main 和冷态作业在同一台机器上构建并运行三个宿主。
 
-UI 测试联合构建调试用描述程序和两个宿主。字节码与绑定检查共用独立的描述程序。本地 NSH 构建记录和 CI 快照共用[宿主输入](../../xtask/native-sources.ps1)。NSH 会遍历工作区根清单声明的路径。宿主锁文件之外的路径依赖由使用它的包声明。包外嵌入的源码和资源通过 `CARGO_CAIRN_HOST_INPUT` 参与 NSH 的构建指纹。恢复 UI 宿主后，工具快照只保存启动工具，宿主重建使用独立的临时存储。
+UI 测试联合构建调试用描述程序和两个宿主。字节码与绑定检查共用独立的描述程序。本地 NSH 构建记录和 CI 快照共用[宿主输入](../../xtask/native-sources.ps1)。NSH 会遍历工作区根清单声明的路径。宿主依赖的 Rust 测试放在 [crates/tests](../../crates/tests)，由原包的测试入口加载，保留模块可见性和测试名称。宿主锁文件之外的路径依赖由使用它的包声明。包外嵌入的源码和资源通过 `CARGO_CAIRN_HOST_INPUT` 参与 NSH 的构建指纹。UI 启动工具单独缓存。仅当宿主缺失时，CI 才恢复宿主编译依赖。
 
 Headless 和 Win32 各自按可用核心数并行执行。每个 Win32 测试文件使用独立桌面，集成测试和 Win32 测试按文件隔离 IPC。
 
@@ -42,9 +42,9 @@ Clippy、Rustdoc 覆盖整个工作区，与 NSH 字节码和绑定检查并行�
 
 | 层 | 适用对象 | 位置 |
 | --- | --- | --- |
-| 纯逻辑 | 值到值计算（AST、排序、预算、过滤、错误码） | `src` 内 `#[cfg(test)]` |
-| 公开入口与协议 | crate 公开 API、内存/伪造端口协调与命名管道往返 | `src` 或 `crates/*/tests/` |
-| 属性与差分 | 解析无 panic、独立参考实现差分与 `NamePool` 不变量（默认 `PROPTEST_CASES=256`） | `crates/*/tests/` |
+| 纯逻辑 | 值到值计算（AST、排序、预算、过滤、错误码） | `#[cfg(test)]` 模块 |
+| 公开入口与协议 | crate 公开 API、内存/伪造端口协调与命名管道往返 | `src` 或 `crates/tests/` 或 `crates/*/tests/` |
+| 属性与差分 | 解析无 panic、独立参考实现差分与 `NamePool` 不变量（默认 `PROPTEST_CASES=256`） | `crates/tests/` 或 `crates/*/tests/` |
 | UI 与无障碍 | 控件行为、服务交互与 Win32 焦点 | [桌面验证](frontend.md) |
 | 性能与真机 | `bench-query --check` 与权限/SCM/UAC/MSI/IME 实机验收 | `xtask` / `--ignored` / 手工 |
 

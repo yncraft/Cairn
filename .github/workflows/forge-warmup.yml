@@ -76,3 +76,4 @@ jobs:
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}
           native: ${{ steps.rust.outputs.native }}
+          native-store: ${{ steps.rust.outputs.native-store }}
