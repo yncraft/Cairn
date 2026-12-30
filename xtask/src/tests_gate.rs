@@ -26,12 +26,12 @@ use crate::visibility::has_cfg_test;
 const SILENT_SKIP_EXEMPTIONS: &[(&str, &str)] = &[];
 
 const BARE_IS_ERR_BASELINE: &[(&str, usize)] = &[
-    ("crates/cairn-desktop/src/os.rs", 7),
+    ("crates/tests/cairn-desktop/os/tests.rs", 7),
     ("crates/cairn-cli/src/tests.rs", 3),
     ("crates/cairn-ntfs/src/boot_sector.rs", 5),
     ("crates/cairn-ntfs/src/mft_reader/mod.rs", 2),
     ("crates/cairn-ntfs/src/runlist.rs", 4),
-    ("crates/cairn-protocol/src/codec.rs", 1),
+    ("crates/tests/cairn-protocol/codec/wire_layout.rs", 1),
     ("crates/cairn-service/src/config.rs", 4),
     ("crates/cairn-service/src/persistence.rs", 1),
     ("crates/cairn-service/src/sync_engine/tests/engine.rs", 1),

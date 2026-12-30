@@ -179,14 +179,5 @@ pub fn set_enabled(_enabled: bool) -> io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn login_command_quotes_the_path_and_requests_a_hidden_start() {
-        assert_eq!(
-            command(Path::new(r"C:\Program Files\搜索\Cairn.exe")),
-            r#""C:\Program Files\搜索\Cairn.exe" --autostart"#
-        );
-    }
-}
+#[path = "../../tests/cairn-desktop/autostart/tests.rs"]
+mod tests;

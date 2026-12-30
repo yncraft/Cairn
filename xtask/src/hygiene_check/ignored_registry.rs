@@ -24,7 +24,7 @@ pub(crate) fn check_sources(
     let per_file = crate::gate_common::parallel_try_map(rust_files, |file| {
         let text = inventory.text(file)?;
         let rel = normalize_rel(workspace, file);
-        let crate_name = crate_name_for(&rel);
+        let (crate_name, module) = test_source(&rel);
         let scanned = super::source_scan::scan_rust_source(&text);
         let mut file_violations = Vec::new();
         let mut found_ignored = Vec::new();
@@ -62,8 +62,8 @@ pub(crate) fn check_sources(
                     } else {
                         format!("{inline_modules}::{fn_name}")
                     };
-                    let qualified = qualified_test_name(&rel, &fn_path);
-                    found_ignored.push((*line_no, crate_name.clone(), qualified));
+                    let qualified = qualified_test_name(module, &fn_path);
+                    found_ignored.push((*line_no, crate_name.to_owned(), qualified));
                 }
                 None => {
                     file_violations.push(format!(
@@ -424,12 +424,16 @@ pub(crate) fn inline_module_name(line: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-pub(crate) fn qualified_test_name(rel_path: &str, fn_name: &str) -> String {
-    let rest = rel_path
-        .strip_prefix("crates/")
-        .and_then(|tail| tail.split_once('/').map(|(_, tail)| tail))
-        .or_else(|| rel_path.split_once('/').map(|(_, tail)| tail))
-        .unwrap_or(rel_path);
+fn test_source(path: &str) -> (&str, &str) {
+    let source = path
+        .strip_prefix("crates/tests/")
+        .or_else(|| path.strip_prefix("crates/"))
+        .or_else(|| path.strip_prefix("desktop/ext/"))
+        .unwrap_or(path);
+    source.split_once('/').unwrap_or((source, source))
+}
+
+fn qualified_test_name(rest: &str, fn_name: &str) -> String {
     if matches!(rest, "src/lib.rs" | "src/main.rs") {
         return fn_name.to_string();
     }
@@ -440,15 +444,6 @@ pub(crate) fn qualified_test_name(rel_path: &str, fn_name: &str) -> String {
         fn_name.to_string()
     } else {
         format!("{module_path}::{fn_name}")
-    }
-}
-
-fn crate_name_for(rel_path: &str) -> String {
-    let mut parts = rel_path.split('/');
-    match (parts.next(), parts.next()) {
-        (Some("crates"), Some(crate_dir)) => crate_dir.to_string(),
-        (Some(first), _) => first.to_string(),
-        _ => String::new(),
     }
 }
 

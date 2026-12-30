@@ -15,6 +15,7 @@ use crate::msi::{self, FailureKind, MsiEvent, MsiFailure, MsiSession, MsiSuccess
 use crate::{installation, installed, payload, platform};
 
 #[cfg(test)]
+#[path = "../../tests/cairn-setup/maintenance/tests.rs"]
 mod tests;
 
 /// Holds the maintenance window mutex on the main thread for the lifetime of the host.

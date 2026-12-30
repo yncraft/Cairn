@@ -141,7 +141,7 @@ fn host_reuse_and_desktop_matrix_follow_the_change_set() {
             foreach ($path in $inputs) {
                 if ((Get-Plan @('README.md', $path)).cache -cne 'native') { throw "$path must invalidate the native host" }
             }
-            foreach ($path in 'Cargo.lock', 'crates/cairn-service/tests/platform_seam.rs', 'crates/cairn-host/Cargo.toml', 'crates/cairn-app/build.rs', 'crates/cairn-shared/build_winres.rs') {
+            foreach ($path in 'Cargo.lock', 'crates/tests/cairn-core/filter/tests.rs', 'crates/tests/cairn-core/integration/query_seam.rs', 'crates/cairn-service/tests/platform_seam.rs', 'crates/cairn-host/Cargo.toml', 'crates/cairn-app/build.rs', 'crates/cairn-shared/build_winres.rs') {
                 $plan = Get-Plan @('desktop/tests/a.test.tsx', $path)
                 if ($plan.cache -cne 'warm' -or $plan.rust -cne 'true') { throw "$path needs Rust verification without rebuilding the host" }
             }
