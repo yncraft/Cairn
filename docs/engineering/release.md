@@ -6,7 +6,7 @@
 | --- | --- |
 | `cairn.msi` | WiX v7 构建（v4 schema），安装 `Cairn.exe`、`CairnService.exe`、`CairnCli.exe`、`CairnWorker.exe`、`CairnUninstall.exe`，内嵌 `CairnInstallGuard.exe`（拒绝 Program Files 外路径）与 `cairn.ico`。 |
 | `CairnSetup.exe` | NSH 单文件安装器，尾部追加 `cairn.msi` 载荷，负责路径、进度与提权启动。 |
-| `SHA256SUMS.txt` | `dist/` 校验清单。 |
+| `SHA256SUMS.txt` | Windows 安装器与 MSI 的 SHA-256 校验清单。 |
 | `latest.json` / `latest.json.sig` | NSH 签名更新清单，包含平台完整包与 OTA 包条目。 |
 | `io.github.zyyyyynnn.cairn-<build>.nshpkg` | 与完整包同次发布的签名 OTA 包（纯 TSX 层）。 |
 | `Cairn-<version>-windows-x86_64.zip` | 清单中的 Windows 完整包资产，内容为 `CairnSetup.exe`。 |

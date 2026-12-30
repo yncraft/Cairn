@@ -35,14 +35,7 @@ pub const WIX_TEMPLATE_NAME: &str = "cairn.wxs";
 pub const SHA256SUMS_NAME: &str = cairn_setup::SHA256SUMS_NAME;
 pub const INSTALLER_MANIFEST_NAME: &str = "cairn-setup.manifest";
 
-const RELEASE_ARTIFACTS: [&str; 6] = [
-    MSI_NAME,
-    SETUP_EXE_NAME,
-    WIX_TEMPLATE_NAME,
-    ICON_NAME,
-    LOGO_NAME,
-    SHA256SUMS_NAME,
-];
+const RELEASE_ARTIFACTS: [&str; 3] = [MSI_NAME, SETUP_EXE_NAME, SHA256SUMS_NAME];
 
 /// The MSI custom action that rejects an install folder outside Program Files. It is embedded in
 /// the MSI, not installed, so it is not part of the release surface.
