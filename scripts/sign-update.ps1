@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 param(
     [Parameter(Mandatory)][string]$Directory,
-    [string]$SourceDesktop = 'desktop',
-    [string]$ShippedDesktop = $SourceDesktop,
+    [string]$Source = '.',
+    [string]$ShippedDesktop = 'desktop',
     [long]$Build,
     [string]$Notes
 )
@@ -30,12 +30,8 @@ try {
     [IO.File]::WriteAllText($updateKey, $env:NSH_UPDATE_KEY.Trim())
     [IO.File]::WriteAllText($root, $app.updater.packages.roots[0])
     [IO.File]::WriteAllText($notesFile, $Notes)
-    Push-Location -LiteralPath $SourceDesktop
-    try {
-        nsh publish --key $releaseKey --cert $cert --app-version $version --build $Build -o $package
-    } finally {
-        Pop-Location
-    }
+    & "$PSScriptRoot/xtask.ps1" publish-bundle --source $Source '--' --key $releaseKey --cert $cert --app-version $version --build $Build -o $package
+    if ($LASTEXITCODE) { throw "NSH package build failed ($LASTEXITCODE)" }
     nsh verify $package --root $root
     $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$version"
     nsh update-manifest --entry $ShippedDesktop $archive --package $package --notes $notesFile --key $updateKey -o $output --base-url $url

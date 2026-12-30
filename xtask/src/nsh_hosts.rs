@@ -72,12 +72,39 @@ impl Host {
     }
 }
 
+fn checked_bindings(workspace: &Path) -> Result<Host, String> {
+    let desktop = workspace.join("desktop");
+    let host = Host::bindings(workspace)?;
+    crate::run(host.command("nsh")?.current_dir(&desktop).arg("check"))?;
+    let read = |path: std::path::PathBuf| {
+        std::fs::read(&path).map_err(|err| format!("{}: {err}", path.display()))
+    };
+    for module in ["cairn-native", "nsh-icon"] {
+        let record = desktop.join("ext").join(module).join("nsh-api");
+        let file = format!("{module}.d.ts");
+        if !record.join("since.txt").is_file()
+            || read(record.join("types").join(&file))?
+                != read(desktop.join(".nsh/types").join(&file))?
+        {
+            return Err(format!(
+                "Refresh {module} with nsh compat record desktop/ext/{module}"
+            ));
+        }
+    }
+    Ok(host)
+}
+
 pub(crate) fn check(workspace: &Path) -> Result<(), String> {
+    checked_bindings(workspace).map(drop)
+}
+
+pub(crate) fn publish(workspace: &Path, args: Vec<OsString>) -> Result<(), String> {
     crate::run(
-        Host::bindings(workspace)?
+        checked_bindings(workspace)?
             .command("nsh")?
             .current_dir(workspace.join("desktop"))
-            .arg("check"),
+            .arg("publish")
+            .args(args),
     )
 }
 

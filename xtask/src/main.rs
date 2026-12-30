@@ -46,9 +46,7 @@ mod visibility;
 mod warmup;
 
 use clap::{Parser, Subcommand};
-use std::path::Path;
-#[cfg(any(feature = "gates", feature = "package", feature = "bench"))]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 #[cfg(feature = "gates")]
 use std::time::Instant;
@@ -96,6 +94,14 @@ enum Commands {
     },
     /// Compile desktop bytecode for the current build
     CiBundles,
+    /// Check and sign the App bundle against its pinned native bindings
+    PublishBundle {
+        #[arg(long, default_value = ".")]
+        source: PathBuf,
+        /// Arguments for nsh publish
+        #[arg(last = true, required = true)]
+        args: Vec<std::ffi::OsString>,
+    },
     /// Build a group of optimized binaries for packaging
     CiBuild { group: ci::Binaries },
     #[cfg(feature = "package")]
@@ -610,6 +616,12 @@ fn main() -> ExitCode {
         Commands::CiBundles => {
             finish_standalone(mode, "ci-bundles", Some(root), ci::bundles::publish(root))
         }
+        Commands::PublishBundle { source, args } => finish_standalone(
+            mode,
+            "publish-bundle",
+            Some(root),
+            nsh_hosts::publish(&root.join(source), args),
+        ),
         Commands::CiBuild { group } => {
             finish_standalone(mode, "ci-build", Some(root), ci::build(root, Some(group)))
         }
