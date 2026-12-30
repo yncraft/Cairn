@@ -2,11 +2,7 @@
 // Copyright (c) 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Differential test of the query engine against a naive reference implementation.
-//!
-//! The reference works from the raw query string and shares no lexer or AST with production.
-//! Functions, modifiers, wildcards and regex values are outside its grammar and covered by the
-//! exact-hit cases in `query_filters.rs`.
+//! The reference parses raw queries independently so lexer and AST bugs can surface in comparisons.
 
 use cairn_core::arena::NamePool;
 use cairn_core::engine::CancellationToken;

@@ -59,17 +59,13 @@ PR 只读访问 Actions 快照（L1）和 R2（L2）。`main` 按工作负载发
 
 ## 2. 测试分层与规则
 
-| 层 | 适用对象 | 位置 |
-| --- | --- | --- |
-| 纯逻辑 | 值到值计算（AST、排序、预算、过滤、错误码） | `#[cfg(test)]` 模块 |
-| 公开入口与协议 | crate 公开 API、内存/伪造端口协调与命名管道往返 | `src` 或 `crates/tests/` 或 `crates/*/tests/` |
-| 属性与差分 | 解析无 panic、独立参考实现差分与 `NamePool` 不变量（默认 `PROPTEST_CASES=256`） | `crates/tests/` 或 `crates/*/tests/` |
-| UI 与无障碍 | 控件行为、服务交互与 Win32 焦点 | [桌面验证](frontend.md) |
-| 性能与真机 | `bench-query --check` 与权限/SCM/UAC/MSI/IME 实机验收 | `xtask` / `--ignored` / 手工 |
+在最接近用户的边界断言可观察结果。解析和排序可用属性测试或独立参考实现做差分。协议测试覆盖命名管道往返，[桌面测试](frontend.md)覆盖控件、服务交互与焦点。
 
-- 每项行为在最贴近用户的层级验证一次，断言外部可观察结果。跨模块观测使用 `#[cfg(test)]` 只读访问器。
-- **回归与隔离**：修缺陷先复现红测，重复缺陷须同步溯源并固化回归；临时目录用 `tempfile`，异步测试统一设 30s 超时（虚拟时钟除外）。
-- **变异测试**（不阻塞合入，全量经 [.github/workflows/mutants.yml](../../.github/workflows/mutants.yml) 手动触发）：
+修复缺陷前先用失败用例复现。临时目录用 `tempfile` 隔离。使用真实时钟的异步测试设置 30 秒超时。
+
+桌面 Rust 测试启用安装预览，正式安装器单独构建。启用[测试清单核对](../../scripts/forge-validation.ps1)时，Nextest 独立枚举同一批链接产物，按二进制标识和用例名比对 Forge JUnit。
+
+[变异测试](../../.github/workflows/mutants.yml)手动运行，覆盖搜索引擎和 NTFS 解析逻辑。仅检查本地变更时执行以下命令。
 
 ```powershell
 New-Item -ItemType Directory -Force scratch | Out-Null
