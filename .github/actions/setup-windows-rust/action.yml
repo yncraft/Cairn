@@ -1,6 +1,6 @@
 name: Setup Windows Rust Environment
 
-description: Configure Windows Rust paths, Defender exclusions, Forge, optional tools, and read-only Forge L1 cache restoration.
+description: Configure Windows Rust paths, Forge, optional tools, and read-only Forge L1 cache restoration.
 
 inputs:
   install-wix:
