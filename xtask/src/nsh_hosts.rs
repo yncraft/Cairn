@@ -2,23 +2,12 @@
 // Copyright (c) 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
+use crate::nsh_bundle::pin_lock;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 use std::process::Command;
 
 const REQUEST: &str = "CAIRN_NSH_CARGO";
-
-fn pin_lock(root: &Path, project: &str) -> Result<(), String> {
-    let workspace = root.join("desktop/.nsh").join(project);
-    let lock = workspace.join("Cargo.lock");
-    let source = root.join("xtask/nsh.lock");
-    let pinned = std::fs::read(&source).map_err(|e| format!("{}: {e}", source.display()))?;
-    if std::fs::read(&lock).is_ok_and(|current| current == pinned) {
-        return Ok(());
-    }
-    std::fs::create_dir_all(&workspace).map_err(|e| e.to_string())?;
-    std::fs::write(&lock, pinned).map_err(|e| format!("pin {}: {e}", lock.display()))
-}
 
 const INPUT: &str = "CAIRN_NSH_HOST_INPUT";
 const CARGO_INPUT: &str = "CARGO_CAIRN_HOST_INPUT";

@@ -30,6 +30,8 @@ mod hygiene_check;
 mod i18n_check;
 #[cfg(windows)]
 mod msvc_link;
+#[path = "../../crates/cairn-shared/nsh_bundle.rs"]
+mod nsh_bundle;
 mod nsh_hosts;
 #[cfg(feature = "gates")]
 mod size_check;
