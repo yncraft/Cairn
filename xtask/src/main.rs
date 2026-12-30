@@ -4,8 +4,6 @@
 
 #![forbid(unsafe_code)]
 
-//! Cairn development, testing, and benchmark tasks (xtask).
-
 #[cfg(feature = "bench")]
 mod bench;
 #[cfg(feature = "cache")]
@@ -85,9 +83,9 @@ enum Commands {
     /// Manage Forge's local store and Cloudflare R2
     #[command(subcommand)]
     Cache(forge::Store),
-    /// Exercise mutations with the Forge compiler
+    /// Run cargo-mutants with Forge
     Mutants(ci::Mutants),
-    /// Plan verification from the checked-out merge
+    /// Plan checks for the current CI event
     ClassifyChanges,
     /// Run a verification stage locally or on a Windows runner
     CiVerify {
@@ -118,12 +116,11 @@ enum Commands {
         #[arg(long)]
         smoke: bool,
     },
-    /// Inspect the packaged release and exercise the installed programs
+    /// Check release binaries and MSI metadata and run CLI and worker smoke tests
     SmokeRelease,
     /// Run the fast repository checks.
     #[cfg(feature = "gates")]
     Check {
-        /// The workspace root to check.
         #[arg(default_value = ".")]
         workspace: PathBuf,
         /// Run the checks required for documentation-only changes.
@@ -136,56 +133,49 @@ enum Commands {
     /// Run the local pre-commit verification sequence.
     #[cfg(feature = "gates")]
     Verify(verify::Options),
-    /// Check that every locale pair is aligned, and that the code reading them agrees
+    /// Check locale keys and their use in code
     #[cfg(feature = "gates")]
     CheckI18n {
-        /// The workspace root that holds the crates.
         #[arg(default_value = ".")]
         workspace: PathBuf,
     },
     /// Check required documentation pages and Markdown relative links
     #[cfg(feature = "gates")]
     CheckDocs {
-        /// The workspace root that holds the documented crates.
         #[arg(default_value = ".")]
         workspace: PathBuf,
     },
-    /// Check the 2000-line file limit and the 1000-line production limit with ratchets
+    /// Check file and production line budgets
     #[cfg(feature = "gates")]
     CheckSize {
-        /// The workspace root that holds the crates.
         #[arg(default_value = ".")]
         workspace: PathBuf,
     },
-    /// Check for silent skips, bare is_err assertions, real sleeps and conditional assertions
+    /// Check tests for silent skips, real sleeps, and weak assertions
     #[cfg(feature = "gates")]
     CheckTests {
-        /// The workspace root that holds the crates.
         #[arg(default_value = ".")]
         workspace: PathBuf,
     },
-    /// Check that every Rust file carries the license header and every comment is crate/module documentation, library-public/Clap/unsafe rustdoc, a SAFETY directive adjacent to an unsafe operation, or a validated decision link
+    /// Check Rust license headers and comment placement
     #[cfg(feature = "gates")]
     CheckComments {
-        /// The workspace root to inspect.
         #[arg(default_value = ".")]
         workspace: PathBuf,
     },
     /// Check workspace lint inheritance, ignored-test registry parity, copy symbols, and version identities
     #[cfg(feature = "gates")]
     CheckHygiene {
-        /// The workspace root to inspect.
         #[arg(default_value = ".")]
         workspace: PathBuf,
     },
     /// Check CHANGELOG.md structure, category ordering, MSI versions, and reference hygiene
     #[cfg(feature = "gates")]
     CheckChangelog {
-        /// The workspace root to inspect.
         #[arg(default_value = ".")]
         workspace: PathBuf,
     },
-    /// Run Forge with the pinned release configuration
+    /// Build, test, or run diagnostics with Forge
     Forge(forge::ForgeArgs),
     /// Run desktop tests (defaults to headless fixtures)
     #[cfg(feature = "desktop-tests")]
