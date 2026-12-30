@@ -4,6 +4,8 @@ All notable user-facing changes to Cairn are documented in this file.
 
 ## Unreleased
 
+## [0.1.5] - 2026-12-30
+
 ### Breaking changes
 
 - Upgrade the desktop app, CLI and service together. Clients using IPC protocol 3 cannot connect to a service using protocol 4.
