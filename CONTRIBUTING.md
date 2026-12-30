@@ -6,12 +6,13 @@ Cairn is a local file search and indexing workbench for Windows built with Rust 
 
 - Windows 10 / 11 (x64) and PowerShell 7+
 - Rust stable pinned in [rust-toolchain.toml](rust-toolchain.toml)
+- [Forge for Windows x64 MSVC](docs/engineering/testing.md)
 - NSH CLI matching `./scripts/nsh-version.ps1` on `PATH`
 - [WiX and its Util extension](scripts/install-wix.ps1) for installer packaging
 
 ## Local Checks
 
-Before submitting, run `./scripts/xtask.ps1 verify` and `./scripts/xtask.ps1 test-desktop --all`. See the [testing guide](docs/engineering/testing.md) for Forge setup and tests that require elevation.
+Before submitting, run `./scripts/xtask.ps1 verify` and `./scripts/xtask.ps1 test-desktop --all`.
 
 ## Pull Requests and Changelog
 

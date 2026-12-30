@@ -2,33 +2,35 @@
 
 ## 1. 本地验证与仓库门禁
 
-| 命令 | 用途 |
-| --- | --- |
-| `./scripts/xtask.ps1 verify` | 检查格式、仓库门禁和 Clippy。全量验证与 CI 共用引擎和桌面测试、查询基准及绑定检查。 |
-| `./scripts/xtask.ps1 test-desktop --all` | 运行完整桌面套件。单独验证可选 `--headless`、`--integration` 或 `--windows-smoke`。 |
-| `./scripts/xtask.ps1 check` | 运行仓库门禁。`--fail-fast` 首错即停，`--docs-only` 用于纯文档变更。 |
-| `forge doc --locked --no-llvm-fallback --workspace --all-features --no-deps` | `RUSTDOCFLAGS=-D warnings` 零警告。 |
-| `cargo deny check` | 按 `x86_64-pc-windows-msvc` 校验许可证与漏洞（例外见 [deny.toml](../../deny.toml)）。 |
-| `./scripts/xtask.ps1 bench-query --check` | 内存与查询延迟回归门禁（口径见 [performance.md](performance.md)）。 |
+在 Windows x64 MSVC 环境安装[锁定的 Forge](../../forge-toolchain.toml)。工作树共用用户目录下的工具链，设置 `FORGE_HOME` 可指定安装位置。
 
-提交前执行 `check`。失败时按报告中的重跑命令定位，修改后再运行完整检查。门禁范围以[检查定义](../../xtask/src/main.rs)为准。调整协议、版本或忽略用例时，同步核对[错误码](ipc-security.md)、[版本来源](release.md)和本文的真机测试登记。
+```powershell
+$env:FORGE_HOME = ./scripts/install-forge.ps1
+./scripts/xtask.ps1 forge diagnose
+```
+
+直接运行 `forge` 命令时，在当前 PowerShell 会话中启用 Windows 目标并设置命令路径。通过 `xtask` 调用时由脚本配置。
+
+```powershell
+$env:FORGE_EXPERIMENTAL_WINDOWS = '1'
+$env:PATH = "$env:FORGE_HOME\bin;$env:PATH"
+```
+
+| 命令 | 验证范围 |
+| --- | --- |
+| `./scripts/xtask.ps1 verify` | 格式、仓库门禁、Clippy、[Rust 测试套件](../../xtask/src/test_groups.rs)、查询基准和绑定检查。 |
+| `./scripts/xtask.ps1 test-desktop --all` | 完整 NSH 界面测试。按需选择 `--headless`、`--integration` 或 `--windows-smoke`。 |
+| `./scripts/xtask.ps1 check` | [仓库门禁](../../xtask/src/main.rs)。纯文档变更可用 `--docs-only`。 |
+| `./scripts/xtask.ps1 ci-verify automation` | 仓库门禁、actionlint 和 zizmor。 |
+| `./scripts/xtask.ps1 ci-verify rust-quality` | 工作区静态检查、工作流检查和 Rustdoc 零警告验证。 |
+| `cargo deny check` | [许可证与依赖策略](../../deny.toml)。 |
+| `./scripts/xtask.ps1 bench-query --check` | [内存与查询延迟预算](performance.md)。 |
 
 ### CI 耗时验收
 
 [计时目标](../../xtask/ci-timing.ps1)从工作流创建算起，计入排队。PR 为 120 秒，main 为 180 秒，只有手动隔离共享缓存的 `cold` 全量验证采用 420 秒。原生输入变化沿用对应分支的目标。汇总作业对超标发出告警，作业执行上限独立控制超时。手动运行的 `read_only` 限制 R2 写入，保留 main 的 GitHub 快照发布。
 
 用 `./scripts/xtask.ps1 ci-timing RUN_ID` 复核含收尾的墙钟。缺少目标记录的历史运行可指定 `warm` 或 `cold`。按 Finish 定位最后完成的作业。Queue 是获得 Runner 前的等待，Setup 已计入 Run，Windows 是对应作业的累计执行时间。
-
-### Forge 构建与验证
-
-Windows x64 MSVC 环境使用 [forge-toolchain.toml](../../forge-toolchain.toml) 锁定的发行包。各工作树共用 `FORGE_HOME`，默认安装到用户目录 `~/.local/share/cairn/tools`。CI 使用运行器指定的目录。
-
-```powershell
-$env:FORGE_HOME = ./scripts/install-forge.ps1
-./scripts/xtask.ps1 forge diagnose
-./scripts/xtask.ps1 ci-verify --help
-./scripts/xtask.ps1 ci-release --smoke
-```
 
 [CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。PR 可复用宿主时，各套件按文件名排序后轮流分配到分片。main 和冷态作业在同一台机器上构建并运行三个宿主。
 
