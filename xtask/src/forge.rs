@@ -396,7 +396,7 @@ mod tests {
     use clap::Parser;
     use std::ffi::OsStr;
     use std::fs;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::process::Command;
 
     #[test]
@@ -445,6 +445,52 @@ mod tests {
             unreachable!()
         };
         forge.command(root, root.join("target/forge/target"), None)
+    }
+
+    #[test]
+    fn installer_reuses_the_pinned_home_and_keeps_runner_tools_separate() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pin: toml::Table = include_str!("../../forge-toolchain.toml").parse().unwrap();
+        let version = pin["version"].as_str().unwrap();
+        let home = tmp.path().join("user tools");
+        let runner = tmp.path().join("runner");
+        let pinned = runner.join(format!("forge-v{version}"));
+        for dir in [&home, &pinned] {
+            fs::create_dir_all(dir.join("bin")).unwrap();
+            fs::write(dir.join("bin/forge.exe"), "").unwrap();
+            fs::write(
+                dir.join("manifest.json"),
+                format!(r#"{{"version":"v{version}"}}"#),
+            )
+            .unwrap();
+        }
+        let output = Command::new("pwsh")
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .env("FORGE_HOME", &home)
+            .env("RUNNER_TEMP", &runner)
+            .args([
+                "-NoProfile",
+                "-Command",
+                r#"
+                $ErrorActionPreference = 'Stop'
+                function Invoke-WebRequest { throw 'Unexpected download' }
+                & ../scripts/install-forge.ps1
+                & ../scripts/install-forge.ps1 -ToolsDir $env:RUNNER_TEMP
+            "#,
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let paths: Vec<_> = String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(PathBuf::from)
+            .collect();
+        assert_eq!(paths, [home, pinned]);
     }
 
     #[test]

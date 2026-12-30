@@ -17,11 +17,7 @@ if ($args[0] -eq 'classify-changes') {
     }
     exit 0
 }
-if (!$env:FORGE_HOME) {
-    $pin = Get-Content -Raw (Join-Path $root 'forge-toolchain.toml')
-    if ($pin -notmatch '(?m)^version = "([^"]+)"') { throw 'Missing pinned Forge version' }
-    $env:FORGE_HOME = Join-Path $root "target/tools/forge-v$($Matches[1])"
-}
+$env:FORGE_HOME = & (Join-Path $PSScriptRoot 'install-forge.ps1') -ResolveOnly
 $env:PATH = "$(Join-Path $env:FORGE_HOME bin);$env:PATH"
 $env:FORGE_EXPERIMENTAL_WINDOWS = '1'
 $env:FORGE_NO_LLVM_FALLBACK = '1'

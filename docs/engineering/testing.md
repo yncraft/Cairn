@@ -21,7 +21,7 @@
 
 ### Forge 构建与验证
 
-Windows x64 MSVC 环境使用 [forge-toolchain.toml](../../forge-toolchain.toml) 锁定的发行包。
+Windows x64 MSVC 环境使用 [forge-toolchain.toml](../../forge-toolchain.toml) 锁定的发行包。各工作树共用 `FORGE_HOME`，默认安装到用户目录 `~/.local/share/cairn/tools`。CI 使用运行器指定的目录。
 
 ```powershell
 $env:FORGE_HOME = ./scripts/install-forge.ps1
