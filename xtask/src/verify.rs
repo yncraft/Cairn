@@ -233,7 +233,7 @@ pub(crate) fn checks(workspace: &Path) -> Result<(), String> {
             forge::command(workspace, "doc")?
                 .args(["--workspace", "--all-features", "--no-deps"])
                 .env("RUSTDOCFLAGS", "-D warnings")
-                .env(crate::ci::nsh_bundle::DIRECTORY, dir),
+                .env(crate::nsh_bundle::DIRECTORY, dir),
         )
     });
     #[cfg(not(feature = "gates"))]
@@ -303,7 +303,7 @@ fn verify(options: Options, bundles: Option<&Path>) -> bool {
             || {
                 let mut cmd = forge::compiler(&workspace, &home)?;
                 if let Some(dir) = bundles {
-                    cmd.env(crate::ci::nsh_bundle::DIRECTORY, dir);
+                    cmd.env(crate::nsh_bundle::DIRECTORY, dir);
                 }
                 run_tool(cmd, mode, "forge", &clippy_args)
             },

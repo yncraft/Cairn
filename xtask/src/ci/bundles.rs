@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Cairn Contributors
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{artifacts, nsh_bundle, output};
+use super::{artifacts, output};
+use crate::nsh_bundle;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use std::{env, fs};

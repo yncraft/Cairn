@@ -8,6 +8,18 @@ use std::process::Command;
 pub const DIRECTORY: &str = "CAIRN_NSH_BUNDLES";
 pub const LOCK: &str = "bundle.lock";
 
+pub fn pin_lock(root: &Path, project: &str) -> Result<(), String> {
+    let workspace = root.join("desktop/.nsh").join(project);
+    let lock = workspace.join("Cargo.lock");
+    let source = root.join("xtask/nsh.lock");
+    let pinned = std::fs::read(&source).map_err(|e| format!("{}: {e}", source.display()))?;
+    if std::fs::read(&lock).is_ok_and(|current| current == pinned) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&workspace).map_err(|e| e.to_string())?;
+    std::fs::write(&lock, pinned).map_err(|e| format!("pin {}: {e}", lock.display()))
+}
+
 pub fn compile(
     desktop: &Path,
     out: &Path,

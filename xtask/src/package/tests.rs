@@ -272,10 +272,12 @@ fn checksums_cover_exactly_the_release_artifacts_by_final_name() {
     let staging = temp_dir.path().join("staging");
     fs::create_dir_all(&staging).expect("create staging");
 
-    for name in RELEASE_ARTIFACTS {
-        if name != SHA256SUMS_NAME {
-            fs::write(staging.join(name), format!("content of {name}")).expect("write artifact");
-        }
+    let installers = ["cairn.msi", "CairnSetup.exe"];
+    for name in installers
+        .into_iter()
+        .chain([WIX_TEMPLATE_NAME, ICON_NAME, LOGO_NAME])
+    {
+        fs::write(staging.join(name), format!("content of {name}")).expect("write artifact");
     }
     fs::write(staging.join("unrelated.txt"), b"not part of the release").expect("write stray");
 
@@ -284,11 +286,8 @@ fn checksums_cover_exactly_the_release_artifacts_by_final_name() {
     let sums = fs::read_to_string(&sums_path).expect("read checksums");
 
     let lines: Vec<&str> = sums.lines().collect();
-    assert_eq!(lines.len(), RELEASE_ARTIFACTS.len() - 1);
-    for name in RELEASE_ARTIFACTS {
-        if name == SHA256SUMS_NAME {
-            continue;
-        }
+    assert_eq!(lines.len(), installers.len());
+    for name in installers {
         let digest = sha256_digest(format!("content of {name}").as_bytes());
         assert!(
             lines.contains(&format!("{digest}  {name}").as_str()),

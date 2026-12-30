@@ -84,17 +84,22 @@ fn main() {
     }
     match env::var_os(nsh_bundle::DIRECTORY) {
         Some(dir) => embed_bundles(&PathBuf::from(dir), &out),
-        None => nsh_bundle::compile(desktop, &out, ENTRIES, || {
-            let mut build = std::process::Command::new("nsh");
-            forge_env::configure_dev(&mut build)?;
-            build
-                .env("CARGO", "forge")
-                .env_remove("CARGO_TARGET_DIR")
-                .env_remove("RUSTC_WRAPPER")
-                .env_remove("RUSTC_WORKSPACE_WRAPPER");
-            Ok(build)
-        })
-        .expect("build NSH bundles"),
+        None => {
+            println!("cargo::rerun-if-changed=../../xtask/nsh.lock");
+            nsh_bundle::pin_lock(Path::new("../.."), "rust-describe")
+                .expect("pin NSH dependencies");
+            nsh_bundle::compile(desktop, &out, ENTRIES, || {
+                let mut build = std::process::Command::new("nsh");
+                forge_env::configure_dev(&mut build)?;
+                build
+                    .env("CARGO", "forge")
+                    .env_remove("CARGO_TARGET_DIR")
+                    .env_remove("RUSTC_WRAPPER")
+                    .env_remove("RUSTC_WORKSPACE_WRAPPER");
+                Ok(build)
+            })
+            .expect("build NSH bundles");
+        }
     }
 }
 

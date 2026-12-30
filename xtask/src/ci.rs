@@ -4,10 +4,8 @@
 
 mod artifacts;
 pub(crate) mod bundles;
-#[path = "../../crates/cairn-shared/nsh_bundle.rs"]
-pub(crate) mod nsh_bundle;
 
-use crate::{forge, run, test_groups::Suite};
+use crate::{forge, nsh_bundle, run, test_groups::Suite};
 use clap::ValueEnum;
 use std::path::Path;
 use std::process::Command;
