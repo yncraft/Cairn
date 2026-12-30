@@ -33,6 +33,8 @@ mod msvc_link;
 #[path = "../../crates/cairn-shared/nsh_bundle.rs"]
 mod nsh_bundle;
 mod nsh_hosts;
+#[cfg(feature = "package")]
+mod sign_update;
 #[cfg(feature = "gates")]
 mod size_check;
 mod test_groups;
@@ -104,6 +106,9 @@ enum Commands {
     },
     /// Build a group of optimized binaries for packaging
     CiBuild { group: ci::Binaries },
+    #[cfg(feature = "package")]
+    /// Sign the Windows update manifest
+    SignUpdate(sign_update::SignUpdate),
     #[cfg(feature = "package")]
     /// Build and package the release
     CiRelease {
@@ -625,6 +630,13 @@ fn main() -> ExitCode {
         Commands::CiBuild { group } => {
             finish_standalone(mode, "ci-build", Some(root), ci::build(root, Some(group)))
         }
+        #[cfg(feature = "package")]
+        Commands::SignUpdate(args) => finish_standalone(
+            mode,
+            "sign-update",
+            Some(root),
+            args.run().map_err(|e| e.to_string()),
+        ),
         #[cfg(feature = "package")]
         Commands::CiRelease { smoke, bin_dir } => finish_standalone(
             mode,

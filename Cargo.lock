@@ -5129,6 +5129,8 @@ dependencies = [
  "clap",
  "find-msvc-tools",
  "md-5",
+ "nsh-package",
+ "nsh-updater",
  "proc-macro2",
  "quick-xml",
  "rayon",
