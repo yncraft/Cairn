@@ -354,6 +354,7 @@ fn query_supports_pinyin_diacritics_punctuation_and_whitespace_modifiers() {
     fx.push_file("設計文檔.docx", FileRecord::ROOT_PARENT, 0, 100, 10, 10);
     fx.push_file("测试2026报告.txt", FileRecord::ROOT_PARENT, 0, 100, 10, 10);
     fx.push_file("绿茶.txt", FileRecord::ROOT_PARENT, 0, 100, 10, 10);
+    fx.push_file("背俞穴.pdf", FileRecord::ROOT_PARENT, 0, 100, 10, 10);
     fx.push_file("音乐.mp3", FileRecord::ROOT_PARENT, 0, 100, 10, 10);
     fx.push_file("快乐.txt", FileRecord::ROOT_PARENT, 0, 100, 10, 10);
     fx.push_file("文档报告.txt", FileRecord::ROOT_PARENT, 0, 100, 10, 10);
@@ -395,6 +396,10 @@ fn query_supports_pinyin_diacritics_punctuation_and_whitespace_modifiers() {
         vec!["测试2026报告.txt"]
     );
     assert_eq!(run("py:lvcha", &QueryDefaults::default()), vec!["绿茶.txt"]);
+    assert_eq!(
+        run("pinyin:beishuxue", &QueryDefaults::default()),
+        vec!["背俞穴.pdf"]
+    );
     assert_eq!(run("py:lucha", &QueryDefaults::default()), vec!["绿茶.txt"]);
     assert_eq!(
         run("py:yinyue", &QueryDefaults::default()),
