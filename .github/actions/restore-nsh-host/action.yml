@@ -1,5 +1,5 @@
 name: Restore NSH host
-description: Select the native programs and Forge graph for this workload.
+description: Restore native programs matching the workload inputs.
 
 inputs:
   lineage:
@@ -10,9 +10,9 @@ outputs:
   digest:
     description: Native input fingerprint for NSH
     value: ${{ steps.plan.outputs.host && fromJSON(steps.plan.outputs.host).digest || '' }}
-  lineage:
-    description: Forge graph needed after native host restoration
-    value: ${{ steps.restore.outputs.cache-hit == 'true' && inputs.lineage == 'dev-ui' && 'dev-ui-tools' || inputs.lineage }}
+  restored:
+    description: Native programs restored for this input
+    value: ${{ steps.restore.outputs.cache-hit }}
   publish:
     description: Native programs built by this workload on a cache miss
     value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.plan.outputs.host || '' }}

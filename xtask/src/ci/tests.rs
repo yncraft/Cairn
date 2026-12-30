@@ -11,7 +11,7 @@ fn only_the_workload_uses_remote_store_capacity() {
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env("DOTNET_PROCESSOR_COUNT", "4")
         .env("FORGE_STORE", "tools")
-        .env("CAIRN_RESTORED_UI_STORE", "native")
+        .env("CAIRN_NSH_STORE", "native")
         .env("FORGE_STORE_S3_BUCKET", "test-bucket")
         .env("FORGE_STORE_S3_READ_ONLY", "true")
         .env_remove("FORGE_JOBS")
@@ -29,7 +29,7 @@ fn only_the_workload_uses_remote_store_capacity() {
             $env:CARGO_BUILD_JOBS = '2'
             $limited = & ./forge-process.ps1 -Task CairnXtask -TargetDir native
             if ($limited.Environment.FORGE_JOBS) { throw 'Replaced caller job limit' }
-            Remove-Item Env:CARGO_BUILD_JOBS, Env:FORGE_STORE_S3_BUCKET, Env:CAIRN_RESTORED_UI_STORE
+            Remove-Item Env:CARGO_BUILD_JOBS, Env:FORGE_STORE_S3_BUCKET, Env:CAIRN_NSH_STORE
             $local = & ./forge-process.ps1 -Task CairnXtask -TargetDir native
             if ($local.Environment.FORGE_STORE -ne 'tools') { throw 'Changed the shared local store' }
             if ($local.Environment.FORGE_JOBS) { throw 'Changed local scheduling' }

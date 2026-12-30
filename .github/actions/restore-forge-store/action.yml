@@ -1,0 +1,38 @@
+name: Restore Forge store
+description: Restore one Forge compilation graph and record the inputs for publication.
+
+inputs:
+  lineage:
+    description: Compilation graph
+    required: true
+  paths:
+    description: Forge store followed by optional Cargo registry paths
+    required: true
+
+outputs:
+  plan:
+    description: Snapshot policy for this graph on main
+    value: ${{ steps.record.outputs.plan }}
+
+runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ inputs.paths }}
+        key: forge-l1-${{ inputs.lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-main
+        restore-keys: |
+          forge-l1-${{ inputs.lineage }}-win-x64-${{ hashFiles('rust-toolchain.toml', 'forge-toolchain.toml', '.cargo/config.toml', 'desktop/.cargo/config.toml') }}-${{ hashFiles('Cargo.lock', 'xtask/nsh.lock') }}-
+          forge-l1-${{ inputs.lineage }}-win-x64-
+    - id: record
+      if: github.ref == 'refs/heads/main'
+      shell: pwsh
+      env:
+        LINEAGE: ${{ inputs.lineage }}
+        PATHS: ${{ inputs.paths }}
+        PRIMARY: ${{ steps.restore.outputs.cache-primary-key }}
+        MATCHED: ${{ steps.restore.outputs.cache-matched-key }}
+      run: |
+        $plan = & ./.github/actions/save-forge-cache/snapshot.ps1 -Lineage $env:LINEAGE -Paths $env:PATHS -Primary $env:PRIMARY -Matched $env:MATCHED
+        "plan=$plan" >> $env:GITHUB_OUTPUT

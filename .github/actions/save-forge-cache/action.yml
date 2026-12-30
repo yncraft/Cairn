@@ -6,6 +6,9 @@ inputs:
   native:
     description: Native programs selected by setup-windows-rust
     default: ""
+  native-store:
+    description: UI compiler snapshot on host rebuild
+    default: ""
   snapshot:
     description: Publication plan from setup-windows-rust
     required: true
@@ -25,15 +28,23 @@ runs:
       shell: pwsh
       env:
         SNAPSHOT: ${{ inputs.snapshot }}
+        NATIVE_STORE: ${{ inputs.native-store }}
       run: |
-        $prefix = & "$env:GITHUB_ACTION_PATH/snapshot.ps1" -Snapshot $env:SNAPSHOT
-        if ($prefix) { "prefix=$prefix" >> $env:GITHUB_OUTPUT }
-    - name: Save Forge L1 store and Cargo registry
-      if: github.ref == 'refs/heads/main' && steps.prune.outputs.prefix != ''
+        foreach ($name in 'SNAPSHOT', 'NATIVE_STORE') {
+          $plan = [Environment]::GetEnvironmentVariable($name)
+          if (!$plan) { continue }
+          $prefix = & "$env:GITHUB_ACTION_PATH/snapshot.ps1" -Snapshot $plan
+          if ($prefix) { "$name=$prefix" >> $env:GITHUB_OUTPUT }
+        }
+    - name: Save workload store and registry
+      if: github.ref == 'refs/heads/main' && steps.prune.outputs.SNAPSHOT != ''
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
-        path: |
-          ${{ runner.temp }}/forge-store
-          ${{ runner.temp }}/cargo/registry/cache
-          ${{ runner.temp }}/cargo/registry/index
-        key: ${{ steps.prune.outputs.prefix }}${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ fromJSON(inputs.snapshot).paths }}
+        key: ${{ steps.prune.outputs.SNAPSHOT }}${{ github.run_id }}-${{ github.run_attempt }}
+    - name: Save UI compiler units
+      if: github.ref == 'refs/heads/main' && steps.prune.outputs.NATIVE_STORE != ''
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ fromJSON(inputs.native-store).paths }}
+        key: ${{ steps.prune.outputs.NATIVE_STORE }}${{ github.run_id }}-${{ github.run_attempt }}

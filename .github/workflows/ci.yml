@@ -10,7 +10,8 @@ on:
       - "CHANGELOG.md"
       - ".github/workflows/ci.yml"
       - ".github/workflows/bytecode.yml"
-      - ".github/actions/setup-windows-rust/action.yml"
+      - ".github/actions/setup-windows-rust/**"
+      - ".github/actions/restore-forge-store/action.yml"
       - ".github/actions/restore-nsh-host/action.yml"
       - ".github/actions/save-forge-cache/**"
       - ".github/actions/release-programs/action.yml"
@@ -158,6 +159,7 @@ jobs:
         with:
           snapshot: ${{ steps.rust.outputs.snapshot }}
           native: ${{ steps.rust.outputs.native }}
+          native-store: ${{ steps.rust.outputs.native-store }}
 
   policy:
     name: Dependency Policy
