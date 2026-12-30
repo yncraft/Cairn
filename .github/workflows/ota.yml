@@ -61,7 +61,12 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($path in @('crates', 'desktop\ext')) {
+          $nativeInputs = @(
+            'crates', 'desktop\ext', 'desktop\nsh.lock'
+            'Cargo.toml', '.cargo', 'desktop\.cargo', 'xtask\nsh.lock'
+            'xtask\native-input.ps1', 'xtask\native-sources.ps1'
+          )
+          foreach ($path in $nativeInputs) {
             git diff --no-index --quiet -- (Join-Path 'baseline' $path) (Join-Path 'source' $path)
             if ($LASTEXITCODE -eq 1) {
               throw "OTA source changes $path relative to $env:RELEASE_TAG; ship a full release instead"
