@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release tag (vX.Y.Z) to rebuild and publish
+        description: Release tag (vX.Y.Z)
         required: true
         type: string
+      refresh:
+        description: Update the signed manifest and release notes for the current version
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -32,11 +36,11 @@ jobs:
       revision: ${{ steps.source.outputs.commit }}
       release_notes: ${{ steps.resolve.outputs.release_notes }}
     steps:
-      - name: Checkout target tag
+      - name: Checkout release metadata
         id: source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+          ref: ${{ inputs.refresh && github.sha || (github.event_name == 'push' && github.ref_name || inputs.tag) }}
           persist-credentials: false
 
       - name: Validate release tag, version, and changelog
@@ -95,6 +99,7 @@ jobs:
           PY
 
   bytecode:
+    if: ${{ !inputs.refresh }}
     needs: tag
     permissions:
       contents: read
@@ -109,6 +114,7 @@ jobs:
       FORGE_STORE_S3_SESSION_TOKEN: ${{ secrets.FORGE_STORE_S3_SESSION_TOKEN }}
 
   binaries:
+    if: ${{ !inputs.refresh }}
     name: Release / ${{ matrix.group }}
     needs: tag
     permissions:
@@ -160,7 +166,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-windows-rust # zizmor: ignore[self-repository]
         with:
-          install-nsh: "true"
           install-wix: "true"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -174,27 +179,22 @@ jobs:
           GITHUB_REF_TYPE: tag
           GITHUB_REF_NAME: ${{ needs.tag.outputs.tag }}
         run: ./target/package-input/CairnXtask.exe ci-release --smoke --bin-dir target/package-input
-      - name: Sign update package and manifest
-        id: publish-ota
+      - name: Sign the Windows installer manifest
         shell: pwsh
         env:
-          NSH_RELEASE_KEY: ${{ secrets.NSH_RELEASE_KEY }}
-          NSH_RELEASE_CERT: ${{ secrets.NSH_RELEASE_CERT }}
           NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
           RELEASE_NOTES: ${{ needs.tag.outputs.release_notes }}
-        run: ./scripts/sign-update.ps1 -Directory dist -Notes $env:RELEASE_NOTES
+        run: ./target/package-input/CairnXtask.exe sign-update release
 
       - name: Publish GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ needs.tag.outputs.tag }}
-          PACKAGE_NAME: ${{ steps.publish-ota.outputs.package_name }}
-          ARCHIVE_NAME: ${{ steps.publish-ota.outputs.archive_name }}
           RELEASE_NOTES: ${{ needs.tag.outputs.release_notes }}
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($file in @('dist\CairnSetup.exe', 'dist\cairn.msi', 'dist\SHA256SUMS.txt', 'dist\latest.json', 'dist\latest.json.sig', "dist\$env:PACKAGE_NAME", "dist\$env:ARCHIVE_NAME")) {
+          foreach ($file in @('dist\CairnSetup.exe', 'dist\cairn.msi', 'dist\SHA256SUMS.txt', 'dist\latest.json', 'dist\latest.json.sig')) {
             if (-not (Test-Path -LiteralPath $file)) {
               throw "Missing release artifact: $file"
             }
@@ -203,7 +203,46 @@ jobs:
           [System.IO.File]::WriteAllText($notesFile, $env:RELEASE_NOTES + "`n")
           $createArgs = @('release', 'create', $env:RELEASE_TAG,
             'dist\CairnSetup.exe', 'dist\cairn.msi', 'dist\SHA256SUMS.txt',
-            'dist\latest.json', 'dist\latest.json.sig', "dist\$env:PACKAGE_NAME", "dist\$env:ARCHIVE_NAME",
+            'dist\latest.json', 'dist\latest.json.sig',
             '--title', $env:RELEASE_TAG, '--notes-file', $notesFile, '--verify-tag')
           gh @createArgs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  refresh:
+    if: inputs.refresh && github.ref == 'refs/heads/main'
+    needs: tag
+    runs-on: windows-latest
+    timeout-minutes: 7
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.tag.outputs.tag }}
+      RELEASE_NOTES: ${{ needs.tag.outputs.release_notes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-windows-rust # zizmor: ignore[self-repository]
+      - name: Fetch the shipped installer and signed manifest
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release download $env:RELEASE_TAG -p CairnSetup.exe -p latest.json -p latest.json.sig -D dist
+          gh api "repos/{owner}/{repo}/contents/desktop/nsh.json?ref=$env:RELEASE_TAG" -H 'Accept: application/vnd.github.raw+json' > dist/nsh.json
+      - name: Verify the published installer and sign the updated manifest
+        shell: pwsh
+        env:
+          NSH_UPDATE_KEY: ${{ secrets.NSH_UPDATE_KEY }}
+        run: ./scripts/xtask.ps1 sign-update --desktop dist refresh
+      - name: Update the manifest and release notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          gh release upload $env:RELEASE_TAG dist/latest.json dist/latest.json.sig --clobber
+          $notes = Join-Path $env:RUNNER_TEMP 'release-notes.md'
+          Set-Content -LiteralPath $notes -Value $env:RELEASE_NOTES
+          gh release edit $env:RELEASE_TAG --notes-file $notes
