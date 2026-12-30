@@ -20,22 +20,22 @@ inputs:
     required: false
     default: "false"
   cache-lineage:
-    description: Main-authored Forge L1 store and Cargo registry lineage to restore read-only
+    description: Workload whose Forge and Cargo caches to restore
     required: false
     default: ""
 
 outputs:
   compiler-key:
-    description: Forge toolchain identity missing from this runner image
+    description: Toolchain cache key to save after a miss
     value: ${{ steps.compiler.outputs.cache-hit != 'true' && steps.compiler.outputs.cache-primary-key || '' }}
   native:
-    description: Native programs to publish after a successful build
+    description: NSH host publication plan after a cache miss
     value: ${{ steps.host.outputs.publish }}
   snapshot:
-    description: Publication plan for the restored Forge store on main
+    description: Workload snapshot publication plan
     value: ${{ steps.restore.outputs.plan }}
   native-store:
-    description: Compiler units for rebuilding the UI hosts
+    description: Snapshot publication plan for the UI host compiler store
     value: ${{ steps.native.outputs.plan }}
 
 runs:

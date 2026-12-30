@@ -60,6 +60,7 @@ Download `CairnSetup.exe` from [GitHub Releases](https://github.com/yncraft/Cair
 
 - Windows 10 / 11 (x64), PowerShell 7+
 - Rust stable pinned in [rust-toolchain.toml](rust-toolchain.toml)
+- [Forge for Windows x64 MSVC](docs/engineering/testing.md) on `PATH` with `FORGE_EXPERIMENTAL_WINDOWS=1`
 - NSH CLI on `PATH` (see [Frontend and NSH](docs/engineering/frontend.md))
 - WiX Toolset v7 and `mt.exe` (packaging)
 
@@ -83,9 +84,9 @@ forge run --release --locked --no-llvm-fallback -p cairn-cli -- "ext:rs" --max 5
 ### Local Verification
 
 ```powershell
-./scripts/xtask.ps1 verify          # fmt, repository gates, clippy, and tests
-./scripts/xtask.ps1 check           # repository gates only
-cargo deny check            # license and dependency policy
+./scripts/xtask.ps1 verify              # repository checks, Rust, and native bindings
+./scripts/xtask.ps1 test-desktop --all  # NSH UI tests
+cargo deny check                        # dependency policy
 ```
 
 ## Repository Layout

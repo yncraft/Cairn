@@ -2,55 +2,70 @@
 
 ## 1. 本地验证与仓库门禁
 
-| 命令 | 用途 |
-| --- | --- |
-| `./scripts/xtask.ps1 verify` | 检查格式、仓库门禁和 Clippy。全量验证与 CI 共用引擎和桌面测试、查询基准及绑定检查。 |
-| `./scripts/xtask.ps1 test-desktop --all` | 运行完整桌面套件。单独验证可选 `--headless`、`--integration` 或 `--windows-smoke`。 |
-| `./scripts/xtask.ps1 check` | 运行仓库门禁。`--fail-fast` 首错即停，`--docs-only` 用于纯文档变更。 |
-| `forge doc --locked --no-llvm-fallback --workspace --all-features --no-deps` | `RUSTDOCFLAGS=-D warnings` 零警告。 |
-| `cargo deny check` | 按 `x86_64-pc-windows-msvc` 校验许可证与漏洞（例外见 [deny.toml](../../deny.toml)）。 |
-| `./scripts/xtask.ps1 bench-query --check` | 内存与查询延迟回归门禁（口径见 [performance.md](performance.md)）。 |
-
-提交前执行 `check`。失败时按报告中的重跑命令定位，修改后再运行完整检查。门禁范围以[检查定义](../../xtask/src/main.rs)为准。调整协议、版本或忽略用例时，同步核对[错误码](ipc-security.md)、[版本来源](release.md)和本文的真机测试登记。
-
-### CI 耗时验收
-
-[计时目标](../../xtask/ci-timing.ps1)从工作流创建算起，计入排队。PR 为 120 秒，main 为 180 秒，只有手动隔离共享缓存的 `cold` 全量验证采用 420 秒。原生输入变化沿用对应分支的目标。汇总作业对超标发出告警，作业执行上限独立控制超时。手动运行的 `read_only` 限制 R2 写入，保留 main 的 GitHub 快照发布。
-
-用 `./scripts/xtask.ps1 ci-timing RUN_ID` 复核含收尾的墙钟。缺少目标记录的历史运行可指定 `warm` 或 `cold`。按 Finish 定位最后完成的作业。Queue 是获得 Runner 前的等待，Setup 已计入 Run，Windows 是对应作业的累计执行时间。
-
-### Forge 构建与验证
-
-Windows x64 MSVC 环境使用 [forge-toolchain.toml](../../forge-toolchain.toml) 锁定的发行包。各工作树共用 `FORGE_HOME`，默认安装到用户目录 `~/.local/share/cairn/tools`。CI 使用运行器指定的目录。
+在 Windows x64 MSVC 环境安装[锁定的 Forge](../../forge-toolchain.toml)。工作树共用用户目录下的工具链，设置 `FORGE_HOME` 可指定安装位置。
 
 ```powershell
 $env:FORGE_HOME = ./scripts/install-forge.ps1
 ./scripts/xtask.ps1 forge diagnose
-./scripts/xtask.ps1 ci-verify --help
-./scripts/xtask.ps1 ci-release --smoke
 ```
 
-[CI](../../.github/workflows/ci.yml) 与本地共用 `ci-verify` 入口。[变更分类](../../xtask/changes.ps1) 在分配 Windows runner 前选择检查范围。界面测试变更保留绑定和完整 UI 测试，共享输入或未知路径执行全量验证。PR 可复用宿主时，各套件按文件名排序后轮流分配到分片。main 和冷态作业在同一台机器上构建并运行三个宿主。
+直接运行 `forge` 命令时，在当前 PowerShell 会话中启用 Windows 目标并设置命令路径。通过 `xtask` 调用时由脚本配置。
 
-UI 测试联合构建调试用描述程序和两个宿主。字节码与绑定检查共用独立的描述程序。本地 NSH 构建记录和 CI 快照共用[宿主输入](../../xtask/native-sources.ps1)。NSH 会遍历工作区根清单声明的路径。宿主依赖的 Rust 测试放在 [crates/tests](../../crates/tests)，由原包的测试入口加载，保留模块可见性和测试名称。宿主锁文件之外的路径依赖由使用它的包声明。包外嵌入的源码和资源通过 `CARGO_CAIRN_HOST_INPUT` 参与 NSH 的构建指纹。UI 启动工具单独缓存。仅当宿主缺失时，CI 才恢复宿主编译依赖。
+```powershell
+$env:FORGE_EXPERIMENTAL_WINDOWS = '1'
+$env:PATH = "$env:FORGE_HOME\bin;$env:PATH"
+```
 
-Headless 和 Win32 各自按可用核心数并行执行。每个 Win32 测试文件使用独立桌面，集成测试和 Win32 测试按文件隔离 IPC。
+| 命令 | 验证范围 |
+| --- | --- |
+| `./scripts/xtask.ps1 verify` | 格式、仓库门禁、Clippy、[Rust 测试套件](../../xtask/src/test_groups.rs)、查询基准和绑定检查。 |
+| `./scripts/xtask.ps1 test-desktop --all` | 完整 NSH 界面测试。按需选择 `--headless`、`--integration` 或 `--windows-smoke`。 |
+| `./scripts/xtask.ps1 check` | [仓库门禁](../../xtask/src/main.rs)。纯文档变更可用 `--docs-only`。 |
+| `./scripts/xtask.ps1 ci-verify automation` | 仓库门禁、actionlint 和 zizmor。 |
+| `./scripts/xtask.ps1 ci-verify rust-quality` | 工作区静态检查、工作流检查和 Rustdoc 零警告验证。 |
+| `cargo deny check` | [许可证与依赖策略](../../deny.toml)。 |
+| `./scripts/xtask.ps1 bench-query --check` | [内存与查询延迟预算](performance.md)。 |
 
-Clippy、Rustdoc 覆盖整个工作区，与 NSH 字节码和绑定检查并行。查询基准复用优化构建。桌面原生测试包含安装预览，正式安装器单独构建。[清单对拍](../../scripts/forge-validation.ps1) 由 Nextest 独立枚举同一批链接产物，按二进制标识与用例名逐项核对 Forge JUnit。
+### CI 范围与耗时
+
+[CI](../../.github/workflows/ci.yml) 对面向 `main` 的 PR 在创建、更新提交或重新打开时运行。`main` 推送须命中工作流的路径过滤器。[变更分类](../../xtask/changes.ps1)再决定执行哪些检查。仅改界面测试时仍运行绑定检查和完整 UI 套件。
+
+[耗时目标](../../xtask/ci-timing.ps1)为 PR 120 秒、main 180 秒。原生输入变化沿用分支目标，仅手动隔离共享缓存的 `cold` 全量运行采用 420 秒。超标发出告警，作业超时由执行上限控制。
+
+首次运行从创建时计时，包含排队。重跑从本次尝试开始计时。汇总步骤报告当时耗时，运行结束后用 `./scripts/xtask.ps1 ci-timing RUN_ID` 复核总耗时。按 Finish 找到最后完成的作业，再对照 Queue 与 Run 区分调度等待和执行时间。Setup 已计入 Run，Windows 是各 Windows 作业的累计执行时间。
+
+### 宿主与缓存
+
+UI 测试共用一组调试宿主，字节码编译与绑定检查共用独立的描述程序。本地 NSH 构建记录和 CI 快照按[同一组输入](../../xtask/native-sources.ps1)判断宿主能否复用。
+
+NSH 会遍历根清单中的路径依赖。[宿主锁文件](../../xtask/nsh.lock)之外的本地依赖由使用方在自己的包清单中声明。宿主依赖包的测试放在 [crates/tests](../../crates/tests)，由原包加载，避免测试改动使宿主缓存失效。包外嵌入的源码和资源通过 `CARGO_CAIRN_HOST_INPUT` 纳入指纹。
+
+CI 单独缓存 UI 启动工具，仅在 UI 宿主快照缺失时恢复其专用编译缓存。字节码任务独立恢复自己的 Forge 缓存。
+
+PR 命中可见的 UI 宿主快照时分两组运行 UI 文件，其余情况在同一台运行器上执行，避免重复编译。Headless 和 Win32 按可用核心并行。每个 Win32 文件使用独立桌面，集成测试和 Win32 测试按文件隔离 IPC。
+
+Forge 缓存键包含编译器绝对路径。预装 stable 与锁定版本一致时，构建和预热共用 stable 目录。[发布链接](../../xtask/src/msvc_link.rs)向 LLD 传入相对路径，保留行号和同名 PDB 引用，便于跨目录复用产物。
+
+PR 只读访问 Actions 快照（L1）和 R2（L2）。`main` 按工作负载发布快照，手动运行的 `read_only` 仅限制 R2 写入。主分支和发布标签通过 `forge-publish` 环境写入 R2。
+
+[发布快照](../../.github/actions/save-forge-cache/snapshot.ps1)时，仅完整构建可按本次使用记录回收旧单元。部分构建可能遗漏其他任务仍需的依赖。同一缓存键前缀下，编译单元和依赖归档未变时复用已有快照。
+
+从 `main` 运行 [Cache Warmup](../../.github/workflows/forge-warmup.yml)。`xtask cache warm` 负责构建和验证，工作流负责保存快照。
+
+- `snapshot` 只读访问 R2。NSH 宿主检查原生程序与构建记录，其余工作负载须复用或新增编译单元。
+- `remote` 直接验证 R2，须有远端命中或上传。
+
+每日[清理 Actions 缓存](../../.github/scripts/cache_gc.py)时删除已关闭 PR 的条目，`main` 的 Forge L1 快照按工作负载保留最近两代。[R2 回收](../../xtask/src/cache.rs)按全桶用量触发，达到 8 GB 后从最早修改的 `forge/` 对象开始删除，目标为 7.5 GB。用 `./scripts/xtask.ps1 cache gc --remote --dry-run` 预览。
 
 ## 2. 测试分层与规则
 
-| 层 | 适用对象 | 位置 |
-| --- | --- | --- |
-| 纯逻辑 | 值到值计算（AST、排序、预算、过滤、错误码） | `#[cfg(test)]` 模块 |
-| 公开入口与协议 | crate 公开 API、内存/伪造端口协调与命名管道往返 | `src` 或 `crates/tests/` 或 `crates/*/tests/` |
-| 属性与差分 | 解析无 panic、独立参考实现差分与 `NamePool` 不变量（默认 `PROPTEST_CASES=256`） | `crates/tests/` 或 `crates/*/tests/` |
-| UI 与无障碍 | 控件行为、服务交互与 Win32 焦点 | [桌面验证](frontend.md) |
-| 性能与真机 | `bench-query --check` 与权限/SCM/UAC/MSI/IME 实机验收 | `xtask` / `--ignored` / 手工 |
+在最接近用户的边界断言可观察结果。解析和排序可用属性测试或独立参考实现做差分。协议测试覆盖命名管道往返，[桌面测试](frontend.md)覆盖控件、服务交互与焦点。
 
-- 每项行为在最贴近用户的层级验证一次，断言外部可观察结果。跨模块观测使用 `#[cfg(test)]` 只读访问器。
-- **回归与隔离**：修缺陷先复现红测，重复缺陷须同步溯源并固化回归；临时目录用 `tempfile`，异步测试统一设 30s 超时（虚拟时钟除外）。
-- **变异测试**（不阻塞合入，全量经 [.github/workflows/mutants.yml](../../.github/workflows/mutants.yml) 手动触发）：
+修复缺陷前先用失败用例复现。临时目录用 `tempfile` 隔离。使用真实时钟的异步测试设置 30 秒超时。
+
+桌面 Rust 测试启用安装预览，正式安装器单独构建。启用[测试清单核对](../../scripts/forge-validation.ps1)时，Nextest 独立枚举同一批链接产物，按二进制标识和用例名比对 Forge JUnit。
+
+[变异测试](../../.github/workflows/mutants.yml)手动运行，覆盖搜索引擎和 NTFS 解析逻辑。仅检查本地变更时执行以下命令。
 
 ```powershell
 New-Item -ItemType Directory -Force scratch | Out-Null

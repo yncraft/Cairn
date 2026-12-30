@@ -105,5 +105,5 @@ P2 规划覆盖其他本地文件系统与 EFU 数据源、会话持久化、预
 | **SVC-04..06** | P0/P1 | 服务不可达先静默启动，失败显离线态；`SetConfig` 按“授权 → revision 校验（不符回 412）→ 无变更判定”串行执行，标准用户改索引配置免 UAC，`admin_only_query` 仅管理员可改；响应封套携带卷状态并支持 `WaitForIndexChange` 长等待。 | 详见 [ipc-security.md](engineering/ipc-security.md) §3。 |
 | **SET-01..03** | P0/P1 | 客户端偏好存 NSH 本地存储；服务配置存 `%ProgramData%\Cairn\service.toml`（SYSTEM/Administrators 可写，热改原子落盘）；开机自启写 `HKCU\...\Run`。 | 权限隔离，无提权冗余。 |
 | **CLI-01..03** | P1 | 免提权 `CairnCli` 共用查询语法，支持 `--json`、`--max`、`--sort`、`--export-csv` 与 `--status`。 | 结果与 GUI 一致，标准退出码。 |
-| **REL-01 / 04** | P1 | NSH Setup + WiX MSI 单文件安装包（`CairnSetup.exe`）、`cairn.msi`、`SHA256SUMS.txt` 与性能回归门禁。 | 校验和匹配，`bench-query --check` 不回退。 |
+| **REL-01 / 04** | P1 | [Windows 分发](engineering/release.md)提供单文件安装器、MSI 与签名更新清单。 | 安装包校验和匹配，客户端验证清单签名，`bench-query --check` 通过。 |
 | **DSV-01 / 08** | P0 | 目录大小自底向上全量聚合参与显示/排序/`size:`；侧栏提供独立回收站位置视图，服务离线仍可浏览、还原与永久删除。 | 400 万条聚合 **≤ 100ms**；回收站细节见 [ui.md](product/ui.md)。 |

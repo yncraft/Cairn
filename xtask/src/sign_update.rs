@@ -23,11 +23,11 @@ pub(crate) struct SignUpdate {
 
 #[derive(clap::Subcommand)]
 enum Operation {
-    /// Sign the installer produced by this build
+    /// Sign a new update manifest for the Windows installer
     Release,
-    /// Refresh release notes without changing the signed installer digest
+    /// Verify the published installer and re-sign the manifest with updated notes
     Refresh,
-    /// Publish a newer signed package for the shipped app
+    /// Verify a newer OTA package and sign the updated manifest
     Ota { build: u64 },
 }
 

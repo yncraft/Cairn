@@ -3,7 +3,7 @@ description: Restore native programs matching the workload inputs.
 
 inputs:
   lineage:
-    description: Forge graph for a full build
+    description: Workload that selects the required NSH hosts
     required: true
 
 outputs:
@@ -11,10 +11,10 @@ outputs:
     description: Native input fingerprint for NSH
     value: ${{ steps.plan.outputs.host && fromJSON(steps.plan.outputs.host).digest || '' }}
   restored:
-    description: Native programs restored for this input
+    description: Whether the exact host snapshot was restored
     value: ${{ steps.restore.outputs.cache-hit }}
   publish:
-    description: Native programs built by this workload on a cache miss
+    description: Host publication plan after a cache miss
     value: ${{ steps.restore.outputs.cache-hit != 'true' && steps.plan.outputs.host || '' }}
 
 runs:

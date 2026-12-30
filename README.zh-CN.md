@@ -60,6 +60,7 @@ Cairn 由只读后台服务 `CairnService`、隔离子进程 `CairnWorker` 与�
 
 - Windows 10 / 11（x64）、PowerShell 7+
 - Rust stable（见 [rust-toolchain.toml](rust-toolchain.toml)）
+- [配置 Windows x64 MSVC 版 Forge](docs/engineering/testing.md)，加入 `PATH` 并设置 `FORGE_EXPERIMENTAL_WINDOWS=1`
 - NSH CLI（加入 `PATH`，见 [前端与 NSH](docs/engineering/frontend.md)）
 - WiX Toolset v7 与 `mt.exe`（打包）
 
@@ -83,9 +84,9 @@ forge run --release --locked --no-llvm-fallback -p cairn-cli -- "ext:rs" --max 5
 ### 本地验证
 
 ```powershell
-./scripts/xtask.ps1 verify          # fmt、仓库门禁、clippy 与测试
-./scripts/xtask.ps1 check           # 仅运行仓库门禁
-cargo deny check            # 许可证与依赖安全策略
+./scripts/xtask.ps1 verify              # 仓库门禁、Rust 与原生绑定验证
+./scripts/xtask.ps1 test-desktop --all  # NSH 界面测试
+cargo deny check                        # 依赖策略
 ```
 
 ## 仓库结构

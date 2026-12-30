@@ -1,16 +1,16 @@
 name: Save Forge L1 Cache
 
-description: Prune the local Forge store to its lineage budget and save the L1 store and Cargo registry cache on main.
+description: Publish the selected NSH hosts and Forge snapshots on main.
 
 inputs:
   native:
-    description: Native programs selected by setup-windows-rust
+    description: NSH host publication plan
     default: ""
   native-store:
-    description: UI compiler snapshot on host rebuild
+    description: Snapshot publication plan for the UI host compiler store
     default: ""
   snapshot:
-    description: Publication plan from setup-windows-rust
+    description: Workload snapshot publication plan
     required: true
 
 runs:
