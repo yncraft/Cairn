@@ -13,15 +13,23 @@ All notable user-facing changes to Cairn are documented in this file.
 ### Improvements
 
 - Make keyboard focus clearer and explain unavailable controls. Show progress on the action that started it and confirm copies after the clipboard write succeeds.
-- Move in-app updates onto the signed NSH manifest: TSX-only fixes now arrive as signed OTA packages with automatic rollback, and full upgrades are verified against the manifest before the installer runs.
-- Undo a pending move to the Recycle Bin or removal of an indexed folder directly from its notification.
+- Verify installers against a signed update manifest. Interface fixes can be delivered separately and roll back automatically if startup fails.
+- Choose the theme, language and window close behavior from the tray or main menu. Both show the current selection.
+- Undo, redo, cut, copy, paste or select all from the search box context menu.
+- Give file names and paths more room in the results table. Hover over truncated cells to read the full text.
+- Show invalid names next to the rename field and distinguish them from Windows operation errors.
+- Follow the Windows setting for scrollbar visibility.
+- Show installation and removal progress as each step runs. Page through the setup log with the keyboard.
+- Choose Undo to cancel a pending move to the Recycle Bin or removal of an indexed folder. Closing the notification keeps the action scheduled.
 - Preserve partial scroll positions across tabs and tray restores, and use the system folder picker in search and setup.
 - Show primary keyboard shortcut hints in the result row context menu and announce toast severity with alert/status accessibility roles.
 
 ### Bug fixes
 
 - Check for updates only when requested.
-- Refresh open Recycle Bin tabs after a move and prevent permanent deletion while the move is pending.
+- Keep pending moves hidden when sorting or changing pages. Refresh open Recycle Bin tabs after a move and prevent permanent deletion while the move is pending.
+- Open a result only when both clicks land on the same item. Ctrl and Shift double-clicks adjust the selection.
+- Handle long network paths in File Explorer and preserve long file names when restoring items from the Recycle Bin.
 - Skip a file replaced while its contents are waiting to be indexed.
 - Stop a move to the Recycle Bin if the selected file has been replaced.
 - Clear the previous row selection as soon as the sort order changes, even while new results are loading.
