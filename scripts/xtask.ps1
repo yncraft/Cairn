@@ -92,6 +92,7 @@ try {
             'test-desktop' { '--features'; 'desktop-tests' }
             'bench-query' { '--features'; 'bench' }
             'ci-release' { '--features'; 'package' }
+            'sign-update' { '--features'; 'package' }
             'package' { '--features'; 'package' }
             'cache' {
                 if ($args -contains '--remote') { '--features'; 'cache' }

@@ -18,10 +18,12 @@ gates = ["dep:serde", "dep:syn", "dep:proc-macro2", "dep:serde_json"]
 cache = ["dep:sha2", "dep:md-5", "dep:base64", "dep:url", "dep:quick-xml", "dep:ureq"]
 bench = ["dep:cairn-core", "dep:cairn-ntfs", "dep:cairn-service"]
 desktop-tests = ["dep:cairn-core", "dep:cairn-protocol", "dep:rayon", "dep:test-desktop", "dep:tokio"]
-package = ["gates", "dep:cairn-setup", "dep:semver", "dep:sha2"]
+package = ["gates", "dep:nsh-updater", "dep:nsh-package", "dep:cairn-setup", "dep:semver", "dep:sha2"]
 
 [dependencies]
 clap.workspace = true
+nsh-updater = { workspace = true, optional = true }
+nsh-package = { version = "=0.11.1", optional = true }
 toml.workspace = true
 serde_json = { workspace = true, optional = true }
 syn = { workspace = true, optional = true }

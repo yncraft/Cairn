@@ -7,11 +7,10 @@
 | `cairn.msi` | WiX v7 构建（v4 schema），安装 `Cairn.exe`、`CairnService.exe`、`CairnCli.exe`、`CairnWorker.exe`、`CairnUninstall.exe`，内嵌 `CairnInstallGuard.exe`（拒绝 Program Files 外路径）与 `cairn.ico`。 |
 | `CairnSetup.exe` | NSH 单文件安装器，尾部追加 `cairn.msi` 载荷，负责路径、进度与提权启动。 |
 | `SHA256SUMS.txt` | Windows 安装器与 MSI 的 SHA-256 校验清单。 |
-| `latest.json` / `latest.json.sig` | NSH 签名更新清单，包含平台完整包与 OTA 包条目。 |
-| `io.github.zyyyyynnn.cairn-<build>.nshpkg` | 与完整包同次发布的签名 OTA 包（纯 TSX 层）。 |
-| `Cairn-<version>-windows-x86_64.zip` | 清单中的 Windows 完整包资产，内容为 `CairnSetup.exe`。 |
+| `latest.json` / `latest.json.sig` | NSH 更新清单及其签名。Windows 条目直接指向 `CairnSetup.exe`。 |
+| `io.github.zyyyyynnn.cairn-<build>.nshpkg` | [OTA 发布](../../.github/workflows/ota.yml)时上传的同版本界面更新包。 |
 
-[发布工作流](../../.github/workflows/release.yml) 签署更新清单与 OTA 包，并将表中产物上传到 GitHub Release。
+[完整发布](../../.github/workflows/release.yml)上传安装器、MSI、校验清单和签名更新清单。修订当前版本说明时，从 `main` 运行该工作流并选择 `refresh`。签名前验证原清单和已发布安装器，保留高于内置 build 的 OTA 更新。
 
 ```powershell
 ./scripts/xtask.ps1 ci-release --smoke
