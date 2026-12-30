@@ -400,7 +400,7 @@ mod tests {
     use clap::Parser;
     use std::ffi::OsStr;
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::Command;
 
     #[test]
@@ -492,9 +492,12 @@ mod tests {
         let paths: Vec<_> = String::from_utf8(output.stdout)
             .unwrap()
             .lines()
-            .map(PathBuf::from)
+            .map(|path| fs::canonicalize(path).unwrap())
             .collect();
-        assert_eq!(paths, [home, pinned]);
+        assert_eq!(
+            paths,
+            [home, pinned].map(|path| path.canonicalize().unwrap())
+        );
     }
 
     #[test]
